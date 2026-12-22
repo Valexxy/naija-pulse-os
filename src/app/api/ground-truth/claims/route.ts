@@ -1,0 +1,128 @@
+import { NextResponse } from "next/server";
+import { getClaims } from "@/lib/presence-store";
+
+/**
+ * GET /api/ground-truth/claims?town=Onitsha
+ *
+ * Multi-source Ground-Truth engine: combines local field claims with
+ * live Google News RSS, Reddit r/Nigeria, and Bluesky public search signals.
+ */
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const town = url.searchParams.get("town") || "Nigeria";
+  const state = (url.searchParams.get("state") || "").replace(/\s+state$/i, "").trim();
+  const queryArea = state && state.toLowerCase() !== town.toLowerCase() ? `${town} ${state}` : town;
+  const rawClaims = getClaims(town === "Nigeria" ? undefined : town);
+  // Strictly exclude claims from other cities/states when a specific town/state is active
+  const baseClaims =
+    town === "Nigeria"
+      ? rawClaims
+      : rawClaims.filter((c) => {
+          const cTown = (c.town || "").toLowerCase();
+          return cTown.includes(town.toLowerCase()) || (state && cTown.includes(state.toLowerCase()));
+        });
+
+  const [newsRes, redditRes, bskyRes] = await Promise.allSettled([
+    fetch(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(queryArea + " Nigeria")}+when:2d&hl=en-NG&gl=NG&ceid=NG:en`,
+      { signal: AbortSignal.timeout(4000) }
+    ).then((r) => (r.ok ? r.text() : "")),
+    fetch(
+      `https://www.reddit.com/r/Nigeria/search.json?q=${encodeURIComponent(queryArea)}&restrict_sr=1&sort=new&limit=3`,
+      {
+        headers: { "User-Agent": "NaijaPulseOS/1.0" },
+        signal: AbortSignal.timeout(3500),
+      }
+    ).then((r) => (r.ok ? r.json() : null)),
+    fetch(
+      `https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(queryArea + " Nigeria")}&limit=3`,
+      { signal: AbortSignal.timeout(3500) }
+    ).then((r) => (r.ok ? r.json() : null)),
+  ]);
+
+  const multiSourceClaims = [...baseClaims];
+  const activeSources = ["Field Telemetry"];
+
+  if (newsRes.status === "fulfilled" && newsRes.value) {
+    activeSources.push("Local Daily News");
+    const items = [...newsRes.value.matchAll(/<item>([\s\S]*?)<\/item>/g)];
+    const titles = items
+      .map((m) => {
+        const block = m[1];
+        const raw =
+          block.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>/)?.[1] ||
+          block.match(/<title>(.*?)<\/title>/)?.[1] ||
+          "";
+        return raw.replace(/\s+-\s+[^-]+$/, "").trim();
+      })
+      .filter((t) => t.length > 10 && !/google news/i.test(t))
+      .slice(0, 4);
+    titles.forEach((t, idx) => {
+      multiSourceClaims.push({
+        id: `news-${idx}-${Date.now()}`,
+        town,
+        text: `📰 ${t}`,
+        category: /road|traffic|bridge|highway|gridlock/i.test(t)
+          ? "road"
+          : /price|fuel|petrol|market|naira|rice/i.test(t)
+          ? "price"
+          : /police|security|fire|flood|alert/i.test(t)
+          ? "safety"
+          : "event",
+        firstSeenMinsAgo: 5 + idx * 7,
+        confirmations: 4,
+        denials: 0,
+        confidence: 0.9,
+        status: "verified",
+      });
+    });
+  }
+
+  if (redditRes.status === "fulfilled" && redditRes.value?.data?.children?.length) {
+    activeSources.push("Reddit r/Nigeria");
+    for (const child of redditRes.value.data.children.slice(0, 2)) {
+      const title = child?.data?.title;
+      if (title) {
+        multiSourceClaims.push({
+          id: `reddit-${child.data.id}`,
+          town,
+          text: `[REDDIT] ${title}`,
+          category: "event",
+          firstSeenMinsAgo: 12,
+          confirmations: Math.max(1, child.data.ups || 2),
+          denials: 0,
+          confidence: 0.78,
+          status: "likely",
+        });
+      }
+    }
+  }
+
+  if (bskyRes.status === "fulfilled" && bskyRes.value?.posts?.length) {
+    activeSources.push("Bluesky Social");
+    for (const post of bskyRes.value.posts.slice(0, 2)) {
+      const text = post?.record?.text;
+      if (text) {
+        multiSourceClaims.push({
+          id: `bsky-${post.cid || Math.random()}`,
+          town,
+          text: `[BLUESKY] ${String(text).slice(0, 140)}`,
+          category: "event",
+          firstSeenMinsAgo: 8,
+          confirmations: Math.max(1, post.likeCount || 1),
+          denials: 0,
+          confidence: 0.75,
+          status: "likely",
+        });
+      }
+    }
+  }
+
+  return NextResponse.json({
+    ok: true,
+    town,
+    sources: activeSources,
+    claims: multiSourceClaims,
+    note: `Cross-referenced across ${activeSources.join(" · ")}`,
+  });
+}

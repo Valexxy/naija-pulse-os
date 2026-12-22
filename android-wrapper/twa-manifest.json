@@ -1,0 +1,29 @@
+{
+  "packageId": "app.vercel.naija_pulse_os",
+  "host": "naija-pulse-os.vercel.app",
+  "name": "NAIJA PULSE OS",
+  "launcherName": "NaijaPulse",
+  "display": "standalone",
+  "themeColor": "#10B981",
+  "navigationColor": "#050B16",
+  "backgroundColor": "#050B16",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://naija-pulse-os.vercel.app/favicon.ico",
+  "shortcuts": [
+    {
+      "name": "Local Radar",
+      "shortName": "Local",
+      "url": "/#sec-local"
+    },
+    {
+      "name": "Fun & Pharmacies",
+      "shortName": "Near Me",
+      "url": "/#sec-fun"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "fallbackType": "customtabs",
+  "enableSiteSettingsShortcut": true,
+  "orientation": "portrait"
+}

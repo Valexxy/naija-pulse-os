@@ -1,0 +1,16 @@
+{
+  "name": "NAIJA PULSE OS",
+  "short_name": "NaijaPulse",
+  "description": "Real-time location-aware Nigerian & global intelligence platform",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050b16",
+  "theme_color": "#10b981",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64",
+      "type": "image/x-icon"
+    }
+  ]
+}
