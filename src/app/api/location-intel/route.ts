@@ -602,7 +602,7 @@ export async function GET(req: NextRequest) {
     ts: number;
   }> = [];
 
-  let gnDateFilter = "when:7d";
+  let gnDateFilter = "when:1d";
   if (newsDaysAgo !== null) {
     if (newsDaysAgo === 0) {
       gnDateFilter = "when:1d";
