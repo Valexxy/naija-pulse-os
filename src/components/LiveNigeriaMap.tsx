@@ -904,15 +904,15 @@ export function LiveNigeriaMap({
               type: "raster",
               tiles: [d.rainTileUrl],
               tileSize: 256,
-              maxzoom: 10,
+              maxzoom: 7,
             });
             map.addLayer({
               id: "rain-radar-layer",
               type: "raster",
               source: "rain-radar-source",
               minzoom: 0,
-              maxzoom: 11,
-              paint: { "raster-opacity": 0.48 },
+              maxzoom: 18,
+              paint: { "raster-opacity": 0.45 },
             });
           }
 
