@@ -140,7 +140,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
       return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
     });
   const todayCount = basePool.filter((n) => now - new Date(n.publishedAt).getTime() <= 24 * 60 * 60 * 1000).length;
-  const items = expanded ? rankedNews : rankedNews.slice(0, 3);
+  const items = expanded ? rankedNews : rankedNews.slice(0, 4);
 
   const timeLabel = (iso: string) => {
     const diffMin = Math.round((now - new Date(iso).getTime()) / 60000);
@@ -222,7 +222,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
         </div>
       </div>
 
-      <div className={`grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3 ${expanded ? "max-h-[420px] overflow-y-auto pr-1" : ""}`}>
+      <div className={`grid grid-cols-1 gap-2.5 md:grid-cols-2 ${expanded ? "max-h-[420px] overflow-y-auto pr-1" : ""}`}>
         {items.length === 0 && (
           <div className="col-span-full rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-center">
             <p className="text-[10px] text-slate-400">

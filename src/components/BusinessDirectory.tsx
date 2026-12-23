@@ -491,8 +491,8 @@ export function BusinessDirectory({
           </p>
         ) : (
           <>
-            <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 ${viewMode === "map" ? "max-h-96 overflow-y-auto pr-1" : ""}`}>
-            {(viewMode === "map" ? filteredBusinesses : filteredBusinesses.slice(0, 3)).map((business) => (
+            <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${viewMode === "map" ? "max-h-96 overflow-y-auto pr-1" : ""}`}>
+            {(viewMode === "map" ? filteredBusinesses : filteredBusinesses.slice(0, 4)).map((business) => (
               <div
                 key={business.id}
                 onClick={() => handleSelectBusiness(business)}

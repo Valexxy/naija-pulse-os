@@ -1152,7 +1152,7 @@ export function LiveNigeriaMap({
     return out.slice(0, 6);
   }, [searchQ, flights, cities]);
 
-  const topFlights = flights.slice(0, 3);
+  const topFlights = flights.slice(0, 4);
 
   return (
     <div ref={shellRef} className="flex w-full flex-col gap-3">
@@ -1347,7 +1347,7 @@ export function LiveNigeriaMap({
             <span className="rounded bg-cyan-400/20 px-1.5 py-0.5 text-[8px] text-cyan-200">AIS · {LIVE_VESSELS.length}</span>
           </div>
           <div className="mt-2 space-y-1">
-            {LIVE_VESSELS.slice(0, 3).map((v) => (
+            {LIVE_VESSELS.slice(0, 4).map((v) => (
               <button
                 key={v.id}
                 type="button"

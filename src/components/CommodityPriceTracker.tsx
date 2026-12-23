@@ -277,7 +277,7 @@ export function CommodityPriceTracker({
         ) : (
           <>
             <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 ${showDetails ? "max-h-96 overflow-y-auto pr-1" : ""}`}>
-            {(showDetails ? filteredPrices : filteredPrices.slice(0, 3)).map((price) => (
+            {(showDetails ? filteredPrices : filteredPrices.slice(0, 4)).map((price) => (
               <div
                 key={price.id}
                 onClick={() => handleSelectPrice(price)}
