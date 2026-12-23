@@ -573,13 +573,11 @@ export function LiveNigeriaMap({
           osmTiles: {
             type: "raster",
             tiles: [
-              "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-              "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-              "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+              "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
             ],
             tileSize: 256,
             maxzoom: 19,
-            attribution: "&copy; OpenStreetMap &copy; CARTO",
+            attribution: "&copy; OpenStreetMap contributors",
           },
           osmVoyager: {
             type: "raster",
@@ -600,7 +598,7 @@ export function LiveNigeriaMap({
           },
         },
         layers: [
-          // Mode 1: CYBER GRID (CartoDB Dark Matter tactical street grid)
+          // Mode 1: CYBER GRID (Dark-toned OpenStreetMap tactical street grid — 0 API keys)
           {
             id: "osm-cyber-layer",
             type: "raster",
@@ -608,9 +606,10 @@ export function LiveNigeriaMap({
             minzoom: 0,
             maxzoom: 22,
             paint: {
-              "raster-brightness-min": 0.05,
-              "raster-brightness-max": 1.0,
-              "raster-contrast": 0.15,
+              "raster-brightness-min": 0.03,
+              "raster-brightness-max": 0.42,
+              "raster-saturation": -0.78,
+              "raster-contrast": 0.45,
             },
             layout: { visibility: "visible" },
           },
