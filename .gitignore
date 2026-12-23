@@ -41,3 +41,13 @@ yarn-error.log*
 next-env.d.ts
 
 .vercel
+
+# session junk
+1
+build_output.txt
+tsc_out.txt
+tsc_output.txt
+.data/
+files.txt
+emergency-files.txt
+dashboard-full.txt
