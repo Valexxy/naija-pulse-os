@@ -107,6 +107,8 @@ export function GeoProvider({ children }: { children: ReactNode }) {
         if (isManualClick) {
           console.log("DEVICE LOCKED:", `Synced from your device (${label})`);
         }
+      } catch {
+        // ignore transient network/HMR fetch errors
       } finally {
         onDone?.();
       }
