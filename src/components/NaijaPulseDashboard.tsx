@@ -247,7 +247,7 @@ export function NaijaPulseDashboard({
   };
 
   return (
-    <div className="min-h-screen w-full px-3 py-3 sm:px-5 sm:py-4">
+    <div className="min-h-screen w-full overflow-x-hidden px-3 py-3 sm:px-5 sm:py-4">
       {/* Header */}
       <header className="sticky top-0 z-30 mb-4 rounded-2xl border border-slate-800/80 bg-slate-950/90 px-4 py-3 backdrop-blur-md">
         <div className="flex flex-wrap items-center justify-between gap-3">
