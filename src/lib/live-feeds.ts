@@ -1,4 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
+import { Readability } from "@mozilla/readability";
+import { parseHTML } from "linkedom";
 import { decodeHtmlEntities, validatePremiumBatch } from "./validation-engine";
 import {
   buildInitialHeatmap,
@@ -407,30 +409,83 @@ function extractItemVideo(xml: string, itemIndex: number): string | undefined {
   return undefined;
 }
 
+function extractItemBody(xml: string, itemIndex: number): string {
+  const items = xml.split(/<item[\s>]/).slice(1);
+  const slice = items[itemIndex];
+  if (!slice) return "";
+  const contentEncoded = slice.match(/<content:encoded[^>]*>([\s\S]*?)<\/content:encoded>/i)?.[1] || "";
+  const description = slice.match(/<description[^>]*>([\s\S]*?)<\/description>/i)?.[1] || "";
+  const raw = contentEncoded.length >= description.length ? contentEncoded : description;
+  const clean = stripHtml(raw);
+  return clean;
+}
+
 /**
  * AI-assisted RSS quality & completeness verifier:
- * Ensures every article entering the platform has a real title, valid link,
- * non-stub summary, and real image/video metadata (fetches og:image if RSS lacked one).
+ * Ensures EVERY article entering the platform has a real title, valid link,
+ * and verified FULL article content (>= 200 chars) BEFORE it is shown as a headline.
  */
-async function enrichAndVerifyRssItem(item: NewsIntelItem): Promise<NewsIntelItem | null> {
+async function enrichAndVerifyRssItem(item: NewsIntelItem, requireImage = true): Promise<NewsIntelItem | null> {
   if (!item.title || item.title.length < 12 || !item.link.startsWith("http")) return null;
   if (/^(google news|home|untitled)/i.test(item.title.trim())) return null;
-  if (item.imageUrl) return item;
+
+  let fullContent = (item.fullContent || "").trim();
+  let imageUrl = item.imageUrl;
+
+  if (fullContent.length >= 220 && (!requireImage || Boolean(imageUrl))) {
+    const lead = fullContent.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ").slice(0, 180);
+    return {
+      ...item,
+      imageUrl,
+      fullContent,
+      pidginSummary: lead || item.pidginSummary,
+    };
+  }
+
   try {
     const res = await fetch(item.link, {
-      signal: AbortSignal.timeout(2500),
-      headers: { "User-Agent": "NaijaPulseOS/3.0" },
+      signal: AbortSignal.timeout(3200),
+      redirect: "follow",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0 Safari/537.36",
+      },
     });
     if (!res.ok) return null;
     const html = await res.text();
-    const ogImg =
-      html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
-      html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i)?.[1];
-    if (ogImg && ogImg.startsWith("http")) {
-      return { ...item, imageUrl: ogImg };
+    if (!imageUrl) {
+      const ogImg =
+        html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
+        html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i)?.[1];
+      if (ogImg && ogImg.startsWith("http")) imageUrl = ogImg;
     }
-  } catch {}
-  return null;
+    if (fullContent.length < 220) {
+      try {
+        const { document } = parseHTML(html);
+        const parsed = new Readability(document as unknown as Document).parse();
+        const paras = (parsed?.textContent || "")
+          .split(/\n+/)
+          .map((p) => p.replace(/\s+/g, " ").trim())
+          .filter((p) => p.length >= 45)
+          .slice(0, 16);
+        if (paras.length > 0) {
+          fullContent = paras.join("\n\n");
+        }
+      } catch {}
+    }
+  } catch {
+    return null;
+  }
+
+  if (fullContent.length < 200) return null;
+  if (requireImage && !imageUrl) return null;
+
+  const lead = fullContent.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ").slice(0, 180);
+  return {
+    ...item,
+    imageUrl,
+    fullContent,
+    pidginSummary: lead || item.pidginSummary,
+  };
 }
 
 export async function fetchNigeriaRssIntel(): Promise<{
@@ -484,10 +539,11 @@ export async function fetchNigeriaRssIntel(): Promise<{
           // No fake fallback: if the feed has no genuine image, leave it undefined and the
           // UI will skip the topic entirely (no placeholder photos).
           const imageUrl = extractItemImage(xml, idx);
+          const bodyText = extractItemBody(xml, idx);
           return {
             id: `${f.name.toLowerCase().replace(/\s+/g, "-")}-${idx}-${title.slice(0, 14)}`,
             title,
-            pidginSummary: cls.pidgin,
+            pidginSummary: bodyText.length >= 60 ? bodyText.slice(0, 180) : cls.pidgin,
             source: f.name,
             category: cls.category,
             agent: cls.agent,
@@ -496,6 +552,7 @@ export async function fetchNigeriaRssIntel(): Promise<{
             heatScore: 76 + ((idx * 7 + title.length) % 23),
             imageUrl,
             isToday,
+            fullContent: bodyText.length >= 160 ? bodyText : undefined,
           } satisfies NewsIntelItem;
         }).filter((i) => i.isToday || now - new Date(i.publishedAt).getTime() <= DAY_MS * 2); // prioritize TODAY, allow 48h buffer
       })
@@ -514,12 +571,20 @@ export async function fetchNigeriaRssIntel(): Promise<{
           Number(Boolean(b.imageUrl)) - Number(Boolean(a.imageUrl)) ||
           new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
       );
-      // AI RSS Gate: verify & enrich top candidates so every returned item has a real image & full content
+      // Full-Content Gate: only return headlines whose full article content is verified
       const checked = await Promise.all(
-        collected.slice(0, 36).map((item) => enrichAndVerifyRssItem(item))
+        collected.slice(0, 32).map((item) => enrichAndVerifyRssItem(item, true))
       );
       const verified = checked.filter((x): x is NewsIntelItem => x !== null);
-      return { news: (verified.length > 0 ? verified : collected).slice(0, 48), isLive: true };
+      if (verified.length > 0) {
+        return { news: verified.slice(0, 48), isLive: true };
+      }
+      // Second pass allowing text-complete articles if strict image+body returned 0
+      const textOnly = await Promise.all(
+        collected.slice(0, 16).map((item) => enrichAndVerifyRssItem(item, false))
+      );
+      const verifiedText = textOnly.filter((x): x is NewsIntelItem => x !== null);
+      return { news: verifiedText.slice(0, 48), isLive: verifiedText.length > 0 };
     }
 
     // Fallback baseline if offline/blocked
@@ -616,10 +681,11 @@ export async function fetchInternationalRssIntel(): Promise<{
             const publishedAt = item.pubDate ?? new Date().toISOString();
             const isToday = now - new Date(publishedAt).getTime() <= DAY_MS;
             const imageUrl = extractItemImage(xml, idx);
+            const bodyText = extractItemBody(xml, idx);
             return {
               id: `intl-${f.name.toLowerCase().replace(/\s+/g, "-")}-${idx}-${title.slice(0, 14)}`,
               title,
-              pidginSummary: cls.pidgin,
+              pidginSummary: bodyText.length >= 60 ? bodyText.slice(0, 180) : cls.pidgin,
               source: f.name,
               category: cls.category,
               agent: cls.agent,
@@ -628,6 +694,7 @@ export async function fetchInternationalRssIntel(): Promise<{
               heatScore: 80 + ((idx * 5 + title.length) % 19),
               imageUrl,
               isToday,
+              fullContent: bodyText.length >= 160 ? bodyText : undefined,
             } satisfies NewsIntelItem;
           });
       })
@@ -642,7 +709,11 @@ export async function fetchInternationalRssIntel(): Promise<{
         Number(Boolean(b.imageUrl)) - Number(Boolean(a.imageUrl)) ||
         new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
     );
-    return { news: collected.slice(0, 48), isLive: collected.length > 0 };
+    const checkedIntl = await Promise.all(
+      collected.slice(0, 28).map((item) => enrichAndVerifyRssItem(item, false))
+    );
+    const verifiedIntl = checkedIntl.filter((x): x is NewsIntelItem => x !== null);
+    return { news: verifiedIntl.slice(0, 48), isLive: verifiedIntl.length > 0 };
   });
 }
 

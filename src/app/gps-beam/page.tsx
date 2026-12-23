@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 
 function GpsBeamSenderInner() {
   const params = useSearchParams();
-  const room = (params.get("room") ?? "").trim().toUpperCase();
+  const room = (params?.get("room") ?? "").trim().toUpperCase();
   const [status, setStatus] = useState("Connecting WebRTC P2P & GPS...");
   const [fix, setFix] = useState<{ lat: number; lng: number; acc: number; speedKmh: number } | null>(null);
   const [sentCount, setSentCount] = useState(0);
