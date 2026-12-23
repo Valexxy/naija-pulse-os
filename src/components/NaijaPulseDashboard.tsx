@@ -24,6 +24,8 @@ import {
   PulseSnapshot,
 } from "@/lib/types";
 import { AuthModal } from "./AuthModal";
+import { AreaChampionsTicker } from "./AreaChampionsTicker";
+import { PwaInstallBanner } from "./PwaInstallBanner";
 import { CommodityPriceTracker } from "./CommodityPriceTracker";
 import { ProverbRefresh } from "./ProverbRefresh";
 import { EmergencyNumbersTopBar } from "./EmergencyNumbersTopBar";
@@ -101,15 +103,50 @@ export function NaijaPulseDashboard({
   });
 
   const handleNotifyMe = async () => {
-    const sub = await subscribePush();
+    setAlertsEnabled(true);
+    let sub: unknown = null;
+    try {
+      sub = await Promise.race([
+        subscribePush(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+      ]);
+    } catch {
+      sub = null;
+    }
+
+    // Fallback: standard browser Notification API for browsers without PushManager
+    if (!sub && typeof window !== "undefined" && "Notification" in window) {
+      try {
+        if (Notification.permission === "default") {
+          await Notification.requestPermission();
+        }
+        if (Notification.permission === "granted") {
+          const title = "⚡ Naija Pulse OS Live";
+          const body = `Alerts armed for ${locationIntel?.town || locationIntel?.city || "your area"}!`;
+          if ("serviceWorker" in navigator) {
+            const reg = await navigator.serviceWorker.ready.catch(() => null);
+            if (reg?.showNotification) {
+              await reg.showNotification(title, { body, icon: "/icon-192.png", badge: "/icon-192.png" });
+            } else {
+              new Notification(title, { body });
+            }
+          } else {
+            new Notification(title, { body });
+          }
+        }
+      } catch {
+        // ignore in restricted webviews
+      }
+    }
+
     try {
       confetti({ particleCount: 40, spread: 65, origin: { y: 0.2 } });
     } catch {}
     pushToast(
-      sub ? "⚡ LIVE WEB PUSH ARMED!" : "🔔 ELECTRIFYING ALERTS ON",
+      sub ? "⚡ LIVE WEB PUSH ARMED!" : "🔔 ALERTS ARMED",
       sub
         ? `Real-time push alerts active for ${locationIntel?.town || locationIntel?.city || "your area"}!`
-        : "In-app electrifying pop-ups & sound chimes are live!",
+        : `In-app & browser alerts active for ${locationIntel?.town || locationIntel?.city || "your area"}!`,
       "emerald"
     );
     if (sub && locationIntel?.lat != null && locationIntel?.lng != null) {
@@ -309,6 +346,8 @@ export function NaijaPulseDashboard({
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6">
+        <PwaInstallBanner />
+        <AreaChampionsTicker />
         {/* 1. AGENTIC AI PA GREETING + SMART DAY PLANNER */}
         <AgenticPaGreetingAndPlanner
           lagosClock={lagosClock}

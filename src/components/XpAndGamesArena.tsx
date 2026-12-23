@@ -7,6 +7,7 @@ import { CheckCircle2, Flame, Gamepad2, Sparkles, Trophy, Users, Zap } from "luc
 import { useAuth, useGeo } from "@/contexts";
 import { awardServerXp, getRankInfo, getWatClock } from "@/lib/xp-engine";
 import { GroundTruthGameModal } from "./GroundTruthGameModal";
+import { NaijaArcadeGames } from "./NaijaArcadeGames";
 import { ShareCardButton } from "./SocialShareCard";
 
 interface LeaderboardEntry {
@@ -192,6 +193,23 @@ export function XpAndGamesArena() {
           />
         </div>
       </div>
+
+      {/* Naija Arcade: Gist Hunter & Area Commander */}
+      <NaijaArcadeGames
+        town={town}
+        stateName={state}
+        onAwardXp={async (actionKey, amount, label) => {
+          const res = await awardServerXp(actionKey, amount);
+          if (res.ok && res.user) {
+            setUser(res.user);
+            confetti({ particleCount: 45, spread: 60, origin: { y: 0.7 } });
+            setAuthNotice(`${label} banked to your account!`);
+            void loadLeaderboard();
+          } else {
+            setAuthNotice(res.requiresAuth ? "Sign in to bank your XP!" : "Could not bank XP.");
+          }
+        }}
+      />
 
       {/* XP Progress Bar */}
       <div className="space-y-1">
