@@ -2,6 +2,9 @@
 
 import { JSX, useEffect, useState, useCallback } from "react";
 import { useGeo } from "@/contexts";
+import { EmojiReactionBar } from "./EmojiReactionBar";
+import { CommentDrawer } from "./CommentDrawer";
+import { ShareCardButton } from "./SocialShareCard";
 import {
   MapPin,
   Clock,
@@ -68,13 +71,7 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
   const fetchPlaces = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ town, limit: "6" });
-      if (locationIntel?.state) qs.set("state", locationIntel.state);
-      if (locationIntel?.lat != null && locationIntel?.lng != null) {
-        qs.set("lat", String(locationIntel.lat));
-        qs.set("lng", String(locationIntel.lng));
-      }
-      const res = await fetch(`/api/prominent-places?${qs.toString()}`);
+      const res = await fetch(`/api/prominent-places?town=${encodeURIComponent(town)}&limit=5`);
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
       setPlaces(data.places || []);
@@ -83,30 +80,14 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
     } finally {
       setLoading(false);
     }
-  }, [town, locationIntel?.lat, locationIntel?.lng, locationIntel?.state]);
-
-  const [wikiImages, setWikiImages] = useState<string[]>([]);
-
-  useEffect(() => {
-    const lat = locationIntel?.lat;
-    const lng = locationIntel?.lng;
-    if (lat == null || lng == null) return;
-    fetch(
-      `https://en.wikipedia.org/w/api.php?action=query&generator=geosearch&ggscoord=${lat}|${lng}&ggsradius=10000&ggslimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=800&format=json&origin=*`
-    )
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { query?: { pages?: Record<string, { thumbnail?: { source?: string } }> } } | null) => {
-        const imgs = Object.values(d?.query?.pages ?? {})
-          .map((p) => p.thumbnail?.source)
-          .filter((u): u is string => Boolean(u));
-        if (imgs.length > 0) setWikiImages(imgs);
-      })
-      .catch(() => {});
-  }, [locationIntel?.lat, locationIntel?.lng]);
+  }, [town]);
 
   useEffect(() => {
     fetchPlaces();
-    const interval = setInterval(fetchPlaces, 45000); // Gen Z 45s rotation
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void fetchPlaces();
+    }, 300_000); // 5 min server refresh (15s UI rotation is 100% client-side)
     return () => clearInterval(interval);
   }, [fetchPlaces]);
 
@@ -150,7 +131,6 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
           <div className="relative h-44 overflow-hidden">
             <img
               src={(active as { realImageUrl?: string }).realImageUrl || "/icon.svg"}
-              onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/icon.svg"; }}
               alt={active.name}
               className="h-full w-full object-cover transition-all duration-700"
             />
@@ -205,7 +185,7 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
               </div>
             )}
 
-            <div className="flex items-center justify-between text-[8px] text-slate-500">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[8px] text-slate-500">
               <span className="flex items-center gap-1">
                 <Info className="h-3 w-3" />
                 {active.history}
@@ -215,6 +195,23 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
                   <Clock className="h-3 w-3" /> 24/7
                 </span>
               )}
+            </div>
+
+            <div className="border-t border-slate-800/70 pt-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <EmojiReactionBar itemId={`place-${active.id}`} emojis={["🔥", "❤️", "😍", "🤯", "👏"]} />
+                <ShareCardButton
+                  payload={{
+                    badge: `PROMINENT PLACE · ${active.state.toUpperCase()}`,
+                    title: active.name,
+                    subtitle: active.tagline,
+                    body: active.whyItMatters,
+                    location: `${active.town}, ${active.state}`,
+                    imageUrl: (active as { realImageUrl?: string }).realImageUrl,
+                  }}
+                />
+              </div>
+              <CommentDrawer itemId={`place-${active.id}`} placeholder={`Comment on ${active.name}...`} />
             </div>
           </div>
 
@@ -250,8 +247,7 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
               }`}
             >
               <img
-                src={(p as { realImageUrl?: string }).realImageUrl || "/icon.svg"}
-                onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/icon.svg"; }}
+                src={(active as { realImageUrl?: string }).realImageUrl || "/icon.svg"}
                 alt={p.name}
                 className="h-12 w-full rounded object-cover"
               />

@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useGeo } from "@/contexts";
+import { EmojiReactionBar } from "./EmojiReactionBar";
+import { CommentDrawer } from "./CommentDrawer";
+import { ShareCardButton } from "./SocialShareCard";
 import {
   Sparkles,
   BookOpen,
@@ -74,7 +77,10 @@ export function ProverbRefresh({ onRefresh }: { onRefresh?: () => void } = {}) {
   useEffect(() => {
     if (!locationIntel?.state) return;
     void fetchWisdom(false);
-    const autoId = setInterval(() => void fetchWisdom(true), 180_000); // Auto-refresh every 3 min
+    const autoId = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void fetchWisdom(true);
+    }, 300_000); // Auto-refresh every 5 min when tab visible
     return () => clearInterval(autoId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locationIntel?.state, locationIntel?.town, locationIntel?.city]);
@@ -196,23 +202,25 @@ export function ProverbRefresh({ onRefresh }: { onRefresh?: () => void } = {}) {
                             </p>
                           </div>
 
-                          <div className="flex items-center justify-between pt-1 font-mono text-[10px]">
-                            <div className="flex items-center gap-1.5">
-                              {["😂", "🔥"].map((em) => {
-                                const rk = `${key}-${em}`;
-                                return (
-                                  <button
-                                    key={rk}
-                                    type="button"
-                                    onClick={() => setReactions((r) => ({ ...r, [rk]: (r[rk] ?? 0) + 1 }))}
-                                    className="rounded-md bg-slate-900/80 px-2 py-0.5 hover:bg-slate-800"
-                                  >
-                                    {em} {reactions[rk] ?? ""}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <button
+                          <div className="space-y-2 pt-1 font-mono text-[10px]">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <EmojiReactionBar
+                                itemId={`wisdom-${data?.state || "ng"}-${key}-${item.text.slice(0, 24)}`}
+                                emojis={["😂", "🔥", "💯", "🤯", "👏"]}
+                              />
+                              <div className="flex items-center gap-1.5">
+                                <ShareCardButton
+                                  compact
+                                  payload={{
+                                    badge: `${data?.language.toUpperCase()} · ${item.label}`,
+                                    title: item.text,
+                                    subtitle: `EN: ${item.english}`,
+                                    body: `PIDGIN: ${item.pidgin}`,
+                                    location: `${data?.town}, ${data?.state}`,
+                                    imageUrl: item.imageUrl,
+                                  }}
+                                />
+                                <button
                               type="button"
                               onClick={() => {
                                 navigator.clipboard?.writeText(`${item.text}\nEN: ${item.english}\nPIDGIN: ${item.pidgin}`);
@@ -222,8 +230,15 @@ export function ProverbRefresh({ onRefresh }: { onRefresh?: () => void } = {}) {
                               className="inline-flex items-center gap-1 rounded-md bg-slate-900/80 px-2 py-0.5 text-cyan-300 hover:bg-slate-800"
                             >
                               {copiedKey === key ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                              {copiedKey === key ? "COPIED" : "COPY"}
-                            </button>
+                                  {copiedKey === key ? "COPIED" : "COPY"}
+                                </button>
+                              </div>
+                            </div>
+                            <CommentDrawer
+                              compact
+                              itemId={`wisdom-${data?.state || "ng"}-${key}`}
+                              placeholder={`React or drop your own ${data?.state || "local"} gist...`}
+                            />
                           </div>
                         </div>
                       )}
