@@ -529,13 +529,18 @@ export function AgenticPaGreetingAndPlanner({
       </form>
 
       {paBusy && (
-        <div className="rounded-xl border border-cyan-400/35 bg-slate-950/90 px-3 py-2 space-y-1.5">
-          <div className="flex items-center justify-between font-mono text-[10px] text-cyan-300">
-            <span className="animate-pulse font-bold">🧠 AI Reasoning (DeepSeek-R1 + Qwen)...</span>
-            <span className="text-slate-400">thinking</span>
+        <div className="relative overflow-hidden rounded-2xl border border-fuchsia-400/60 bg-gradient-to-r from-slate-950 via-fuchsia-950/40 to-cyan-950/40 px-4 py-3 shadow-[0_0_28px_rgba(217,70,239,0.35)] space-y-2">
+          <div className="flex items-center justify-between font-mono text-xs">
+            <span className="flex items-center gap-2 font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-fuchsia-300 to-emerald-300 animate-pulse">
+              <Sparkles className="h-4 w-4 text-fuchsia-400 animate-spin" />
+              ✨ NAIJA AI SWARM REASONING...
+            </span>
+            <span className="rounded-full bg-fuchsia-500/20 border border-fuchsia-400/40 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200 animate-pulse">
+              LIVE
+            </span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-            <div className="h-full w-2/3 animate-pulse rounded-full bg-gradient-to-r from-cyan-400 via-fuchsia-400 to-emerald-400" />
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900/90 p-0.5">
+            <div className="h-full w-full animate-pulse rounded-full bg-gradient-to-r from-cyan-400 via-fuchsia-500 to-emerald-400" />
           </div>
         </div>
       )}
@@ -663,13 +668,18 @@ export function AgenticPaGreetingAndPlanner({
           </form>
 
       {paBusy && (
-        <div className="rounded-xl border border-cyan-400/35 bg-slate-950/90 px-3 py-2 space-y-1.5">
-          <div className="flex items-center justify-between font-mono text-[10px] text-cyan-300">
-            <span className="animate-pulse font-bold">🧠 AI Reasoning (DeepSeek-R1 + Qwen)...</span>
-            <span className="text-slate-400">thinking</span>
+        <div className="relative overflow-hidden rounded-2xl border border-fuchsia-400/60 bg-gradient-to-r from-slate-950 via-fuchsia-950/40 to-cyan-950/40 px-4 py-3 shadow-[0_0_28px_rgba(217,70,239,0.35)] space-y-2">
+          <div className="flex items-center justify-between font-mono text-xs">
+            <span className="flex items-center gap-2 font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-fuchsia-300 to-emerald-300 animate-pulse">
+              <Sparkles className="h-4 w-4 text-fuchsia-400 animate-spin" />
+              ✨ NAIJA AI SWARM REASONING...
+            </span>
+            <span className="rounded-full bg-fuchsia-500/20 border border-fuchsia-400/40 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200 animate-pulse">
+              LIVE
+            </span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-            <div className="h-full w-2/3 animate-pulse rounded-full bg-gradient-to-r from-cyan-400 via-fuchsia-400 to-emerald-400" />
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900/90 p-0.5">
+            <div className="h-full w-full animate-pulse rounded-full bg-gradient-to-r from-cyan-400 via-fuchsia-500 to-emerald-400" />
           </div>
         </div>
       )}

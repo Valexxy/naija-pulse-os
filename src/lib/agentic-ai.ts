@@ -53,7 +53,7 @@ export async function callGroq(
     const requestedModel = options?.model;
     const candidates = requestedModel
       ? [requestedModel, "llama-3.3-70b-versatile"]
-      : ["deepseek-r1-distill-llama-70b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"];
+      : ["llama-3.3-70b-versatile", "qwen/qwen3.8-27b", "deepseek-r1-distill-llama-70b"];
 
     for (const groqModel of candidates) {
       try {
