@@ -102,186 +102,167 @@ export async function GET(req: NextRequest) {
   const geoRevUrl = geoKey
     ? `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${geoKey}`
     : "";
-  const overpassQuery = `[out:json][timeout:8];(node(around:${radiusM},${lat},${lng})${osmFilter}["name"];way(around:${radiusM},${lat},${lng})${osmFilter}["name"];);out center 60;`;
-  const overpassUrl = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(overpassQuery)}`;
-  const kumiUrl = `https://overpass.kumi.systems/api/interpreter?data=${encodeURIComponent(overpassQuery)}`;
-  const photonRevUrl = `https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=25`;
-  const wikiGeoUrl = `https://en.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat}|${lng}&gsradius=${Math.min(10000, radiusM)}&gslimit=20&format=json`;
 
-  const [geoRes, geoRevRes, osmRes, kumiRes, photonRes, wikiRes] = await Promise.allSettled([
-    geoUrl ? fetch(geoUrl, { signal: AbortSignal.timeout(4500) }) : Promise.reject(new Error("no key")),
-    geoRevUrl ? fetch(geoRevUrl, { signal: AbortSignal.timeout(3500) }) : Promise.reject(new Error("no key")),
-    fetch(overpassUrl, { signal: AbortSignal.timeout(6000) }),
-    fetch(kumiUrl, { signal: AbortSignal.timeout(6000) }),
-    fetch(photonRevUrl, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "NaijaPulseOS/3.0" } }),
-    fetch(wikiGeoUrl, { signal: AbortSignal.timeout(5000) }),
+  // --- Ground-truth source URLs with mirrors (resilient to 429 / timeouts) ---
+  const osmQuery = `[out:json][timeout:10];(node(around:${radiusM},${lat},${lng})${osmFilter}["name"];way(around:${radiusM},${lat},${lng})${osmFilter}["name"];);out center 80;`;
+  const osmDataEnc = encodeURIComponent(osmQuery);
+  const osmMirrorUrls = [
+    `https://overpass-api.de/api/interpreter?data=${osmDataEnc}`,
+    `https://overpass.kumi.systems/api/interpreter?data=${osmDataEnc}`,
+    `https://overpass.private.coffee/api/interpreter?data=${osmDataEnc}`,
+    `https://maps.overpass-api.de/api/interpreter?data=${osmDataEnc}`,
+  ];
+  const wikiQuery = `action=query&list=geosearch&gscoord=${lat}|${lng}&gsradius=${Math.min(10000, radiusM)}&gslimit=25&format=json`;
+  const wikiMirrorUrls = [
+    `https://en.wikipedia.org/w/api.php?${wikiQuery}`,
+    `https://en.m.wikipedia.org/w/api.php?${wikiQuery}`,
+  ];
+  const photonUrls = [`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=25`];
+  const UA = { "User-Agent": "NaijaPulseOS/4.0 (Nigerian local-intel; open-source)" };
+
+  // Fetch the first URL in the list that returns 200; fall through mirrors on 4xx/5xx/timeout.
+  const fetchFirstOk = async (
+    urls: string[],
+    timeoutMs = 8000,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<{ json: any; url: string } | null> => {
+    for (const u of urls) {
+      try {
+        const r = await fetch(u, { signal: AbortSignal.timeout(timeoutMs), headers: { ...UA, ...extraHeaders } });
+        if (r.ok) return { json: await r.json(), url: u };
+      } catch {
+        /* try next mirror */
+      }
+    }
+    return null;
+  };
+
+  const [geoHit, geoRevHit, osmHit, photonHit, wikiHit] = await Promise.all([
+    geoUrl ? fetchFirstOk([geoUrl], 6000) : null,
+    geoRevUrl ? fetchFirstOk([geoRevUrl], 4500) : null,
+    fetchFirstOk(osmMirrorUrls, 9000),
+    fetchFirstOk(photonUrls, 9000),
+    fetchFirstOk(wikiMirrorUrls, 6000),
   ]);
 
   let streetContext = streetHint;
-  if (!streetContext && geoRevRes.status === "fulfilled" && geoRevRes.value.ok) {
-    try {
-      const rj = (await geoRevRes.value.json()) as {
-        features?: Array<{ properties?: { street?: string; suburb?: string; city?: string; state?: string; formatted?: string } }>;
-      };
-      const rp = rj.features?.[0]?.properties;
-      streetContext = [rp?.street, rp?.suburb, rp?.city].filter(Boolean).join(", ") || rp?.formatted || "";
-    } catch {}
+  if (!streetContext && geoRevHit?.json?.features?.[0]?.properties) {
+    const rp = geoRevHit.json.features[0].properties;
+    streetContext = [rp.street, rp.suburb, rp.city].filter(Boolean).join(", ") || rp.formatted || "";
   }
 
   const map = new Map<string, NearbyPlaceItem>();
 
-  if (geoRes.status === "fulfilled" && geoRes.value.ok) {
-    try {
-      const gj = (await geoRes.value.json()) as {
-        features?: Array<{
-          properties?: {
-            name?: string;
-            formatted?: string;
-            street?: string;
-            suburb?: string;
-            categories?: string[];
-            lat?: number;
-            lon?: number;
-            contact?: { phone?: string };
-            website?: string;
-            opening_hours?: string;
-          };
-        }>;
-      };
-      for (const f of gj.features ?? []) {
-        const p = f.properties;
-        const name = (p?.name || "").trim();
-        if (!name || !isValidPlaceName(name) || p?.lat === undefined || p?.lon === undefined) continue;
-        const key = name.toLowerCase();
-        if (map.has(key)) continue;
-        const cats = (p.categories ?? []).join(" ");
-        const cat = classifyCategory(`${cats} ${name}`);
-        const rawKind = p.categories?.[0]?.split(".").pop() || cat;
-        map.set(key, {
-          id: `geo-${key.slice(0, 12)}-${p.lat.toFixed(4)}`,
-          name,
-          category: cat,
-          kind: normalizePlaceKind(name, rawKind),
-          address: p.formatted || p.street || p.suburb || "Nearby",
-          lat: p.lat,
-          lng: p.lon,
-          distM: haversineMeters(lat, lng, p.lat, p.lon),
-          phone: p.contact?.phone,
-          openingHours: p.opening_hours,
-          website: p.website,
-          googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`,
-          source: "Geoapify OSM",
-        });
-      }
-    } catch {}
+  // Geoapify (optional enrichment layer)
+  if (geoHit?.json?.features) {
+    for (const f of geoHit.json.features) {
+      const p = f.properties;
+      const name = (p?.name || "").trim();
+      if (!name || !isValidPlaceName(name) || p?.lat === undefined || p?.lon === undefined) continue;
+      const key = name.toLowerCase();
+      if (map.has(key)) continue;
+      const cats = (p.categories ?? []).join(" ");
+      const cat = classifyCategory(`${cats} ${name}`);
+      const rawKind = p.categories?.[0]?.split(".").pop() || cat;
+      map.set(key, {
+        id: `geo-${key.slice(0, 12)}-${p.lat.toFixed(4)}`,
+        name,
+        category: cat,
+        kind: normalizePlaceKind(name, rawKind),
+        address: p.formatted || p.street || p.suburb || "Nearby",
+        lat: p.lat,
+        lng: p.lon,
+        distM: haversineMeters(lat, lng, p.lat, p.lon),
+        phone: p.contact?.phone,
+        openingHours: p.opening_hours,
+        website: p.website,
+        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`,
+        source: "Geoapify OSM",
+      });
+    }
   }
 
-  const parseOsmElements = async (res: PromiseSettledResult<Response>, sourceLabel: string) => {
-    if (res.status !== "fulfilled" || !res.value.ok) return;
-    try {
-      const oj = (await res.value.json()) as {
-        elements?: Array<{
-          id: number;
-          lat?: number;
-          lon?: number;
-          center?: { lat: number; lon: number };
-          tags?: Record<string, string>;
-        }>;
-      };
-      for (const el of oj.elements ?? []) {
-        const name = el.tags?.name?.trim();
-        const elLat = el.lat ?? el.center?.lat;
-        const elLng = el.lon ?? el.center?.lon;
-        if (!name || !isValidPlaceName(name) || elLat === undefined || elLng === undefined) continue;
-        const key = name.toLowerCase();
-        if (map.has(key)) continue;
-        const rawKind = el.tags?.amenity || el.tags?.shop || "place";
-        const cat = classifyCategory(`${rawKind} ${name}`);
-        map.set(key, {
-          id: `osm-${el.id}`,
-          name,
-          category: cat,
-          kind: normalizePlaceKind(name, rawKind),
-          address: el.tags?.["addr:street"] || el.tags?.["addr:city"] || "OpenStreetMap Pin",
-          lat: elLat,
-          lng: elLng,
-          distM: haversineMeters(lat, lng, elLat, elLng),
-          phone: el.tags?.phone || el.tags?.["contact:phone"] || el.tags?.["contact:whatsapp"],
-          openingHours: el.tags?.opening_hours,
-          website: el.tags?.website,
-          googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${elLat},${elLng}`,
-          source: sourceLabel,
-        });
-      }
-    } catch {}
-  };
-
-  await parseOsmElements(osmRes, "OpenStreetMap");
-  await parseOsmElements(kumiRes, "OpenStreetMap");
-
-  if (photonRes.status === "fulfilled" && photonRes.value.ok) {
-    try {
-      const pj = (await photonRes.value.json()) as {
-        features?: Array<{
-          geometry?: { coordinates?: [number, number] };
-          properties?: { name?: string; street?: string; city?: string; osm_key?: string; osm_value?: string };
-        }>;
-      };
-      for (const f of pj.features ?? []) {
-        const p = f.properties;
-        const coords = f.geometry?.coordinates;
-        const osmKey = (p?.osm_key || "").toLowerCase();
-        const osmVal = (p?.osm_value || "").toLowerCase();
-        // Only accept real POIs from Photon, never bare house numbers, generic buildings ("yes"), or bare roads/landuse
-        if (!["amenity", "shop", "tourism", "leisure", "healthcare", "office", "craft"].includes(osmKey)) continue;
-        if (osmVal === "yes" || osmVal === "house") continue;
-        const name = (p?.name || "").trim();
-        if (!name || !isValidPlaceName(name) || !coords) continue;
-        const key = name.toLowerCase();
-        if (map.has(key)) continue;
-        const kind = normalizePlaceKind(name, p?.osm_value || "place");
-        const cat = classifyCategory(`${kind} ${name}`);
-        if (category !== "all" && cat !== category) continue;
-        map.set(key, {
-          id: `ph-${key.slice(0, 12)}-${coords[1].toFixed(4)}`,
-          name,
-          category: cat,
-          kind,
-          address: [p?.street, p?.city].filter(Boolean).join(", ") || "Photon OSM",
-          lat: coords[1],
-          lng: coords[0],
-          distM: haversineMeters(lat, lng, coords[1], coords[0]),
-          googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${coords[1]},${coords[0]}`,
-          source: "Photon OSM",
-        });
-      }
-    } catch {}
+  // OpenStreetMap via multi-mirror Overpass (primary ground truth)
+  if (osmHit?.json?.elements) {
+    for (const el of osmHit.json.elements) {
+      const name = el.tags?.name?.trim();
+      const elLat = el.lat ?? el.center?.lat;
+      const elLng = el.lon ?? el.center?.lon;
+      if (!name || !isValidPlaceName(name) || elLat === undefined || elLng === undefined) continue;
+      const key = name.toLowerCase();
+      if (map.has(key)) continue;
+      const rawKind = el.tags?.amenity || el.tags?.shop || "place";
+      const cat = classifyCategory(`${rawKind} ${name}`);
+      map.set(key, {
+        id: `osm-${el.id}`,
+        name,
+        category: cat,
+        kind: normalizePlaceKind(name, rawKind),
+        address: el.tags?.["addr:street"] || el.tags?.["addr:city"] || "OpenStreetMap Pin",
+        lat: elLat,
+        lng: elLng,
+        distM: haversineMeters(lat, lng, elLat, elLng),
+        phone: el.tags?.phone || el.tags?.["contact:phone"] || el.tags?.["contact:whatsapp"],
+        openingHours: el.tags?.opening_hours,
+        website: el.tags?.website,
+        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${elLat},${elLng}`,
+        source: "OpenStreetMap",
+      });
+    }
   }
 
-  if (wikiRes.status === "fulfilled" && wikiRes.value.ok) {
-    try {
-      const wj = (await wikiRes.value.json()) as {
-        query?: { geosearch?: Array<{ title: string; lat: number; lon: number; dist: number }> };
-      };
-      for (const w of wj.query?.geosearch ?? []) {
-        const key = w.title.toLowerCase();
-        if (map.has(key)) continue;
-        const cat = classifyCategory(w.title);
-        if (category !== "all" && cat !== category) continue;
-        map.set(key, {
-          id: `wk-${key.slice(0, 12)}`,
-          name: w.title,
-          category: cat,
-          kind: cat === "business" ? "landmark" : cat,
-          address: "Verified Landmark / Institution",
-          lat: w.lat,
-          lng: w.lon,
-          distM: Math.round(w.dist),
-          googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${w.lat},${w.lon}`,
-          source: "Wikipedia Geo",
-        });
-      }
-    } catch {}
+  // Photon (OSM geocoder) — real POIs only
+  if (photonHit?.json?.features) {
+    for (const f of photonHit.json.features) {
+      const p = f.properties;
+      const coords = f.geometry?.coordinates;
+      const osmKey = (p?.osm_key || "").toLowerCase();
+      const osmVal = (p?.osm_value || "").toLowerCase();
+      // Only accept real POIs from Photon, never bare house numbers, generic buildings ("yes"), or bare roads/landuse
+      if (!["amenity", "shop", "tourism", "leisure", "healthcare", "office", "craft"].includes(osmKey)) continue;
+      if (osmVal === "yes" || osmVal === "house") continue;
+      const name = (p?.name || "").trim();
+      if (!name || !isValidPlaceName(name) || !coords) continue;
+      const key = name.toLowerCase();
+      if (map.has(key)) continue;
+      const kind = normalizePlaceKind(name, p?.osm_value || "place");
+      const cat = classifyCategory(`${kind} ${name}`);
+      if (category !== "all" && cat !== category) continue;
+      map.set(key, {
+        id: `ph-${key.slice(0, 12)}-${coords[1].toFixed(4)}`,
+        name,
+        category: cat,
+        kind,
+        address: [p?.street, p?.city].filter(Boolean).join(", ") || "Photon OSM",
+        lat: coords[1],
+        lng: coords[0],
+        distM: haversineMeters(lat, lng, coords[1], coords[0]),
+        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${coords[1]},${coords[0]}`,
+        source: "Photon OSM",
+      });
+    }
+  }
+
+  // Wikipedia Geo (multi-domain) — landmarks & institutions
+  if (wikiHit?.json?.query?.geosearch) {
+    for (const w of wikiHit.json.query.geosearch) {
+      const key = w.title.toLowerCase();
+      if (map.has(key)) continue;
+      const cat = classifyCategory(w.title);
+      if (category !== "all" && cat !== category) continue;
+      map.set(key, {
+        id: `wk-${key.slice(0, 12)}`,
+        name: w.title,
+        category: cat,
+        kind: cat === "business" ? "landmark" : cat,
+        address: "Verified Landmark / Institution",
+        lat: w.lat,
+        lng: w.lon,
+        distM: Math.round(w.dist),
+        googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${w.lat},${w.lon}`,
+        source: "Wikipedia Geo",
+      });
+    }
   }
 
   const places = Array.from(map.values())
@@ -307,6 +288,7 @@ export async function GET(req: NextRequest) {
       streetContext,
       places,
       aiSummary,
+      ...(searchParams.get("debug") === "1" ? { sourceUrls: { osm: osmMirrorUrls, wiki: wikiMirrorUrls } } : {}),
     },
     { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } }
   );

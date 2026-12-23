@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import * as turf from "@turf/turf";
 import { generateClearDirections } from "@/lib/agentic-ai";
 
 export const dynamic = "force-dynamic";
@@ -96,103 +97,185 @@ async function geocodeDestination(
   return null;
 }
 
+interface OsrmRoute {
+  distance?: number;
+  duration?: number;
+  geometry?: { type: "LineString"; coordinates: Array<[number, number]> };
+  legs?: Array<{
+    summary?: string;
+    steps?: Array<{
+      name?: string;
+      distance?: number;
+      maneuver?: { type?: string; modifier?: string };
+    }>;
+  }>;
+}
+
+function formatSteps(route: OsrmRoute): string[] {
+  return (route.legs ?? [])
+    .flatMap((l) => l.steps ?? [])
+    .slice(0, 15)
+    .map((s) => {
+      const action = [s.maneuver?.type, s.maneuver?.modifier]
+        .filter(Boolean)
+        .join(" ")
+        .replace(/^depart$/i, "Start")
+        .replace(/^arrive$/i, "Arrive at destination");
+      const road = s.name ? `onto ${s.name}` : "";
+      const dist =
+        s.distance && s.distance >= 1000
+          ? `(${(s.distance / 1000).toFixed(1)} km)`
+          : s.distance && s.distance > 0
+            ? `(${Math.round(s.distance)} m)`
+            : "";
+      return `${action} ${road} ${dist}`.replace(/\s+/g, " ").trim();
+    })
+    .filter(Boolean);
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const fromLat = parseFloat(searchParams.get("fromLat") ?? "");
   const fromLng = parseFloat(searchParams.get("fromLng") ?? "");
   let toLat = parseFloat(searchParams.get("toLat") ?? "");
   let toLng = parseFloat(searchParams.get("toLng") ?? "");
-  const toQ = (searchParams.get("toQ") ?? "").trim();
+  const avoidLat = parseFloat(searchParams.get("avoidLat") ?? "");
+  const avoidLng = parseFloat(searchParams.get("avoidLng") ?? "");
+  const avoidName = (searchParams.get("avoidName") ?? "").trim();
+  const toQ = (searchParams.get("toQ") ?? searchParams.get("to") ?? "").trim();
   let destinationLabel = (searchParams.get("target") ?? toQ).trim();
 
   if (Number.isNaN(fromLat) || Number.isNaN(fromLng)) {
     return NextResponse.json({ error: "Invalid origin coordinates" }, { status: 400 });
   }
 
-  if ((Number.isNaN(toLat) || Number.isNaN(toLng)) && toQ) {
-    const resolved = await geocodeDestination(toQ, fromLat, fromLng);
-    if (!resolved) {
-      return NextResponse.json(
-        { error: `Could not locate "${toQ}" on OpenStreetMap` },
-        { status: 404 }
-      );
+  // If user clicked "Re-route around Hold-up" without typing a destination,
+  // compute a destination 2.5km past the bottleneck along the corridor bearing.
+  if (Number.isNaN(toLat) || Number.isNaN(toLng)) {
+    if (toQ) {
+      const resolved = await geocodeDestination(toQ, fromLat, fromLng);
+      if (!resolved) {
+        return NextResponse.json(
+          { error: `Could not locate "${toQ}" on OpenStreetMap` },
+          { status: 404 }
+        );
+      }
+      toLat = resolved.lat;
+      toLng = resolved.lng;
+      destinationLabel = resolved.label;
+    } else if (!Number.isNaN(avoidLat) && !Number.isNaN(avoidLng)) {
+      const brg = turf.bearing(turf.point([fromLng, fromLat]), turf.point([avoidLng, avoidLat]));
+      const past = turf.destination(turf.point([avoidLng, avoidLat]), 2.5, brg, { units: "kilometers" });
+      toLng = past.geometry.coordinates[0];
+      toLat = past.geometry.coordinates[1];
+      destinationLabel = avoidName ? `Bypass around ${avoidName}` : "Clear Bypass Corridor";
     }
-    toLat = resolved.lat;
-    toLng = resolved.lng;
-    destinationLabel = resolved.label;
   }
 
   if (Number.isNaN(toLat) || Number.isNaN(toLng)) {
-    return NextResponse.json({ error: "Invalid destination coordinates" }, { status: 400 });
+    return NextResponse.json({ error: "Please enter a destination or select a hold-up to bypass" }, { status: 400 });
   }
 
   try {
-    const res = await fetch(
-      `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=false&alternatives=true&steps=true`,
-      { signal: AbortSignal.timeout(5500) }
-    );
-    if (res.ok) {
-      const json = (await res.json()) as {
-        routes?: Array<{
-          distance?: number;
-          duration?: number;
-          legs?: Array<{
-            summary?: string;
-            steps?: Array<{
-              name?: string;
-              distance?: number;
-              maneuver?: { type?: string; modifier?: string };
-            }>;
-          }>;
-        }>;
-      };
-      const route = json.routes?.[0];
-      if (route?.distance !== undefined && route?.duration !== undefined) {
-        const alternatives = (json.routes ?? []).slice(1, 3).map((alt, i) => ({
-          label: `Bypass ${i + 1}${alt.legs?.[0]?.summary ? ` (${alt.legs[0].summary})` : ""}`,
-          distanceKm: Number(((alt.distance ?? 0) / 1000).toFixed(2)),
-          durationMin: Math.max(1, Math.round((alt.duration ?? 0) / 60)),
-        }));
-        const steps = (route.legs?.[0]?.steps ?? [])
-          .slice(0, 15)
-          .map((s) => {
-            const action = [s.maneuver?.type, s.maneuver?.modifier]
-              .filter(Boolean)
-              .join(" ")
-              .replace(/^depart$/i, "Start")
-              .replace(/^arrive$/i, "Arrive at destination");
-            const road = s.name ? `onto ${s.name}` : "";
-            const dist =
-              s.distance && s.distance >= 1000
-                ? `(${(s.distance / 1000).toFixed(1)} km)`
-                : s.distance && s.distance > 0
-                  ? `(${Math.round(s.distance)} m)`
-                  : "";
-            return `${action} ${road} ${dist}`.replace(/\s+/g, " ").trim();
-          })
-          .filter(Boolean);
+    // Primary + OSRM natural alternatives
+    const mainUrl = `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&alternatives=true&steps=true`;
 
-        const aiGuide = toQ
-          ? await generateClearDirections({
-              originLabel: `${fromLat.toFixed(4)}, ${fromLng.toFixed(4)}`,
-              destination: destinationLabel,
-              distanceKm: Number((route.distance / 1000).toFixed(2)),
-              durationMin: Math.max(1, Math.round(route.duration / 60)),
-              summary: route.legs?.[0]?.summary || "",
-              steps,
-              alternatives,
-            })
+    // If avoiding a hold-up point, also compute 2 perpendicular bypass waypoints (+/- 90 deg, 1.8km offset)
+    const bypassPromises: Array<Promise<OsrmRoute | null>> = [];
+    if (!Number.isNaN(avoidLat) && !Number.isNaN(avoidLng)) {
+      const brg = turf.bearing(turf.point([fromLng, fromLat]), turf.point([toLng, toLat]));
+      for (const offsetDeg of [90, -90]) {
+        const wp = turf.destination(turf.point([avoidLng, avoidLat]), 1.8, brg + offsetDeg, { units: "kilometers" });
+        const [wLng, wLat] = wp.geometry.coordinates;
+        const bUrl = `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${wLng},${wLat};${toLng},${toLat}?overview=full&geometries=geojson&steps=true`;
+        bypassPromises.push(
+          fetch(bUrl, { signal: AbortSignal.timeout(3200) })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((j: { routes?: OsrmRoute[] } | null) => j?.routes?.[0] ?? null)
+            .catch(() => null)
+        );
+      }
+    }
+
+    const [res, ...extraBypasses] = await Promise.all([
+      fetch(mainUrl, { signal: AbortSignal.timeout(3800) }),
+      ...bypassPromises,
+    ]);
+
+    if (res.ok) {
+      const json = (await res.json()) as { routes?: OsrmRoute[] };
+      const allRoutes = json.routes ?? [];
+      const route = allRoutes[0];
+      if (route?.distance !== undefined && route?.duration !== undefined) {
+        const combinedAlts: Array<{
+          label: string;
+          distanceKm: number;
+          durationMin: number;
+          coords: Array<[number, number]>;
+          steps: string[];
+          avoidsBottleneck: boolean;
+        }> = [];
+
+        allRoutes.slice(1, 3).forEach((alt, i) => {
+          combinedAlts.push({
+            label: `Bypass ${i + 1}${alt.legs?.[0]?.summary ? ` (${alt.legs[0].summary})` : ""}`,
+            distanceKm: Number(((alt.distance ?? 0) / 1000).toFixed(2)),
+            durationMin: Math.max(1, Math.round((alt.duration ?? 0) / 60)),
+            coords: alt.geometry?.coordinates ?? [],
+            steps: formatSteps(alt),
+            avoidsBottleneck: true,
+          });
+        });
+
+        extraBypasses.forEach((bp, i) => {
+          if (!bp || bp.distance === undefined || bp.duration === undefined) return;
+          combinedAlts.push({
+            label: `Smart Detour ${i + 1}${bp.legs?.[0]?.summary ? ` (${bp.legs[0].summary})` : ""}`,
+            distanceKm: Number((bp.distance / 1000).toFixed(2)),
+            durationMin: Math.max(1, Math.round(bp.duration / 60)),
+            coords: bp.geometry?.coordinates ?? [],
+            steps: formatSteps(bp),
+            avoidsBottleneck: true,
+          });
+        });
+
+        // Sort alternatives by fastest duration
+        combinedAlts.sort((a, b) => a.durationMin - b.durationMin);
+
+        const steps = formatSteps(route);
+        const aiGuide = destinationLabel
+          ? await Promise.race([
+              generateClearDirections({
+                originLabel: `${fromLat.toFixed(4)}, ${fromLng.toFixed(4)}`,
+                destination: destinationLabel,
+                distanceKm: Number((route.distance / 1000).toFixed(2)),
+                durationMin: Math.max(1, Math.round(route.duration / 60)),
+                summary: route.legs?.[0]?.summary || "",
+                steps,
+                alternatives: combinedAlts.slice(0, 3).map((a) => ({
+                  label: a.label,
+                  distanceKm: a.distanceKm,
+                  durationMin: a.durationMin,
+                })),
+              }),
+              new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2200)),
+            ])
           : undefined;
 
         return NextResponse.json({
-          engine: "OSRM Multi-Route + Groq AI",
+          engine: "OSRM + Turf.js Bypass + AI",
           destination: destinationLabel,
+          destinationLabel,
           toLat,
           toLng,
           summary: route.legs?.[0]?.summary || "",
           distanceKm: Number((route.distance / 1000).toFixed(2)),
           durationMin: Math.max(1, Math.round(route.duration / 60)),
-          alternatives,
+          geometry: route.geometry?.coordinates ?? [
+            [fromLng, fromLat],
+            [toLng, toLat],
+          ],
+          alternatives: combinedAlts.slice(0, 3),
           steps,
           aiGuide,
         });
@@ -204,12 +287,17 @@ export async function GET(req: NextRequest) {
 
   const straightKm = haversineKm(fromLat, fromLng, toLat, toLng);
   return NextResponse.json({
-    engine: "Geodesic Est.",
+    engine: "Turf.js Geodesic Est.",
     destination: destinationLabel,
+    destinationLabel,
     toLat,
     toLng,
     distanceKm: Number(straightKm.toFixed(2)),
     durationMin: Math.max(1, Math.round((straightKm / 28) * 60)),
+    geometry: [
+      [fromLng, fromLat],
+      [toLng, toLat],
+    ],
     alternatives: [],
     steps: [`Head toward ${destinationLabel} (~${straightKm.toFixed(1)} km)`],
   });
