@@ -41,7 +41,7 @@ const COUNTRY_NAME_MAP: Record<string, string> = {
   global: "Global",
 };
 
-// Live Nigerian & global new-release discovery via RSS + Deezer/Audius preview resolution
+// Live Nigerian & global new-release discovery via RSS + Apple Music RSS + Deezer/Audius preview resolution
 const NAIJA_TODAY_DROPS: Array<{ q: string; title: string; artist: string }> = [
   { q: "CDQ High Lock-in", title: "High (Lock-in)", artist: "CDQ" },
   { q: "Kizz Daniel December", title: "December", artist: "Kizz Daniel" },
@@ -51,15 +51,15 @@ const NAIJA_TODAY_DROPS: Array<{ q: string; title: string; artist: string }> = [
   { q: "Raybekah Blessings Remix BoyPee", title: "Blessings (Remix) (feat. BoyPee)", artist: "Raybekah" },
 ];
 
-async function fetchLiveMusicBlogDrops(country: string): Promise<Array<{ q: string; title: string; artist: string; link: string; pubDate: string }>> {
+async function fetchLiveMusicBlogDrops(country: string): Promise<Array<{ q: string; title: string; artist: string; link: string; pubDate: string; isToday: boolean }>> {
   const isNg = country === "ng";
   const countryName = COUNTRY_NAME_MAP[country] || "Global";
   const gl = ["us", "gb", "ca", "au", "ng", "gh", "za", "ke", "in"].includes(country) ? country.toUpperCase() : "US";
   const rssQuery = isNg
-    ? "(site:tunesloaded.com OR site:val9ja.com OR site:notjustok.com) when:7d"
+    ? "(site:tunesloaded.com OR site:val9ja.com OR site:notjustok.com OR site:naijaloaded.com.ng OR site:tooxclusive.com) when:2d"
     : country === "us" || country === "gb" || country === "ca" || country === "au" || country === "global"
-    ? `(site:billboard.com OR site:nme.com OR site:pitchfork.com OR site:complex.com OR "new single") music when:7d`
-    : `("new song" OR "new single" OR "new music" OR "out now") ${countryName} when:14d`;
+    ? `(site:billboard.com OR site:nme.com OR site:pitchfork.com OR site:complex.com OR "new single" OR "out now") music when:2d`
+    : `("new song" OR "new single" OR "new music" OR "out now") ${countryName} when:3d`;
   try {
     const res = await fetch(
       `https://news.google.com/rss/search?q=${encodeURIComponent(rssQuery)}&hl=en-${gl}&gl=${gl}&ceid=${gl}:en`,
@@ -67,18 +67,21 @@ async function fetchLiveMusicBlogDrops(country: string): Promise<Array<{ q: stri
     );
     if (!res.ok) return [];
     const xml = await res.text();
-    const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 10);
-    const out: Array<{ q: string; title: string; artist: string; link: string; pubDate: string }> = [];
+    const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 14);
+    const nowMs = Date.now();
+    const out: Array<{ q: string; title: string; artist: string; link: string; pubDate: string; isToday: boolean }> = [];
     for (const m of items) {
       const block = m[1];
       const rawTitle = (block.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/)?.[1] ||
         block.match(/<title>(.*?)<\/title>/)?.[1] || "")
-        .replace(/\s+-\s+(Tunesloaded|Val9ja|NotJustOk|Google News).*$/i, "")
+        .replace(/\s+-\s+(Tunesloaded|Val9ja|NotJustOk|Naijaloaded|TooXclusive|Google News).*$/i, "")
         .replace(/\[Music\]|\(MP3\)|Download/gi, "")
         .trim();
       const link = block.match(/<link>(.*?)<\/link>/)?.[1] || "";
       const pubDate = block.match(/<pubDate>(.*?)<\/pubDate>/)?.[1] || "";
       if (!rawTitle || rawTitle.length < 4) continue;
+      const pubMs = Date.parse(pubDate);
+      const isToday = !Number.isNaN(pubMs) && nowMs - pubMs <= 36 * 3600_000;
       const parts = rawTitle.split(/\s+[–—-]\s+/);
       const artist = parts.length > 1 ? parts[0].trim() : countryName;
       const title = parts.length > 1 ? parts.slice(1).join(" - ").trim() : rawTitle;
@@ -88,9 +91,10 @@ async function fetchLiveMusicBlogDrops(country: string): Promise<Array<{ q: stri
         artist,
         link,
         pubDate,
+        isToday,
       });
     }
-    return out;
+    return out.sort((a, b) => Number(b.isToday) - Number(a.isToday));
   } catch {
     return [];
   }
@@ -113,6 +117,34 @@ interface FreshDeezerTrack {
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
+
+  // Full-track YouTube ID resolver for complete song playback (bypasses 30s Deezer/iTunes previews)
+  if (searchParams.get("resolveFull") === "1") {
+    const q = (searchParams.get("q") ?? "").trim();
+    if (!q) return NextResponse.json({ ok: false, youtubeId: null }, { status: 400 });
+    try {
+      const ytRes = await fetch(
+        `https://www.youtube.com/results?search_query=${encodeURIComponent(`${q} official audio`)}`,
+        {
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+          },
+          signal: AbortSignal.timeout(4500),
+          cache: "no-store",
+        }
+      );
+      if (ytRes.ok) {
+        const html = await ytRes.text();
+        const match = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
+        if (match?.[1]) {
+          return NextResponse.json({ ok: true, youtubeId: match[1] });
+        }
+      }
+    } catch {}
+    return NextResponse.json({ ok: false, youtubeId: null });
+  }
+
   const country = (searchParams.get("country") ?? "ng").toLowerCase();
   const genre = (searchParams.get("genre") ?? "ALL").toUpperCase();
   const mode = (searchParams.get("mode") ?? "new").toLowerCase();
@@ -172,12 +204,17 @@ export async function GET(req: NextRequest) {
   }> = [];
   const seenIds = new Set<string>();
 
-  // Live fresh drops: dynamic RSS blog drops (Tunesloaded/Val9ja/NotJustOk for NG, regional new releases for other countries) + Deezer/Audius resolution
+  // Live fresh drops: prioritize TODAY's live blog drops first, then Deezer/Audius resolution
+  const todayFormatted = new Date().toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
   const liveBlogDrops = mode === "new" && !query ? await fetchLiveMusicBlogDrops(country) : [];
   const dropSpecs =
     isNaija && mode === "new" && !query
-      ? [...NAIJA_TODAY_DROPS, ...liveBlogDrops.slice(0, 6)]
-      : liveBlogDrops.slice(0, 8);
+      ? [...liveBlogDrops.slice(0, 8), ...NAIJA_TODAY_DROPS]
+      : liveBlogDrops.slice(0, 10);
 
   const freshDropsRes =
     dropSpecs.length > 0
@@ -191,12 +228,20 @@ export async function GET(req: NextRequest) {
         )
       : [];
 
-  const pushFreshDrop = (item: FreshDeezerTrack, spec: { title: string; artist: string; link?: string }) => {
+  const pushFreshDrop = (
+    item: FreshDeezerTrack,
+    spec: { title: string; artist: string; link?: string; pubDate?: string; isToday?: boolean }
+  ) => {
     if (!item?.id || !item.preview || seenIds.has(`fresh-${item.id}`)) return;
     seenIds.add(`fresh-${item.id}`);
-    const rawDate = item.release_date || item.release || "";
+    const rawDate = spec.pubDate || item.release_date || item.release || "";
     const ts = Date.parse(rawDate);
     const d = Number.isNaN(ts) ? null : new Date(ts);
+    const dateLabel = spec.isToday
+      ? `🔥 TODAY · ${todayFormatted}`
+      : d
+        ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+        : todayFormatted;
     tracks.unshift({
       id: `fresh-${item.id}`,
       title: item.title ?? spec.title,
@@ -204,8 +249,14 @@ export async function GET(req: NextRequest) {
       cover: item.album?.cover_big ?? item.album?.cover_medium ?? "",
       previewUrl: item.preview ?? "",
       source: "Deezer",
-      genreTag: isNaija ? "Fresh Naija Drop" : `${COUNTRY_NAME_MAP[country] || "Global"} New Drop`,
-      releaseDate: d ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "Dec 22, 2026",
+      genreTag: spec.isToday
+        ? isNaija
+          ? "🔥 Released Today (NG)"
+          : "🔥 Released Today"
+        : isNaija
+          ? "Fresh Naija Drop"
+          : `${COUNTRY_NAME_MAP[country] || "Global"} New Drop`,
+      releaseDate: dateLabel,
       sortTs: Number.isNaN(ts) ? Date.now() : ts,
       link: item.link ?? spec.link ?? "https://www.deezer.com",
     });
@@ -244,6 +295,12 @@ export async function GET(req: NextRequest) {
     const fallbackId = `drop-${i}-${spec.title.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 12)}`;
     if (!seenIds.has(fallbackId)) {
       seenIds.add(fallbackId);
+      const specPubTs = "pubDate" in spec && typeof spec.pubDate === "string" && spec.pubDate ? Date.parse(spec.pubDate) : NaN;
+      const specDateStr = !Number.isNaN(specPubTs)
+        ? ("isToday" in spec && spec.isToday
+            ? `🔥 TODAY · ${todayFormatted}`
+            : new Date(specPubTs).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }))
+        : todayFormatted;
       tracks.push({
         id: fallbackId,
         title: spec.title,
@@ -251,9 +308,9 @@ export async function GET(req: NextRequest) {
         cover: "",
         previewUrl: "",
         source: "Deezer",
-        genreTag: isNaija ? "Fresh Naija Drop" : `${COUNTRY_NAME_MAP[country] || "Global"} New Drop`,
-        releaseDate: "Dec 22, 2026",
-        sortTs: Date.now() - i * 1000,
+        genreTag: "isToday" in spec && spec.isToday ? "🔥 Released Today" : isNaija ? "Fresh Naija Drop" : `${COUNTRY_NAME_MAP[country] || "Global"} New Drop`,
+        releaseDate: specDateStr,
+        sortTs: !Number.isNaN(specPubTs) ? specPubTs : Date.now() - i * 1000,
         link: ("link" in spec && typeof spec.link === "string" && spec.link) ? spec.link : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${spec.artist} ${spec.title}`)}`,
       });
     }

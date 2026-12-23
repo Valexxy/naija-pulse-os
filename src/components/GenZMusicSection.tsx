@@ -24,6 +24,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReaderTarget } from "./InAppReaderModal";
 import { scanDeviceMediaFolder } from "@/lib/device-media-scan";
+import { activateLockScreenMedia, setLockScreenPlaybackState } from "@/lib/media-session-lock";
 
 export interface RadioStationItem {
   id: string;
@@ -137,6 +138,7 @@ export function GenZMusicSection({
   const [radioMuted, setRadioMuted] = useState(false);
 
   const [playingTrack, setPlayingTrack] = useState<DynamicTrack | null>(null);
+  const [fullYoutubeId, setFullYoutubeId] = useState<string | null>(null);
   const [trackPlaying, setTrackPlaying] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -302,7 +304,26 @@ export function GenZMusicSection({
       .play()
       .then(() => {
         setRadioState("ON_AIR");
-        onNotify?.("RADIO ON AIR", `Tuned into ${st.name} (${st.country})`, "violet");
+        activateLockScreenMedia({
+          title: st.name,
+          artist: `${st.state || st.country} Live FM Radio`,
+          album: "Naija Pulse OS · Lock-Screen Radio",
+          onPlay: () => {
+            void audio.play();
+            setLockScreenPlaybackState("playing");
+          },
+          onPause: () => {
+            audio.pause();
+            setLockScreenPlaybackState("paused");
+          },
+          onStop: () => {
+            audio.pause();
+            setActiveRadio(null);
+            setRadioState("IDLE");
+            setLockScreenPlaybackState("none");
+          },
+        });
+        onNotify?.("RADIO ON AIR", `Tuned into ${st.name} (${st.country}) · Lock-screen play ready`, "violet");
       })
       .catch(() => {
         if (!useProxy) startRadio(st, true);
@@ -328,13 +349,29 @@ export function GenZMusicSection({
     if (playingTrack?.id === t.id && trackPlaying && !useProxy) {
       audio.pause();
       setTrackPlaying(false);
+      setFullYoutubeId(null);
       return;
     }
     setActiveRadio(null);
     setRadioState("IDLE");
     setPlayingTrack(t);
+    setFullYoutubeId(null);
     setTrackTime(0);
     setTrackDuration(0);
+
+    // If not Audius (which is already full-length), resolve full-length YouTube audio in background
+    if (t.source !== "Audius") {
+      fetch(`/api/music?resolveFull=1&q=${encodeURIComponent(`${t.artist} ${t.title}`)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { ok?: boolean; youtubeId?: string | null } | null) => {
+          if (d?.ok && d.youtubeId) {
+            audio.pause();
+            setFullYoutubeId(d.youtubeId);
+            setTrackPlaying(true);
+          }
+        })
+        .catch(() => {});
+    }
     audio.src = useProxy
       ? `/api/stream-proxy?url=${encodeURIComponent(t.previewUrl)}`
       : t.previewUrl;
@@ -384,6 +421,40 @@ export function GenZMusicSection({
 
   return (
     <div className="bento-card flex flex-col rounded-2xl p-4">
+      {fullYoutubeId && playingTrack && (
+        <div className="mb-3 rounded-xl border border-emerald-400/40 bg-slate-950/90 p-2 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-300 shrink-0">
+              FULL TRACK
+            </span>
+            <span className="truncate font-mono text-[11px] text-white">
+              {playingTrack.artist} — {playingTrack.title}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <iframe
+              key={fullYoutubeId}
+              width="200"
+              height="44"
+              src={`https://www.youtube.com/embed/${fullYoutubeId}?autoplay=1&enablejsapi=1`}
+              title={`${playingTrack.artist} - ${playingTrack.title}`}
+              allow="autoplay; encrypted-media"
+              className="rounded-lg border border-white/10"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setFullYoutubeId(null);
+                setTrackPlaying(false);
+              }}
+              className="rounded-lg border border-white/15 px-2 py-1 font-mono text-[10px] text-slate-300 hover:text-white"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
       <audio
         ref={audioRef}
         loop={trackLoop}
