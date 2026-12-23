@@ -5,6 +5,7 @@ import { AlertCircle, Film, Loader2, Maximize2, Search, Tv, Upload } from "lucid
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReaderTarget } from "./InAppReaderModal";
 import { scanDeviceMediaFolder } from "@/lib/device-media-scan";
+import { activateLockScreenMedia, setLockScreenPlaybackState } from "@/lib/media-session-lock";
 
 export interface TvChannelItem {
   name: string;
@@ -60,10 +61,9 @@ export function GenZVideoSection({
     const seen = new Set<string>();
     const merged: TvChannelItem[] = [];
     for (const c of [...localStateTvs, ...tvChannels]) {
-      if (!c.url || seen.has(c.url)) continue;
-      // Exclude non-stream webpage/text-reader links
-      if (c.externalUrl && !c.url.includes(".m3u8")) continue;
-      seen.add(c.url);
+      const key = c.url || c.externalUrl || c.name;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
       merged.push(c);
     }
     return merged;
@@ -118,6 +118,16 @@ export function GenZVideoSection({
     const video = videoRef.current;
     if (!video || !activeTv) return;
 
+    if (activeTv.externalUrl && !activeTv.url.includes(".m3u8")) {
+      setTvState("LIVE");
+      onOpenReader({
+        title: activeTv.name,
+        source: activeTv.group || "Local State TV",
+        url: activeTv.externalUrl,
+      });
+      return;
+    }
+
     let hls: Hls | null = null;
     let triedProxy = false;
     setTvState("BUFFERING");
@@ -136,7 +146,21 @@ export function GenZVideoSection({
             .play()
             .then(() => {
               setTvState("LIVE");
-              onNotify?.("TV STREAM LIVE", `Now watching ${activeTv.name}`, "cyan");
+              activateLockScreenMedia({
+                title: activeTv.name,
+                artist: activeTv.group || "Naija Pulse Live TV",
+                album: "Naija Pulse OS · Lock-Screen Stream",
+                artwork: activeTv.logo,
+                onPlay: () => {
+                  void video.play();
+                  setLockScreenPlaybackState("playing");
+                },
+                onPause: () => {
+                  video.pause();
+                  setLockScreenPlaybackState("paused");
+                },
+              });
+              onNotify?.("TV STREAM LIVE", `Now watching ${activeTv.name} · Lock-screen audio ready`, "cyan");
             })
             .catch(() => setTvState("LIVE"));
         });

@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useGeo } from "@/contexts";
+import { EmojiReactionBar } from "./EmojiReactionBar";
+import { CommentDrawer } from "./CommentDrawer";
+import { ShareCardButton } from "./SocialShareCard";
 import { MapPin, Sparkles } from "lucide-react";
 
 interface StateZone {
@@ -54,7 +57,10 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
   useEffect(() => {
     if (!locationIntel?.state) return;
     fetchFact();
-    const refreshId = setInterval(() => void fetchFact(), 180_000); // Auto-refresh every 3 min
+    const refreshId = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void fetchFact();
+    }, 300_000); // Auto-refresh every 5 min when tab visible
     return () => clearInterval(refreshId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locationIntel?.state, locationIntel?.town, locationIntel?.city]);
@@ -142,6 +148,27 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
                 <p className="text-sm leading-relaxed text-slate-100">
                   {activeZone.detail}
                 </p>
+                <div className="mt-2.5 border-t border-white/10 pt-2 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <EmojiReactionBar
+                      itemId={`spotlight-${fact.state}-${activeZone.zone}`}
+                      emojis={["🔥", "❤️", "💯", "⚡", "👏"]}
+                    />
+                    <ShareCardButton
+                      payload={{
+                        badge: `${fact.state.toUpperCase()} SPOTLIGHT`,
+                        title: `${activeZone.zone}: ${activeZone.title}`,
+                        body: activeZone.detail,
+                        location: `${activeZone.zone}, ${fact.state}`,
+                        imageUrl: fact.imageUrl,
+                      }}
+                    />
+                  </div>
+                  <CommentDrawer
+                    itemId={`spotlight-${fact.state}-${activeZone.zone}`}
+                    placeholder={`Talk about ${activeZone.zone}, ${fact.state}...`}
+                  />
+                </div>
               </div>
 
             {/* Interactive Zone Pills across the State */}

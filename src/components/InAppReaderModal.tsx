@@ -10,6 +10,7 @@ export interface ReaderTarget {
   source: string;
   url: string;
   subtitle?: string;
+  fullContent?: string;
 }
 
 interface ReaderPayload {
@@ -34,6 +35,21 @@ export function InAppReaderModal({
   useEffect(() => {
     if (!target) {
       setData(null);
+      return;
+    }
+    if (target.fullContent && target.fullContent.trim().length >= 180) {
+      const paras = target.fullContent
+        .split(/\n+/)
+        .map((p) => p.trim())
+        .filter((p) => p.length > 20);
+      setData({
+        title: target.title,
+        source: target.source,
+        paragraphs: paras.length > 0 ? paras : [target.fullContent],
+        comments: [],
+        mode: "VERIFIED FULL ARTICLE",
+      });
+      setLoading(false);
       return;
     }
     setLoading(true);

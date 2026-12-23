@@ -22,6 +22,8 @@ interface MovieItem {
   genre: string;
   isThriller?: boolean;
   isUpcoming?: boolean;
+  isFullMovie?: boolean;
+  durationMin?: number;
   cover: string;
   trailerUrl: string;
   youtubeId?: string;
@@ -37,9 +39,10 @@ export function GenZEntertainmentHub({
   onOpenReader: (target: ReaderTarget) => void;
 }) {
   const [tab, setTab] = useState<
-    "all" | "nigerian" | "hollywood" | "bollywood" | "chinese" | "thriller" | "saved"
+    "all" | "full" | "nigerian" | "hollywood" | "bollywood" | "chinese" | "thriller" | "saved"
   >("all");
   const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
   const [data, setData] = useState<{ movies: MovieItem[] }>({ movies: [] });
   const [activeTrailer, setActiveTrailer] = useState<MovieItem | null>(null);
   const [savedIds, setSavedIds] = useState<string[]>([]);
@@ -49,13 +52,22 @@ export function GenZEntertainmentHub({
       const s = JSON.parse(localStorage.getItem("np_saved_movies") || "[]");
       if (Array.isArray(s)) setSavedIds(s);
     } catch {}
-    fetch("/api/entertainment")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d) setData(d);
-      })
-      .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const q = query.trim();
+    const timer = setTimeout(() => {
+      setSearching(true);
+      fetch(q ? `/api/entertainment?q=${encodeURIComponent(q)}` : "/api/entertainment")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d) setData(d);
+        })
+        .catch(() => {})
+        .finally(() => setSearching(false));
+    }, q ? 350 : 0);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   const haptic = () => {
     if (typeof navigator !== "undefined" && "vibrate" in navigator) {
@@ -92,6 +104,7 @@ export function GenZEntertainmentHub({
     const q = query.trim().toLowerCase();
     const list = data.movies.filter((m) => {
       if (tab === "saved" && !savedIds.includes(m.id)) return false;
+      if (tab === "full" && !m.isFullMovie && !/full\s*movie|feature\s*film/i.test(`${m.genre} ${m.title}`)) return false;
       if (tab === "nigerian" && m.category !== "nigerian") return false;
       if (tab === "hollywood" && m.category !== "hollywood") return false;
       if (tab === "bollywood" && m.category !== "bollywood") return false;
@@ -147,19 +160,20 @@ export function GenZEntertainmentHub({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search cinema..."
+              placeholder={searching ? "Searching worldwide..." : "Search full movies & thrillers..."}
               className="w-40 rounded-xl border border-slate-800 bg-slate-950/90 py-1 pl-7 pr-2.5 font-mono text-[10px] text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
             />
           </div>
 
           <div className="flex flex-wrap rounded-xl border border-slate-800 bg-slate-950 p-1 font-mono text-[10px]">
             {[
-              { id: "all", label: "ALL 2026+" },
+              { id: "all", label: "ALL DEC 2026+" },
+              { id: "full", label: "🎬 FULL MOVIES" },
               { id: "nigerian", label: "🇳🇬 NIGERIAN" },
               { id: "hollywood", label: "🎬 HOLLYWOOD" },
               { id: "bollywood", label: "🇮🇳 BOLLYWOOD" },
               { id: "chinese", label: "🇨🇳 CHINESE" },
-              { id: "thriller", label: "🔥 UPCOMING & THRILLERS" },
+              { id: "thriller", label: "🔥 THRILLERS" },
               { id: "saved", label: `SAVED (${savedIds.length})` },
             ].map((t) => (
               <button
@@ -357,7 +371,12 @@ export function GenZEntertainmentHub({
                     <div className="mt-0.5 font-mono text-[9px] text-cyan-300">
                       {m.genre} · {m.releaseDate}
                     </div>
-                    <div className="mt-0.5 flex gap-1">
+                    <div className="mt-0.5 flex flex-wrap gap-1">
+                      {m.isFullMovie && (
+                        <span className="rounded bg-violet-500/30 px-1 py-0.5 font-mono text-[8px] font-bold text-violet-200">
+                          🎬 FULL MOVIE{m.durationMin ? ` (${m.durationMin}m)` : ""}
+                        </span>
+                      )}
                       {m.isUpcoming && (
                         <span className="rounded bg-emerald-500/25 px-1 py-0.5 font-mono text-[8px] font-bold text-emerald-300">UPCOMING</span>
                       )}

@@ -1,9 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bell, RefreshCw, Clock3 } from "lucide-react";
+import { motion } from "motion/react";
+import { Bell, RefreshCw, Clock3, ChevronDown, ChevronUp, BookOpen } from "lucide-react";
 import type { NewsIntelItem, SocialTrendItem } from "@/lib/types";
 import type { ReaderTarget } from "./InAppReaderModal";
+import { EmojiReactionBar } from "./EmojiReactionBar";
+import { ShareCardButton } from "./SocialShareCard";
+import { CommentDrawer } from "./CommentDrawer";
 
 interface NewsWatchRadarProps {
   news: NewsIntelItem[];
@@ -54,6 +58,8 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
   const [regionScope, setRegionScope] = useState<"NIGERIA" | "INTERNATIONAL">("NIGERIA");
   const [intlNews, setIntlNews] = useState<NewsIntelItem[]>([]);
   const [expanded, setExpanded] = useState(false);
+  const [sectionCollapsed, setSectionCollapsed] = useState(false);
+  const [openArticleIds, setOpenArticleIds] = useState<Record<string, boolean>>({});
 
   const loadIntl = useCallback(async () => {
     try {
@@ -100,8 +106,9 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
       void refresh();
     }
     const autoScanId = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       void refresh();
-    }, 180_000);
+    }, 300_000);
     return () => clearInterval(autoScanId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -151,13 +158,16 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
   };
 
   return (
-    <section className="bento-card rounded-2xl border-cyan-500/30 p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="font-mono text-sm font-semibold uppercase tracking-wider text-cyan-300">
-          <Bell className="mr-1.5 inline h-4 w-4" />
+    <section className="bento-card rounded-2xl border-cyan-500/35 bg-gradient-to-br from-slate-950 via-[#070d1f] to-cyan-950/20 p-4 shadow-2xl">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-mono text-sm font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+          <Bell className="h-4 w-4 text-cyan-400" />
           News Watch Radar
+          <span className="rounded-full bg-cyan-500/15 border border-cyan-400/35 px-2 py-0.5 text-[8px] text-cyan-200">
+            FULL-CONTENT VERIFIED
+          </span>
         </h3>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <span className="flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[8px] font-bold text-emerald-300">
             <Clock3 className="h-3 w-3" />
             TODAY ×{todayCount}
@@ -170,8 +180,19 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
             <RefreshCw className={`mr-1 inline h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
             {refreshing ? "REFRESHING" : "REFRESH"}
           </button>
+          <button
+            type="button"
+            onClick={() => setSectionCollapsed((c) => !c)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[8px] font-bold text-slate-300 hover:text-white"
+          >
+            {sectionCollapsed ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
+            {sectionCollapsed ? "SHOW" : "HIDE"}
+          </button>
         </div>
       </div>
+
+      {!sectionCollapsed && (
+      <>
 
       {/* Region (Nigeria / International), Niche & Date/Backdate Filters */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[9px]">
@@ -233,59 +254,133 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
 
         {items.map((n) => {
           const isToday = now - new Date(n.publishedAt).getTime() <= 24 * 60 * 60 * 1000;
+          const isCardExpanded = Boolean(openArticleIds[n.id]);
+          const bodyPreview = n.fullContent
+            ? n.fullContent.split(/\n+/).slice(0, 3).join("\n\n")
+            : n.pidginSummary;
           return (
-            <a
+            <motion.article
               key={n.id}
-              href={n.link}
-              onClick={(e) => {
-                e.preventDefault();
-                if (onOpenReader) {
-                  onOpenReader({ title: n.title, source: n.source, url: n.link, subtitle: n.pidginSummary });
-                } else {
-                  openNewsPopup(n.link);
-                }
-              }}
-              className="group flex flex-col gap-2 rounded-xl border border-cyan-500/20 bg-slate-950/60 p-2.5 transition hover:scale-[1.01] hover:border-cyan-400/40 hover:bg-cyan-500/5"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              whileHover={{ y: -2 }}
+              className="group flex flex-col justify-between gap-2.5 rounded-2xl border border-cyan-500/25 bg-gradient-to-b from-slate-900/90 to-slate-950/95 p-3 shadow-lg transition hover:border-cyan-400/50"
             >
-              {/* PICTURE — real feed image when available, or clean global dispatch banner */}
-              {n.imageUrl ? (
-                <div className="relative h-32 w-full flex-shrink-0 overflow-hidden rounded-lg border border-cyan-500/20 bg-slate-900">
-                  <img
-                    src={n.imageUrl}
-                    alt={n.title}
-                    loading="lazy"
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                    onError={() => setImgFailed((s) => new Set(s).add(n.id))}
-                  />
-                  {isToday && (
-                    <span className="absolute left-1.5 top-1.5 rounded bg-emerald-500/90 px-1.5 py-0.5 font-mono text-[7px] font-bold text-white shadow">
-                      TODAY
-                    </span>
-                  )}
+              <div
+                onClick={() => {
+                  if (onOpenReader) {
+                    onOpenReader({
+                      title: n.title,
+                      source: n.source,
+                      url: n.link,
+                      subtitle: n.pidginSummary,
+                      fullContent: n.fullContent,
+                    });
+                  } else {
+                    openNewsPopup(n.link);
+                  }
+                }}
+                className="cursor-pointer space-y-2"
+              >
+                {n.imageUrl ? (
+                  <div className="relative h-36 w-full flex-shrink-0 overflow-hidden rounded-xl border border-cyan-500/20 bg-slate-900">
+                    <img
+                      src={n.imageUrl}
+                      alt={n.title}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      onError={() => setImgFailed((s) => new Set(s).add(n.id))}
+                    />
+                    <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-slate-950/90 to-transparent" />
+                    <div className="absolute left-2 top-2 flex items-center gap-1.5">
+                      {isToday && (
+                        <span className="rounded-full bg-emerald-500/90 px-2 py-0.5 font-mono text-[7px] font-bold text-white shadow">
+                          TODAY
+                        </span>
+                      )}
+                      <span className="rounded-full bg-slate-950/80 border border-white/15 px-2 py-0.5 font-mono text-[7px] font-bold text-cyan-300">
+                        {n.category}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between rounded-xl border border-cyan-500/20 bg-gradient-to-r from-cyan-950/80 to-slate-900 px-2.5 py-2 font-mono text-[8px] font-bold text-cyan-300">
+                    <span>🌍 {n.source.toUpperCase()}</span>
+                    {isToday && (
+                      <span className="rounded bg-emerald-500/90 px-1.5 py-0.5 text-[7px] text-white">TODAY</span>
+                    )}
+                  </div>
+                )}
+
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-2 text-[8px] font-mono text-slate-400">
+                    <span className="font-bold text-cyan-400">{n.source}</span>
+                    <span suppressHydrationWarning>{timeLabel(n.publishedAt)}</span>
+                  </div>
+                  <h4 className="mt-1 line-clamp-2 text-[13px] font-bold leading-snug text-white group-hover:text-cyan-200 transition">
+                    {n.title}
+                  </h4>
+                  <p className="mt-1 line-clamp-3 text-[10px] leading-relaxed text-slate-300">
+                    {n.pidginSummary}
+                  </p>
                 </div>
-              ) : (
-                <div className="flex items-center justify-between rounded-lg border border-cyan-500/20 bg-gradient-to-r from-cyan-950/80 to-slate-900 px-2.5 py-1.5 font-mono text-[8px] font-bold text-cyan-300">
-                  <span>🌍 {n.source.toUpperCase()}</span>
-                  {isToday && (
-                    <span className="rounded bg-emerald-500/90 px-1.5 py-0.5 text-[7px] text-white">TODAY</span>
-                  )}
+              </div>
+
+              {/* Collapsible Full Content Preview */}
+              {isCardExpanded && (
+                <div className="rounded-xl border border-white/10 bg-slate-900/75 p-2.5 text-[10px] leading-relaxed text-slate-200 whitespace-pre-line max-h-48 overflow-y-auto">
+                  {bodyPreview}
                 </div>
               )}
 
-              <div className="min-w-0 flex-1">
-                <p className="line-clamp-2 text-[11px] font-semibold leading-tight text-white">
-                  {n.title}
-                </p>
-                <p className="mt-1 line-clamp-1 text-[9px] text-slate-400">{n.pidginSummary}</p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[8px] text-slate-500">
-                  <span className="font-bold text-cyan-400">{n.source}</span>
-                  <span suppressHydrationWarning>{timeLabel(n.publishedAt)}</span>
-                  <span className="rounded bg-slate-800/80 px-1.5 py-0.5 font-mono text-[7px] text-slate-400">
-                    {n.category}
-                  </span>
+              {/* Action Bar: Collapse Preview | Read Full | Emojis | Share | Comments */}
+              <div className="space-y-2 border-t border-white/10 pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenArticleIds((prev) => ({ ...prev, [n.id]: !isCardExpanded }))
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 font-mono text-[8px] font-bold text-cyan-200 hover:bg-cyan-500/25"
+                    >
+                      {isCardExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                      {isCardExpanded ? "COLLAPSE" : "EXPAND STORY"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenReader
+                          ? onOpenReader({
+                              title: n.title,
+                              source: n.source,
+                              url: n.link,
+                              subtitle: n.pidginSummary,
+                              fullContent: n.fullContent,
+                            })
+                          : openNewsPopup(n.link)
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 px-2 py-0.5 font-mono text-[8px] font-bold text-emerald-200 hover:bg-emerald-500/35"
+                    >
+                      <BookOpen className="h-2.5 w-2.5" /> FULL READER
+                    </button>
+                  </div>
+                  <ShareCardButton
+                    compact
+                    payload={{
+                      badge: `${n.source.toUpperCase()} · ${n.category}`,
+                      title: n.title,
+                      body: n.pidginSummary,
+                      imageUrl: n.imageUrl,
+                    }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <EmojiReactionBar itemId={`news-${n.id}`} emojis={["🔥", "🤯", "😢", "💯", "👏"]} compact />
+                  <CommentDrawer compact itemId={`news-${n.id}`} placeholder="Drop your take on this news..." />
                 </div>
               </div>
-            </a>
+            </motion.article>
           );
         })}
       </div>
@@ -336,6 +431,8 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
             ))}
           </div>
         </div>
+      )}
+      </>
       )}
     </section>
   );
