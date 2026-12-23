@@ -355,7 +355,7 @@ export function NaijaPulseDashboard({
           usdNgn={liveSnap.fx.usdNgn}
           flightsCount={liveSnap.flights.length}
           newsCount={filteredNews.length}
-          cityFallback={activeCity}
+          cityFallback={{ ...activeCity, name: locationIntel?.town || "Detecting..." }}
         />
 
         <EmergencyNumbersTopBar />
@@ -527,7 +527,7 @@ export function NaijaPulseDashboard({
         <RemoteAndOpportunitiesHub
           hustles={liveSnap.hustles}
           activeState={locationIntel?.state || "Lagos"}
-          activeCity={locationIntel?.town || locationIntel?.city || "Lagos"}
+          activeCity={locationIntel?.town || locationIntel?.city || "Nigeria"}
           onOpenReader={setReaderTarget}
         />
       </main>
