@@ -52,6 +52,8 @@ export interface PresenceRecord {
   vibe?: string;
   power?: string;
   deviceType?: string;
+  networkType?: string;
+  statusText?: string;
   isRealUser?: boolean;
   vouchCount: number;
   trust: number;
@@ -128,46 +130,17 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+const PRESENCE_TTL_MS = 15 * 60 * 1000;
+
 /**
- * Seed a realistic background of anonymous members around each town so the
- * "who's nearby" feature feels alive even with zero real traffic.
- * Runs once per server boot.
+ * No hardcoded or fake seeded users.
+ * Prunes stale presence entries older than 15 minutes so only real online users remain.
  */
 export function seedPresence(): void {
-  if (presenceMap.size > 0) return;
-  const bucket = currentHourBucket();
-  let handleIdx = 0;
-  for (const town of TOWN_CENTERS) {
-    const count = 3 + Math.floor(seededRandom(town.name) * 3); // 3–5 per state hub
-    for (let i = 0; i < count; i++) {
-      const seed = `${town.name}-${i}`;
-      const jLat = (seededRandom(seed + "-la") - 0.5) * 0.06;
-      const jLng = (seededRandom(seed + "-ln") - 0.5) * 0.06;
-      const alias = makePseudonym(seed, bucket);
-      const baseHandle = GENZ_HANDLES[handleIdx % GENZ_HANDLES.length];
-      handleIdx++;
-      const xp = 45 + Math.floor(seededRandom(seed + "-xp") * 320);
-      presenceMap.set(alias, {
-        alias,
-        username: `${baseHandle}${i > 0 ? i + 1 : ""}`,
-        cell: geohashEncode(town.lat + jLat, town.lng + jLng, 5),
-        townLabel: town.name,
-        stateLabel: town.state,
-        xp,
-        rankTitle: xp >= 250 ? "GOD'S EYE BOSS" : xp >= 120 ? "AREA COMMANDER" : "STREET SCOUT",
-        batteryPct: 18 + Math.floor(seededRandom(seed + "-bat") * 81),
-        charging: seededRandom(seed + "-chg") > 0.62,
-        vibe: GENZ_VIBES[Math.floor(seededRandom(seed + "-vb") * GENZ_VIBES.length)],
-        power: POWER_MODES[Math.floor(seededRandom(seed + "-pw") * POWER_MODES.length)],
-        deviceType: DEVICE_TYPES[Math.floor(seededRandom(seed + "-dv") * DEVICE_TYPES.length)],
-        isRealUser: false,
-        vouchCount: 1 + Math.floor(seededRandom(seed + "-v") * 9),
-        trust: 60 + Math.floor(seededRandom(seed + "-t") * 39),
-        lastSeenHour: bucket,
-        lastSeenAt: Date.now() - Math.floor(seededRandom(seed + "-tm") * 120_000),
-        lat: town.lat + jLat,
-        lng: town.lng + jLng,
-      });
+  const cutoff = Date.now() - PRESENCE_TTL_MS;
+  for (const [k, v] of presenceMap.entries()) {
+    if ((v.lastSeenAt ?? 0) < cutoff) {
+      presenceMap.delete(k);
     }
   }
 }
