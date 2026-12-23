@@ -21,99 +21,234 @@ export async function GET(req: NextRequest) {
   const localPacks: Record<
     string,
     {
-      proverb: { text: string; english: string; pidgin: string };
-      wiseWords: { text: string; english: string; pidgin: string };
-      quoteOfDay: { text: string; english: string; pidgin: string };
+      proverbs: Array<{ text: string; english: string; pidgin: string }>;
+      wiseWords: Array<{ text: string; english: string; pidgin: string }>;
+      quotes: Array<{ text: string; english: string; pidgin: string }>;
+      gists: Array<{ text: string; english: string; pidgin: string }>;
     }
   > = {
     igbo: {
-      proverb: {
-        text: `Onye nọ na ${town} anaghị ehi ụra mgbe ahịa na-ekpo ọkụ — ego dị n'aka ndị ma ihe!`,
-        english: `In ${town}, nobody sleeps when the market is hot — smart moves pay the bills.`,
-        pidgin: `Person wey dey ${town} no dey dull when market hot — sharp guys dey cash out!`,
-      },
-      wiseWords: {
-        text: `Uche bụ akpa, onye ọ bụla na-ebu nke ya; jiri nke gị rụọ ọrụ na ${state}.`,
-        english: `Wisdom is a personal bag everyone carries; put yours to work in ${state}.`,
-        pidgin: `Sense na personal bag — use your own well for ${state} hustle!`,
-      },
-      quoteOfDay: {
-        text: `Ọ bụghị ụzọ dị mkpụmkpụ na-ebute mmeri, kama njem nwere ntụziaka.`,
-        english: `It is not the shortest road that wins, but the journey with clear direction.`,
-        pidgin: `No be shortcut dey win race, na person wey sabi road well-well.`,
-      },
+      proverbs: [
+        {
+          text: `Onye nọ na ${town} anaghị ehi ụra mgbe ahịa na-ekpo ọkụ — ma ọ bụghị ya, ndị ọzọ ga-ere ya n'ọnụ ala!`,
+          english: `In ${town}, nobody naps when the market is hot — or competitors will price you out.`,
+          pidgin: `Person wey dey ${town} no dey sleep when market hot — sharp guys go cash out!`,
+        },
+        {
+          text: `Nkịta sị na ọ bụghị maka na ya na-agba ọsọ ka o ji atụ egwu, kama ka moto ${town} ghara ịkụ ya!`,
+          english: `The dog says running fast isn't cowardice — it's avoiding ${town} bus drivers.`,
+          pidgin: `Dog say no be fear make am dey run, na to dodge ${town} shuttle bus!`,
+        },
+        {
+          text: `Onye na-ajụ ajụjụ ụzọ na ${state} anaghị efu — ọ bụ naanị na o nwere ike ịkwụ ụgwọ okada ugboro abụọ.`,
+          english: `He who asks for directions in ${state} never gets lost — though okada might charge twice.`,
+          pidgin: `Person wey dey ask road no dey lost, only say okada fit tax am small.`,
+        },
+        {
+          text: `Ọ bụrụ na NEPA ebute ọkụ n'abalị na ${town}, onye nwere power bank zuru oke bụ eze!`,
+          english: `When NEPA takes light at night in ${town}, whoever charged their power bank is royalty.`,
+          pidgin: `If NEPA off light for ${town} tonight, anybody wey get full power bank na king!`,
+        },
+      ],
+      wiseWords: [
+        {
+          text: `Uche bụ akpa, onye ọ bụla na-ebu nke ya; jiri nke gị rụọ ọrụ na ${state} tupu ị zụta shawarma.`,
+          english: `Wisdom is a personal bag — secure your ${state} hustle before buying impulse shawarma.`,
+          pidgin: `Sense na personal bag — lock in your ${state} alert before you buy shawarma!`,
+        },
+        {
+          text: `Ego anaghị ebi n'aka onye na-enye "abeg" n'ime WhatsApp status kwa ụbọchị.`,
+          english: `Money respects execution more than daily "God when" status updates.`,
+          pidgin: `Alert no dey enter account for person wey dey post only 'God when' every morning.`,
+        },
+        {
+          text: `Mgbe generator gị na-ada ụda dị ka helicopter, mara na oge eruola ịzụta inverter.`,
+          english: `When your generator sounds like a helicopter, it's time to upgrade to solar.`,
+          pidgin: `When your gen dey sound like plane wan take off, bro upgrade to solar abeg!`,
+        },
+      ],
+      quotes: [
+        {
+          text: `Ọ bụghị ụzọ dị mkpụmkpụ na-ebute mmeri, kama njem nwere ntụziaka na data zuru oke.`,
+          english: `It is not the shortest road that wins, but clear direction and reliable data.`,
+          pidgin: `No be shortcut dey win race, na person wey sabi road + get strong network.`,
+        },
+        {
+          text: `Onye gbalịrị taa na ${town} ga-eri ofe nsala echi n'enweghị nchekasị.`,
+          english: `Whoever puts in smart work today in ${town} eats well tomorrow stress-free.`,
+          pidgin: `Person wey lock in today for ${town} go chop soft life tomorrow.`,
+        },
+        {
+          text: `Ọ bụrụ na ị nweghị ụlọ ahịa, ekwentị gị bụ ụlọ ahịa gị zuru ụwa ọnụ.`,
+          english: `Even without a physical shop, your phone is a global storefront.`,
+          pidgin: `Even if you no get shop, your phone na worldwide plaza!`,
+        },
+      ],
+      gists: [
+        {
+          text: `Gist na ${town}: Ndị mmadụ na-akwụ ụgwọ POS dị elu karịa nri ha zụrụ — Gen Z na-asị "na transfer sure pass!"`,
+          english: `${town} gist: POS charges almost cost more than the snack, so everyone's doing instant transfers.`,
+          pidgin: `${town} gist: POS fee don cost pass meatpie, everybody just dey shout 'send account number!'`,
+        },
+        {
+          text: `Akụkọ ọchị na ${state}: Otu nwa okorobịa jụrụ ma ahịa mepere n'elekere itoolu nke abalị — ndị nche chịrị ya ọchị!`,
+          english: `Comedy in ${state}: Someone asked if Main Market is open at 9pm — even the night guards laughed!`,
+          pidgin: `Laugh for ${state}: Person ask whether market open by 9pm — even night guard burst laugh!`,
+        },
+        {
+          text: `Ihe na-eme na ${town}: Onye ọ bụla nwere 22% batrị na-agba ọsọ ịchọ ebe a na-akwụnye chaja tupu NEPA eburu ọkụ.`,
+          english: `${town} vibe: Anyone at 22% battery is sprinting for a socket before light goes.`,
+          pidgin: `${town} mood: Everybody wey phone dey 22% dey move like Olympic sprinter find socket!`,
+        },
+      ],
     },
     yoruba: {
-      proverb: {
-        text: `Tí mọ́tò bá di lójú pópó ${town}, ọmọ tó gbọ́n á wá ọ̀nà míì!`,
-        english: `When ${town} traffic jams, a smart person finds another route.`,
-        pidgin: `If traffic hold for ${town}, sharp guy go find another lane!`,
-      },
-      wiseWords: {
-        text: `Ọpọlọ ni wọ́n fi ń ṣe hustle ní ${state}, kì í ṣe ariwo.`,
-        english: `Success in ${state} is driven by strategy, not noise.`,
-        pidgin: `Na brain dem dey take run ${state} hustle, no be cho-cho-cho!`,
-      },
-      quoteOfDay: {
-        text: `Ìrìnàjò tó dáa bẹ̀rẹ̀ pẹ̀lú ìgbésẹ̀ tó péye lónìí.`,
-        english: `A great journey begins with one intentional step today.`,
-        pidgin: `Better waka dey start with one correct step today.`,
-      },
+      proverbs: [
+        {
+          text: `Tí mọ́tò bá di lójú pópó ${town}, ọmọ tó gbọ́n á wá ọ̀nà míì kó tó di alẹ́!`,
+          english: `When ${town} traffic jams, a smart person finds a bypass before dark.`,
+          pidgin: `If traffic hold for ${town}, sharp guy go find another lane sharp-sharp!`,
+        },
+        {
+          text: `Ọmọ tí kò bá gba ìtọ́sọ́nà ní ${state} máa rí i pé Google Maps náà lè fi òun sínú kòtò.`,
+          english: `He who ignores local advice in ${state} discovers Google Maps can lead into a puddle.`,
+          pidgin: `Who no dey hear street update for ${state} go follow map enter pothole!`,
+        },
+        {
+          text: `Eni tó bá ní power bank méjì ní ${town} kì í bẹ̀rù NEPA.`,
+          english: `Whoever owns two charged power banks in ${town} never fears a blackout.`,
+          pidgin: `Person wey get two full power bank for ${town} no dey fear NEPA at all!`,
+        },
+      ],
+      wiseWords: [
+        {
+          text: `Ọpọlọ ni wọ́n fi ń ṣe hustle ní ${state}, kì í ṣe ariwo lórí WhatsApp.`,
+          english: `Success in ${state} is driven by strategy, not loud WhatsApp broadcasts.`,
+          pidgin: `Na brain dem dey take run ${state} hustle, no be cho-cho-cho!`,
+        },
+        {
+          text: `Má ṣe jẹ́ kí data rẹ tán nígbà tí client fẹ́ sanwó!`,
+          english: `Never let your data expire right when a client asks for your invoice.`,
+          pidgin: `No let sub finish when client wan drop dollar alert o!`,
+        },
+      ],
+      quotes: [
+        {
+          text: `Ìrìnàjò tó dáa bẹ̀rẹ̀ pẹ̀lú ìgbésẹ̀ tó péye lónìí.`,
+          english: `A great journey begins with one intentional step today.`,
+          pidgin: `Better waka dey start with one correct step today.`,
+        },
+        {
+          text: `Bí o kò bá ní ṣọ́ọ̀bù, fóònù rẹ ni ọjà rẹ̀ káàkiri àgbáyé.`,
+          english: `Without a physical shop, your smartphone is your worldwide storefront.`,
+          pidgin: `Even without shop, your phone na global market!`,
+        },
+      ],
+      gists: [
+        {
+          text: `Àríyá ${town}: Gbogbo èèyàn sọ pé "mo ti fẹ́ dé" nígbà tí wọ́n ṣì wà nínú aṣọ ilé!`,
+          english: `${town} gist: Everyone says "I'm outside" while still choosing what shirt to wear.`,
+          pidgin: `${town} gist: Person say 'I dey your gate' meanwhile e never even wear trouser!`,
+        },
+        {
+          text: `Gist ní ${state}: Ẹni tó ra àmàlà pẹ̀lú ẹran méjì lónìí ti di olóyè ní ilé.`,
+          english: `${state} gist: Anyone ordering amala with two meats today is officially a boss.`,
+          pidgin: `${state} gist: Anybody wey buy swallow with two big meat today na billionaire!`,
+        },
+      ],
     },
     hausa: {
-      proverb: {
-        text: `Ko da cunkoson ${town} ya yi yawa, mai hankali yana samun hanyar riba!`,
-        english: `Even when ${town} is crowded, the wise person still finds a profitable path.`,
-        pidgin: `Even if ${town} full, person wey get sense still dey see way cash out!`,
-      },
-      wiseWords: {
-        text: `Hakuri da dabara su ne mabudin nasara a ${state}.`,
-        english: `Patience and strategy are the keys to winning in ${state}.`,
-        pidgin: `Patience plus smart moves na key for ${state}.`,
-      },
-      quoteOfDay: {
-        text: `Kowane babban gini yana farawa ne da dutse guda daya.`,
-        english: `Every great building starts with a single stone laid right.`,
-        pidgin: `Every big house dey start with one solid block.`,
-      },
+      proverbs: [
+        {
+          text: `Ko da cunkoson ${town} ya yi yawa, mai hankali yana samun hanyar riba!`,
+          english: `Even when ${town} is crowded, the wise person still finds a profitable path.`,
+          pidgin: `Even if ${town} full, person wey get sense still dey see way cash out!`,
+        },
+        {
+          text: `Mai caji guda biyu a ${state} ba ya jin tsoron daukewar wuta.`,
+          english: `He who has backup power in ${state} sleeps peacefully.`,
+          pidgin: `Person wey get backup charger for ${state} no dey panic.`,
+        },
+      ],
+      wiseWords: [
+        {
+          text: `Hakuri da dabara su ne mabudin nasara a ${state}.`,
+          english: `Patience and smart strategy are the keys to winning in ${state}.`,
+          pidgin: `Patience plus smart moves na key for ${state}.`,
+        },
+      ],
+      quotes: [
+        {
+          text: `Kowane babban gini yana farawa ne da dutse guda daya.`,
+          english: `Every great building starts with a single stone laid right.`,
+          pidgin: `Every big house dey start with one solid block.`,
+        },
+      ],
+      gists: [
+        {
+          text: `Labarin ${town}: Kowa yana neman shayi mai zafi da safe kafin a fara aiki.`,
+          english: `${town} gist: Everyone's lining up for hot tea before morning hustle starts.`,
+          pidgin: `${town} gist: Everybody dey find hot tea & bread before hustle start!`,
+        },
+      ],
     },
     pidgin: {
-      proverb: {
-        text: `No matter how ${town} traffic tight, smart pikin still dey find shortcut reach destination.`,
-        english: `No matter how tough things look in ${town}, smart minds always adapt.`,
-        pidgin: `No matter how ${town} tight reach, sharp person go still find way!`,
-      },
-      wiseWords: {
-        text: `Hustle wey get sense dey pay pass noise for ${state}.`,
-        english: `Quiet, consistent strategy always beats loud hype in ${state}.`,
-        pidgin: `Quiet smart hustle dey pay pass plenty cho-cho-cho for ${state}.`,
-      },
-      quoteOfDay: {
-        text: `Small-small drop dey full bucket — no look down on today move.`,
-        english: `Consistent daily progress builds massive results over time.`,
-        pidgin: `Little by little bucket go full — today move still count.`,
-      },
+      proverbs: [
+        {
+          text: `No matter how ${town} traffic tight, smart pikin still dey find shortcut reach destination.`,
+          english: `No matter how tough things look in ${town}, smart minds always adapt.`,
+          pidgin: `No matter how ${town} tight reach, sharp person go still find way!`,
+        },
+        {
+          text: `Person wey never test ${town} suya at night never understand soft life.`,
+          english: `You haven't experienced ${town} until you've tried late-night suya.`,
+          pidgin: `If you never chop ${town} suya for night, you dey miss!`,
+        },
+      ],
+      wiseWords: [
+        {
+          text: `Hustle wey get sense dey pay pass noise for ${state}.`,
+          english: `Quiet, consistent strategy always beats loud hype in ${state}.`,
+          pidgin: `Quiet smart hustle dey pay pass plenty cho-cho-cho for ${state}.`,
+        },
+      ],
+      quotes: [
+        {
+          text: `Small-small drop dey full bucket — no look down on today move.`,
+          english: `Consistent daily progress builds massive results over time.`,
+          pidgin: `Little by little bucket go full — today move still count.`,
+        },
+      ],
+      gists: [
+        {
+          text: `${town} gist: Everybody dey claim "I dey work from home" until NEPA off light for 2pm!`,
+          english: `${town} gist: Remote work looks easy until NEPA interrupts the Zoom call!`,
+          pidgin: `${town} gist: Remote work sweet until NEPA off light mid-Zoom call!`,
+        },
+      ],
     },
   };
 
   const pack = localPacks[localLang] ?? localPacks.pidgin;
+  const pick = <T,>(arr: T[], offset = 0): T => arr[(slotIdx + offset) % arr.length];
 
-  let stateImage = "/icon.svg";
+  // Fetch real, verified cultural/city images from Wikipedia/Wikimedia for the cards
+  let stateImages: string[] = [];
   try {
     const wRes = await fetch(
-      `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(town + " " + state + " Nigeria")}&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=800&format=json`,
-      { signal: AbortSignal.timeout(3500), next: { revalidate: 3600 } }
+      `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(town + " " + state + " Nigeria culture market")}&gsrlimit=8&prop=pageimages&piprop=thumbnail&pithumbsize=800&format=json`,
+      { signal: AbortSignal.timeout(3500), next: { revalidate: 1800 } }
     );
     if (wRes.ok) {
       const wj = (await wRes.json()) as {
         query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
       };
-      const thumbs = Object.values(wj.query?.pages ?? {})
+      stateImages = Object.values(wj.query?.pages ?? {})
         .map((p) => p.thumbnail?.source)
         .filter((u): u is string => typeof u === "string" && !/(map|locator|flag|coat_of_arms|diagram|\.svg)/i.test(u));
-      if (thumbs[0]) stateImage = thumbs[0];
     }
   } catch {}
+  const stateImage = stateImages[slotIdx % Math.max(1, stateImages.length)] || "/icon.svg";
 
   const stateSpotlights: Record<string, Array<{ zone: string; title: string; detail: string }>> = {
     anambra: [
@@ -192,21 +327,43 @@ export async function GET(req: NextRequest) {
   ];
   const activeZone = zones[slotIdx % zones.length];
 
+  const selectedProverb = pick(pack.proverbs, 0);
+  const selectedWise = pick(pack.wiseWords, 1);
+  const selectedQuote = pick(pack.quotes, 2);
+  const selectedGist = pick(pack.gists, 3);
+
   return NextResponse.json({
     language: localLang,
     town,
     state,
     sections: {
-      proverb: { label: "LOCAL PROVERB", ...pack.proverb },
-      wiseWords: { label: "WISE WORDS", ...pack.wiseWords },
-      quoteOfDay: { label: "QUOTE OF THE DAY", ...pack.quoteOfDay },
+      proverb: {
+        label: "LOCAL PROVERB",
+        imageUrl: stateImages[0] || stateImage,
+        ...selectedProverb,
+      },
+      wiseWords: {
+        label: "WISE WORDS",
+        imageUrl: stateImages[1] || stateImage,
+        ...selectedWise,
+      },
+      quoteOfDay: {
+        label: "QUOTE OF THE DAY",
+        imageUrl: stateImages[2] || stateImage,
+        ...selectedQuote,
+      },
+      trendingGist: {
+        label: "TRENDING GIST 😂",
+        imageUrl: stateImages[3] || stateImage,
+        ...selectedGist,
+      },
     },
     proverb: {
       id: `gz-p-${slot}`,
       language: localLang,
-      text: pack.proverb.text,
-      translation: pack.proverb.english,
-      pidginTranslation: pack.proverb.pidgin,
+      text: selectedProverb.text,
+      translation: selectedProverb.english,
+      pidginTranslation: selectedProverb.pidgin,
       originator: `Gen-Z ${town} (${state})`,
       category: "wisdom",
       lastRefreshed: now.toISOString(),
