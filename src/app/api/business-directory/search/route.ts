@@ -1,9 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import {
+  findUserByUsername,
+  SESSION_COOKIE,
+  upsertUser,
+  verifySessionToken,
+} from "@/lib/auth-store";
+import { getCommunityBusinesses, saveCommunityBusiness } from "@/lib/intel-db";
 
 export interface BusinessDirectoryEntry {
   id: string;
   name: string;
-  type: "hospital" | "pharmacy" | "police" | "fire" | "bank" | "market" | "fuel_station" | "hotel" | "restaurant" | "other";
+  type:
+    | "hospital"
+    | "pharmacy"
+    | "police"
+    | "fire"
+    | "bank"
+    | "market"
+    | "fuel_station"
+    | "hotel"
+    | "restaurant"
+    | "tech_digital"
+    | "food_kitchen"
+    | "fashion_thrift"
+    | "logistics"
+    | "freelance"
+    | "other";
   category: string;
   address: string;
   lat: number;
@@ -14,10 +37,60 @@ export interface BusinessDirectoryEntry {
   state: string;
   lga: string;
   distanceKm?: number;
-  emergencyBadge?: boolean; // 24/7 emergency service
+  emergencyBadge?: boolean;
   rating?: number;
-  lastVerified: string; // ISO datetime
+  lastVerified: string;
+  isShopFree?: boolean;
+  ownerHandle?: string;
+  whatsappOrLink?: string;
+  serviceArea?: string;
+  cacNumber?: string;
+  legalBadge?: string;
+  promoOffer?: string;
+  priceFrom?: string;
+  deliveryOption?: string;
+  source?: "community" | "osm" | "nominatim" | "verified_seed";
 }
+
+const PROHIBITED_TERMS = /\b(scam|ponzi|yahoo|weapon|gun|cocaine|heroin|meth|counterfeit|fake\s*currency|stolen|fraud|money\s*doubling)\b/i;
+
+const BusinessRegisterSchema = z.object({
+  name: z.string().trim().min(2, "Business name must be at least 2 characters").max(80),
+  type: z.enum([
+    "tech_digital",
+    "food_kitchen",
+    "fashion_thrift",
+    "logistics",
+    "freelance",
+    "hospital",
+    "pharmacy",
+    "bank",
+    "market",
+    "fuel_station",
+    "hotel",
+    "restaurant",
+    "other",
+  ]),
+  category: z.string().trim().min(2).max(50),
+  isShopFree: z.boolean().default(true),
+  serviceArea: z.string().trim().min(2).max(90).optional(),
+  address: z.string().trim().max(160).optional(),
+  phone: z.string().trim().min(6, "Valid contact phone or WhatsApp required").max(32),
+  whatsappOrLink: z.string().trim().max(160).optional(),
+  openingHours: z.string().trim().min(2).max(60).default("8:00 AM"),
+  closingHours: z.string().trim().max(60).default("7:00 PM"),
+  promoOffer: z.string().trim().max(100).optional(),
+  priceFrom: z.string().trim().max(40).optional(),
+  deliveryOption: z.string().trim().max(50).optional(),
+  state: z.string().trim().min(2).max(40),
+  lga: z.string().trim().max(50).optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  cacNumber: z.string().trim().max(30).optional(),
+  legalAttested: z.literal(true, {
+    message: "You must confirm legal & NDPA compliance to publish",
+  }),
+});
 
 export interface BusinessDirectoryResponse {
   businesses: BusinessDirectoryEntry[];
@@ -302,41 +375,55 @@ const MOCK_BUSINESS_DIRECTORY: BusinessDirectoryEntry[] = [
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const type = searchParams.get("type") || ""; // hospital, pharmacy, etc.
+  const type = searchParams.get("type") || "";
   const state = (searchParams.get("state") || "").replace(/\s+state$/i, "").trim();
   const lga = searchParams.get("lga") || "";
-  const query = searchParams.get("query") || ""; // search text
+  const query = searchParams.get("query") || "";
+  const scope = (searchParams.get("scope") || "local").toLowerCase(); // local | worldwide
   const lat = parseFloat(searchParams.get("lat") || "");
   const lng = parseFloat(searchParams.get("lng") || "");
   const hasCoords = !Number.isNaN(lat) && !Number.isNaN(lng);
 
-  // 1. Try real-time OpenStreetMap Overpass API (multiple mirrors) + Nominatim for shops, offices, & amenities
+  // 0. Community-submitted businesses (worldwide + local Gen-Z shop-free hustles)
+  const communityEntries = (getCommunityBusinesses() as unknown as BusinessDirectoryEntry[]).map((b) => ({
+    ...b,
+    source: "community" as const,
+  }));
+
+  // 1. Real-time OpenStreetMap Overpass API (all shops, offices, crafts, amenities & tourism within 25km)
   let liveBusinesses: BusinessDirectoryEntry[] = [];
-  if (hasCoords) {
-    const overpassQuery = `[out:json][timeout:8];(node["shop"](around:15000,${lat},${lng});node["office"](around:15000,${lat},${lng});node["amenity"~"hospital|pharmacy|police|fire_station|bank|fuel|marketplace|restaurant|cafe"](around:15000,${lat},${lng});node["tourism"="hotel"](around:15000,${lat},${lng}););out body 45;`;
-    for (const host of ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]) {
+  if (hasCoords && scope !== "worldwide") {
+    const overpassQuery = `[out:json][timeout:9];(nwr["shop"](around:25000,${lat},${lng});nwr["office"](around:25000,${lat},${lng});nwr["craft"](around:25000,${lat},${lng});nwr["amenity"~"hospital|clinic|pharmacy|police|fire_station|bank|atm|fuel|marketplace|restaurant|cafe|fast_food|school|university|post_office"](around:25000,${lat},${lng});nwr["tourism"~"hotel|guest_house"](around:25000,${lat},${lng}););out center 200;`;
+    for (const host of [
+      "https://overpass-api.de/api/interpreter",
+      "https://overpass.kumi.systems/api/interpreter",
+      "https://lz4.overpass-api.de/api/interpreter",
+    ]) {
       try {
         const osmRes = await fetch(host, {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: `data=${encodeURIComponent(overpassQuery)}`,
-          signal: AbortSignal.timeout(7000),
+          signal: AbortSignal.timeout(7500),
         });
         if (osmRes.ok) {
           const osmData = (await osmRes.json()) as {
             elements?: Array<{
               id: number;
-              lat: number;
-              lon: number;
+              lat?: number;
+              lon?: number;
+              center?: { lat: number; lon: number };
               tags?: Record<string, string>;
             }>;
           };
           const toRad = (deg: number) => (deg * Math.PI) / 180;
           liveBusinesses = (osmData.elements ?? [])
-            .filter((el) => el.tags?.name)
+            .filter((el) => el.tags?.name && (el.lat != null || el.center?.lat != null))
             .map((el) => {
               const tags = el.tags ?? {};
-              const rawCat = tags.shop || tags.office || tags.amenity || tags.tourism || "business";
+              const elLat = el.lat ?? el.center?.lat ?? lat;
+              const elLng = el.lon ?? el.center?.lon ?? lng;
+              const rawCat = tags.shop || tags.craft || tags.office || tags.amenity || tags.tourism || "business";
               const mappedType: BusinessDirectoryEntry["type"] =
                 rawCat === "fire_station"
                   ? "fire"
@@ -344,14 +431,20 @@ export async function GET(req: NextRequest) {
                     ? "fuel_station"
                     : rawCat === "marketplace"
                       ? "market"
-                      : (["hospital", "pharmacy", "police", "bank", "hotel", "restaurant"].includes(rawCat)
-                          ? (rawCat as BusinessDirectoryEntry["type"])
-                          : "other");
-              const dLat = toRad(el.lat - lat);
-              const dLng = toRad(el.lon - lng);
+                      : rawCat === "clinic"
+                        ? "hospital"
+                        : rawCat === "fast_food" || rawCat === "cafe"
+                          ? "restaurant"
+                          : rawCat === "guest_house"
+                            ? "hotel"
+                            : (["hospital", "pharmacy", "police", "bank", "hotel", "restaurant"].includes(rawCat)
+                                ? (rawCat as BusinessDirectoryEntry["type"])
+                                : "other");
+              const dLat = toRad(elLat - lat);
+              const dLng = toRad(elLng - lng);
               const a =
                 Math.sin(dLat / 2) ** 2 +
-                Math.cos(toRad(lat)) * Math.cos(toRad(el.lat)) * Math.sin(dLng / 2) ** 2;
+                Math.cos(toRad(lat)) * Math.cos(toRad(elLat)) * Math.sin(dLng / 2) ** 2;
               const distanceKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
               const fullAddr = [tags["addr:housenumber"], tags["addr:street"], tags["addr:suburb"], tags["addr:city"]]
                 .filter(Boolean)
@@ -361,9 +454,9 @@ export async function GET(req: NextRequest) {
                 name: tags.name!,
                 type: mappedType,
                 category: rawCat.replace(/_/g, " "),
-                address: fullAddr || `${el.lat.toFixed(4)}, ${el.lon.toFixed(4)}`,
-                lat: el.lat,
-                lng: el.lon,
+                address: fullAddr || `${tags["addr:city"] || state || "Area"} (${elLat.toFixed(4)}, ${elLng.toFixed(4)})`,
+                lat: elLat,
+                lng: elLng,
                 phone: tags.phone || tags["contact:phone"] || tags["contact:mobile"] || "Call Directory",
                 openingHours: tags.opening_hours || "8:00 AM - 6:00 PM",
                 closingHours: "",
@@ -371,6 +464,8 @@ export async function GET(req: NextRequest) {
                 lga: tags["addr:city"] || tags["addr:suburb"] || "",
                 distanceKm,
                 emergencyBadge: ["hospital", "police", "fire"].includes(mappedType),
+                legalBadge: "✓ OSM Live",
+                source: "osm" as const,
                 lastVerified: new Date().toISOString(),
               };
             });
@@ -445,9 +540,14 @@ export async function GET(req: NextRequest) {
     } catch {}
   }
 
-  // Filter mock data based on query params (fallback or supplement)
-  const cleanFilterState = (state || "").replace(/\s+state$/i, "").trim().toLowerCase();
-  let filtered = (liveBusinesses.length > 0 ? liveBusinesses : MOCK_BUSINESS_DIRECTORY).map((b) => {
+  // Filter & merge community-registered businesses (worldwide) + live OSM + fallback
+  const cleanFilterState = scope === "worldwide" ? "" : (state || "").replace(/\s+state$/i, "").trim().toLowerCase();
+  const basePool =
+    scope === "worldwide"
+      ? [...communityEntries, ...MOCK_BUSINESS_DIRECTORY]
+      : [...communityEntries, ...(liveBusinesses.length > 0 ? liveBusinesses : MOCK_BUSINESS_DIRECTORY)];
+
+  let filtered = basePool.map((b) => {
     if (!hasCoords || b.distanceKm !== undefined) return b;
     const toRad = (deg: number) => (deg * Math.PI) / 180;
     const R = 6371;
@@ -462,17 +562,18 @@ export async function GET(req: NextRequest) {
 
   if (cleanFilterState && liveBusinesses.length === 0) {
     const stateMatches = filtered.filter((b) =>
+      b.source === "community" ||
       b.state.replace(/\s+state$/i, "").trim().toLowerCase().includes(cleanFilterState) ||
       (cleanFilterState === "abuja" && /fct|abuja/i.test(b.state))
     );
     if (stateMatches.length > 0) {
       filtered = stateMatches;
     } else if (hasCoords) {
-      // Nearest businesses sorted by coordinate distance if no exact state match in mock fallback
       filtered = filtered.slice(0, 8).map((b) => ({ ...b, state }));
     }
   } else if (cleanFilterState && liveBusinesses.length > 0) {
     const stateMatched = filtered.filter((b) => {
+      if (b.source === "community") return true;
       const bs = b.state.replace(/\s+state$/i, "").trim().toLowerCase();
       return !bs || bs === "nigeria" || bs.includes(cleanFilterState);
     });
@@ -529,49 +630,101 @@ export async function GET(req: NextRequest) {
   });
 }
 
-// POST endpoint for adding/updating business entry
+// POST endpoint for logged-in users to register their business or shop-free Gen-Z hustle
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { name, type, category, address, lat, lng, phone, openingHours, closingHours, state, lga } = body;
-
-    // Validate required fields
-    if (!name || !type || !category || !address || !lat || !lng || !phone || !openingHours || !closingHours || !state) {
+    const token = req.cookies.get(SESSION_COOKIE)?.value;
+    if (!token) {
       return NextResponse.json(
-        { success: false, error: "Missing required fields" },
+        { success: false, requiresAuth: true, error: "Sign in required to list your business." },
+        { status: 401 }
+      );
+    }
+    const session = await verifySessionToken(token);
+    if (!session) {
+      return NextResponse.json(
+        { success: false, requiresAuth: true, error: "Session expired. Please sign in again." },
+        { status: 401 }
+      );
+    }
+
+    const raw = await req.json();
+    const parsed = BusinessRegisterSchema.safeParse(raw);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: parsed.error.issues[0]?.message || "Invalid business details" },
         { status: 400 }
       );
     }
 
-    // In production, this would validate and save to database
-    // For now, return success status with generated ID
+    const data = parsed.data;
+    const textCheck = `${data.name} ${data.category} ${data.serviceArea || ""} ${data.address || ""}`;
+    if (PROHIBITED_TERMS.test(textCheck)) {
+      return NextResponse.json(
+        { success: false, error: "Listing rejected by safety & legal compliance filter." },
+        { status: 422 }
+      );
+    }
+
+    // NDPA 2023 Privacy Protection: shop-free/home-based listings never expose personal street addresses
+    const publicAddress = data.isShopFree
+      ? `Shop-Free / Online · Serves ${data.serviceArea || data.lga || data.state} (NDPA Privacy Protected)`
+      : (data.address || data.serviceArea || `${data.lga || data.state}`);
+
+    const cacClean = data.cacNumber?.trim();
+    const legalBadge = cacClean ? `🏅 CAC ${cacClean}` : "⚖️ NDPA Safe · Community";
+
     const newEntry: BusinessDirectoryEntry = {
-      id: `bd-${Date.now()}`,
-      name,
-      type,
-      category,
-      address,
-      lat,
-      lng,
-      phone,
-      openingHours,
-      closingHours,
-      state,
-      lga: lga || "",
-      emergencyBadge: /(hospital|police|fire)/i.test(type),
-      rating: type === "hospital" ? 4.0 : undefined,
+      id: `bd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: data.name,
+      type: data.type,
+      category: data.category,
+      address: publicAddress,
+      lat: data.lat ?? 6.1489,
+      lng: data.lng ?? 6.7874,
+      phone: data.phone,
+      openingHours: data.openingHours,
+      closingHours: data.closingHours || "7:00 PM",
+      state: data.state.replace(/\s+state$/i, "").trim(),
+      lga: data.lga || data.serviceArea || "",
+      emergencyBadge: /(hospital|police|fire)/i.test(data.type),
+      rating: 5.0,
+      isShopFree: data.isShopFree,
+      ownerHandle: `@${session.username}`,
+      whatsappOrLink: data.whatsappOrLink || undefined,
+      serviceArea: data.serviceArea || data.lga || data.state,
+      cacNumber: cacClean || undefined,
+      legalBadge,
+      promoOffer: data.promoOffer || undefined,
+      priceFrom: data.priceFrom || undefined,
+      deliveryOption: data.deliveryOption || "Pickup + Delivery",
+      source: "community",
       lastVerified: new Date().toISOString(),
     };
+
+    saveCommunityBusiness(newEntry as unknown as Record<string, unknown>);
+
+    // Reward logged-in founder with +30 XP (once per business id)
+    const user = findUserByUsername(session.username);
+    let updatedXp: number | undefined;
+    if (user) {
+      user.xp += 30;
+      user.missionsDone = [...user.missionsDone.slice(-150), `biz:${newEntry.id}`];
+      user.updatedAt = Date.now();
+      upsertUser(user);
+      updatedXp = user.xp;
+    }
 
     return NextResponse.json(
       {
         success: true,
-        message: "Business entry added successfully",
+        message: "Business listed worldwide & +30 XP awarded!",
         entry: newEntry,
+        xp: updatedXp,
       },
       { status: 201 }
     );
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       { success: false, error: "Invalid request body" },
       { status: 400 }

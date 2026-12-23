@@ -24,6 +24,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import confetti from "canvas-confetti";
 import { LocationIntelData } from "./LocalFirstIntelCard";
 import { ReceiptShareButton } from "./ReceiptShareButton";
+import { useAuth } from "@/contexts";
+import { awardServerXp, getRankInfo, getWatClock } from "@/lib/xp-engine";
 
 interface HardwareSpecs {
   deviceType: string;
@@ -554,7 +556,11 @@ export function DeviceIntelAndDailyHub({
     return () => clearInterval(id);
   }, []);
 
-  const rank = getRank(daily.xp);
+  const { user: globalAuthUser, setUser: setGlobalAuthUser } = useAuth();
+  const [missionAuthMsg, setMissionAuthMsg] = useState("");
+  const watClock = useMemo(() => getWatClock(), []);
+  const effectiveXp = globalAuthUser ? globalAuthUser.xp : 0;
+  const rank = getRankInfo(effectiveXp);
   const answeredToday = daily.quizAnsweredDate === todayKey;
 
   const handleAnswerQuiz = (idx: number) => {
@@ -611,14 +617,51 @@ export function DeviceIntelAndDailyHub({
     } catch {}
   };
 
-  const toggleMission = (id: string) => {
-    if (daily.missionsDone.includes(id)) return;
-    confetti({ particleCount: 45, spread: 60, origin: { y: 0.75 } });
-    saveDaily({
-      ...daily,
-      xp: daily.xp + 20,
-      missionsDone: [...daily.missionsDone, id],
+  const toggleMission = async (id: string) => {
+    if (!globalAuthUser) {
+      setMissionAuthMsg("Sign in at top to earn XP & save missions!");
+      return;
+    }
+    const scopedId = `mission:${id}:${watClock.dateKey}`;
+    if (globalAuthUser.missionsDone?.includes(scopedId)) return;
+    setMissionAuthMsg("");
+    const res = await awardServerXp(`mission:${id}`, 20, {
+      state: intel?.state,
+      town: intel?.town || intel?.city,
     });
+    if (res.requiresAuth) {
+      setMissionAuthMsg("Sign in at top to earn XP & save missions!");
+      return;
+    }
+    if (res.user) {
+      setGlobalAuthUser(res.user);
+      saveDaily({
+        ...daily,
+        xp: res.user.xp,
+        streak: res.user.streak,
+        missionsDone: res.user.missionsDone,
+      });
+    }
+    // Refresh persistent leaderboard
+    try {
+      const lbRes = await fetch("/api/xp/award");
+      if (lbRes.ok) {
+        const lbJson = (await lbRes.json()) as {
+          leaderboard?: Array<{ username: string; xp: number; streak: number; city: string; state?: string; badge: string }>;
+        };
+        if (lbJson.leaderboard?.length) {
+          setLeaderboard(
+            lbJson.leaderboard.map((l) => ({
+              handle: `@${l.username}`,
+              town: l.city,
+              state: l.state || l.city,
+              xp: l.xp,
+              streak: l.streak,
+            }))
+          );
+        }
+      }
+    } catch {}
   };
 
   const handleShareStreak = async () => {
@@ -647,7 +690,7 @@ export function DeviceIntelAndDailyHub({
             <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] text-amber-300">
               🔥 {daily.streak}D STREAK
             </span>
-            <span className={`rounded bg-slate-900 px-1.5 py-0.5 text-[9px] ${rank.color}`}>
+            <span className={`rounded bg-slate-900 px-1.5 py-0.5 text-[9px] ${rank.colorClass}`}>
               {rank.title} · {daily.xp} XP
             </span>
           </div>
@@ -721,36 +764,55 @@ export function DeviceIntelAndDailyHub({
           </div>
         </div>
 
-        {/* 2. Daily 24/7 Missions & XP Bar */}
+        {/* 2. Daily 24/7 Missions & XP Bar (Logged-in Users Only) */}
         <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 lg:col-span-4">
           <div className="mb-2 flex items-center justify-between font-mono text-[10px] font-bold text-amber-300 uppercase">
             <span className="inline-flex items-center gap-1">
               <Trophy className="h-3.5 w-3.5" />
-              DAILY STREET MISSIONS (+20 XP)
+              {watClock.period === "NIGHT" ? "NIGHT WATCH MISSIONS (+20 XP)" : "DAILY STREET MISSIONS (+20 XP)"}
             </span>
-            <span>{daily.missionsDone.length}/4 DONE</span>
+            <span>
+              {globalAuthUser
+                ? `${(globalAuthUser.missionsDone ?? []).filter((m) => m.startsWith("mission:") && m.endsWith(watClock.dateKey)).length}/4 DONE`
+                : "SIGN IN FOR XP"}
+            </span>
           </div>
 
           <div className="mb-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
             <div
               className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all"
-              style={{ width: `${Math.min(100, (daily.xp / rank.nextXp) * 100)}%` }}
+              style={{ width: `${globalAuthUser ? rank.progressPct : 0}%` }}
             />
           </div>
 
+          {missionAuthMsg && (
+            <p className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 font-mono text-[9px] text-amber-200">
+              {missionAuthMsg}
+            </p>
+          )}
+
           <div className="space-y-1.5 font-mono text-[10px]">
-            {[
-              { id: "pin", label: "Lock your Town, LGA & Exact Pinpoint" },
-              { id: "news", label: "Read or Listen to Local News First" },
-              { id: "crowd", label: "Check or Drop a Street Crowd Alert" },
-              { id: "vibe", label: "Play a Track or Live Nigerian Radio/TV" },
-            ].map((m) => {
-              const done = daily.missionsDone.includes(m.id);
+            {(watClock.period === "NIGHT"
+              ? [
+                  { id: "pin", label: `Lock ${intel?.town || "Your Area"} Night Pinpoint` },
+                  { id: "nepa", label: "Report Live NEPA / Inverter Status" },
+                  { id: "night_safety", label: "Verify Night Street Lighting & Traffic" },
+                  { id: "vibe", label: "Tune into Local Night FM or Live TV" },
+                ]
+              : [
+                  { id: "pin", label: `Lock ${intel?.town || "Your Area"} Exact Pinpoint` },
+                  { id: "news", label: "Read or Listen to Local News First" },
+                  { id: "crowd", label: "Check or Drop a Street Crowd Alert" },
+                  { id: "vibe", label: "Play a Track or Live Nigerian Radio/TV" },
+                ]
+            ).map((m) => {
+              const scopedId = `mission:${m.id}:${watClock.dateKey}`;
+              const done = Boolean(globalAuthUser?.missionsDone?.includes(scopedId));
               return (
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => toggleMission(m.id)}
+                  onClick={() => void toggleMission(m.id)}
                   className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition ${
                     done
                       ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
@@ -761,7 +823,9 @@ export function DeviceIntelAndDailyHub({
                   {done ? (
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                   ) : (
-                    <span className="shrink-0 text-[8px] text-amber-300">+20 XP</span>
+                    <span className="shrink-0 text-[8px] text-amber-300">
+                      {globalAuthUser ? "+20 XP" : "LOCKED"}
+                    </span>
                   )}
                 </button>
               );
@@ -791,7 +855,7 @@ export function DeviceIntelAndDailyHub({
           </div>
           <div className="space-y-1 font-mono text-[10px]">
             {leaderboard.slice(0, 5).map((lb, idx) => {
-              const tier = lb.xp >= 300 ? "COMMANDER" : lb.xp >= 150 ? "VERIFIER" : "SCOUT";
+              const tier = getRankInfo(lb.xp).badge;
               return (
                 <div
                   key={`${lb.handle}-${idx}`}

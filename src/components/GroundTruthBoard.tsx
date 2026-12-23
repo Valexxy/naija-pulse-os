@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { CheckCircle2, XCircle, AlertTriangle, HelpCircle, ThumbsUp, ThumbsDown } from "lucide-react";
 import { useGeo, useAuth } from "@/contexts";
 import { GroundTruthGameModal } from "./GroundTruthGameModal";
+import { awardServerXp } from "@/lib/xp-engine";
 
 interface Claim {
   id: string;
@@ -43,11 +44,12 @@ const STATUS_META: Record<Claim["status"], { icon: ReactNode; label: string; col
  */
 export function GroundTruthBoard() {
   const { locationIntel } = useGeo();
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const town = locationIntel?.town || locationIntel?.city || locationIntel?.state;
   const [claims, setClaims] = useState<Claim[]>([]);
   const [voted, setVoted] = useState<Set<string>>(new Set());
   const [voting, setVoting] = useState<string | null>(null);
+  const [xpNotice, setXpNotice] = useState<string>("");
 
   const getDeviceId = (): string => {
     if (typeof window === "undefined") return "np-server";
@@ -100,6 +102,15 @@ export function GroundTruthBoard() {
       if (data.ok) {
         setClaims((cs) => cs.map((c) => (c.id === claimId ? data.claim : c)));
         setVoted((s) => new Set(s).add(claimId));
+        if (user) {
+          const xpRes = await awardServerXp(`claim:${claimId}`, 10, { state, town });
+          if (xpRes.user) {
+            setUser(xpRes.user);
+            if ((xpRes.awarded ?? 0) > 0) setXpNotice(`+${xpRes.awarded} XP saved!`);
+          }
+        } else {
+          setXpNotice("Sign in at top to earn +10 XP per truth vote");
+        }
       }
     } catch {
       /* ignore */
@@ -119,13 +130,21 @@ export function GroundTruthBoard() {
           <GroundTruthGameModal
             intel={locationIntel}
             username={user?.username}
-            onComplete={() => {}}
+            onComplete={(xpEarned) => {
+              if (xpEarned > 0) setXpNotice(`+${xpEarned} XP added to your account!`);
+            }}
           />
           <span className="text-[8px] text-slate-400">
             {town ? `${town} · ` : "All · "}trust-weighted
           </span>
         </div>
       </div>
+
+      {xpNotice && (
+        <p className="mt-1.5 font-mono text-[9px] font-bold text-emerald-300">
+          {xpNotice}
+        </p>
+      )}
 
       <p className="mt-1.5 text-[9px] leading-relaxed text-slate-400">
         Real ground reports from members on the spot. Confirm what's true,

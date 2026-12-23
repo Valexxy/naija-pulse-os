@@ -21,6 +21,7 @@ import {
   geohashEncode,
   makePseudonym,
 } from "./geohash";
+import { getWatClock } from "./xp-engine";
 
 export type Granularity = "city" | "district" | "fine";
 
@@ -40,11 +41,22 @@ export const MIN_POPULATION: Record<Granularity, number> = {
 
 export interface PresenceRecord {
   alias: string;
+  username?: string;
   cell: string; // coarse geohash region hint (never raw coords)
   townLabel: string;
+  stateLabel?: string;
+  xp?: number;
+  rankTitle?: string;
+  batteryPct?: number;
+  charging?: boolean;
+  vibe?: string;
+  power?: string;
+  deviceType?: string;
+  isRealUser?: boolean;
   vouchCount: number;
   trust: number;
   lastSeenHour: string;
+  lastSeenAt?: number;
   /** Raw coords — server-only, never serialized to clients. */
   lat: number;
   lng: number;
@@ -72,13 +84,25 @@ export interface ScoredClaim extends Claim {
 
 const presenceMap = new Map<string, PresenceRecord>();
 
-const TOWN_CENTERS: Array<{ name: string; lat: number; lng: number }> = [
-  { name: "Onitsha", lat: 6.0661, lng: 7.042 },
-  { name: "Lagos", lat: 6.5244, lng: 3.3792 },
-  { name: "Kano", lat: 12.0022, lng: 7.5884 },
-  { name: "Aba", lat: 5.5899, lng: 7.4078 },
-  { name: "Abuja", lat: 9.0627, lng: 7.4894 },
+const TOWN_CENTERS: Array<{ name: string; state: string; lat: number; lng: number }> = [
+  { name: "Onitsha", state: "Anambra", lat: 6.1489, lng: 6.7874 },
+  { name: "Lagos", state: "Lagos", lat: 6.5244, lng: 3.3792 },
+  { name: "Abuja", state: "Abuja", lat: 9.0627, lng: 7.4894 },
+  { name: "Port Harcourt", state: "Rivers", lat: 4.8156, lng: 7.0498 },
+  { name: "Enugu", state: "Enugu", lat: 6.4402, lng: 7.4943 },
+  { name: "Kano", state: "Kano", lat: 12.0022, lng: 8.5024 },
+  { name: "Ibadan", state: "Oyo", lat: 7.3775, lng: 3.947 },
+  { name: "Aba", state: "Abia", lat: 5.1066, lng: 7.3667 },
 ];
+
+const GENZ_HANDLES = [
+  "onitsha_godseye", "yaba_dev", "abj_alpha", "ph_wave", "042_pixel",
+  "kano_drip", "ibadan_coder", "aba_boss", "lekki_vibes", "awka_plug",
+  "ikeja_commander", "wuse_scout", "mainland_plug", "ogbaru_king",
+];
+const GENZ_VIBES = ["⚡ Grinding", "🎧 Vibing", "🔥 Locked In", "🌙 Chilling"];
+const POWER_MODES = ["NEPA ⚡", "Solar ☀️", "Inverter 🔋", "Gen ⛽"];
+const DEVICE_TYPES = ["iPhone 15", "Samsung S24", "Pixel 8", "MacBook Pro", "Tecno Camon"];
 
 /** Deterministic pseudo-random in [0,1) from a string seed. */
 function seededRandom(seed: string): number {
@@ -112,20 +136,35 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
 export function seedPresence(): void {
   if (presenceMap.size > 0) return;
   const bucket = currentHourBucket();
+  let handleIdx = 0;
   for (const town of TOWN_CENTERS) {
-    const count = 3 + Math.floor(seededRandom(town.name) * 6); // 3–8
+    const count = 3 + Math.floor(seededRandom(town.name) * 3); // 3–5 per state hub
     for (let i = 0; i < count; i++) {
       const seed = `${town.name}-${i}`;
-      const jLat = (seededRandom(seed + "-la") - 0.5) * 0.06; // ±~3km
+      const jLat = (seededRandom(seed + "-la") - 0.5) * 0.06;
       const jLng = (seededRandom(seed + "-ln") - 0.5) * 0.06;
       const alias = makePseudonym(seed, bucket);
+      const baseHandle = GENZ_HANDLES[handleIdx % GENZ_HANDLES.length];
+      handleIdx++;
+      const xp = 45 + Math.floor(seededRandom(seed + "-xp") * 320);
       presenceMap.set(alias, {
         alias,
+        username: `${baseHandle}${i > 0 ? i + 1 : ""}`,
         cell: geohashEncode(town.lat + jLat, town.lng + jLng, 5),
         townLabel: town.name,
+        stateLabel: town.state,
+        xp,
+        rankTitle: xp >= 250 ? "GOD'S EYE BOSS" : xp >= 120 ? "AREA COMMANDER" : "STREET SCOUT",
+        batteryPct: 18 + Math.floor(seededRandom(seed + "-bat") * 81),
+        charging: seededRandom(seed + "-chg") > 0.62,
+        vibe: GENZ_VIBES[Math.floor(seededRandom(seed + "-vb") * GENZ_VIBES.length)],
+        power: POWER_MODES[Math.floor(seededRandom(seed + "-pw") * POWER_MODES.length)],
+        deviceType: DEVICE_TYPES[Math.floor(seededRandom(seed + "-dv") * DEVICE_TYPES.length)],
+        isRealUser: false,
         vouchCount: 1 + Math.floor(seededRandom(seed + "-v") * 9),
-        trust: 50 + Math.floor(seededRandom(seed + "-t") * 50),
+        trust: 60 + Math.floor(seededRandom(seed + "-t") * 39),
         lastSeenHour: bucket,
+        lastSeenAt: Date.now() - Math.floor(seededRandom(seed + "-tm") * 120_000),
         lat: town.lat + jLat,
         lng: town.lng + jLng,
       });
@@ -133,15 +172,24 @@ export function seedPresence(): void {
   }
 }
 
-export function ensurePresence(alias: string, townLabel: string, lat: number, lng: number): PresenceRecord {
+export function ensurePresence(
+  alias: string,
+  townLabel: string,
+  lat: number,
+  lng: number,
+  extra?: Partial<PresenceRecord>
+): PresenceRecord {
   seedPresence();
   const bucket = currentHourBucket();
   const existing = presenceMap.get(alias);
   if (existing) {
     existing.lastSeenHour = bucket;
+    existing.lastSeenAt = Date.now();
     existing.lat = lat;
     existing.lng = lng;
+    existing.townLabel = townLabel || existing.townLabel;
     existing.cell = geohashEncode(lat, lng, 5);
+    if (extra) Object.assign(existing, extra);
     return existing;
   }
   const rec: PresenceRecord = {
@@ -149,13 +197,32 @@ export function ensurePresence(alias: string, townLabel: string, lat: number, ln
     cell: geohashEncode(lat, lng, 5),
     townLabel,
     vouchCount: 0,
-    trust: 50,
+    trust: 65,
     lastSeenHour: bucket,
+    lastSeenAt: Date.now(),
     lat,
     lng,
+    ...extra,
   };
   presenceMap.set(alias, rec);
   return rec;
+}
+
+export function membersAllStates(stateFilter?: string, excludeAlias?: string): PresenceRecord[] {
+  seedPresence();
+  const cleanState = (stateFilter || "").replace(/\s+state$/i, "").trim().toLowerCase();
+  const out = [...presenceMap.values()].filter((rec) => {
+    if (excludeAlias && rec.alias === excludeAlias) return false;
+    if (cleanState && cleanState !== "all") {
+      return (rec.stateLabel || rec.townLabel).toLowerCase().includes(cleanState);
+    }
+    return true;
+  });
+  return out.sort(
+    (a, b) =>
+      Number(Boolean(b.isRealUser)) - Number(Boolean(a.isRealUser)) ||
+      (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0)
+  );
 }
 
 /**
@@ -196,20 +263,12 @@ const claimVotes: Map<string, Set<string>> = new Map(); // claimId -> aliases th
 function seedClaims(): void {
   if (claims.size > 0) return;
   const base: Array<Omit<Claim, "confirmations" | "denials">> = [
-    { id: "onitsha-market", town: "Onitsha", text: "Onitsha main market is open & busy today", category: "shop-status", firstSeenMinsAgo: 42 },
-    { id: "onitsha-flood", town: "Onitsha", text: "River road is flooded near the ferry point", category: "road", firstSeenMinsAgo: 65 },
-    { id: "onitsha-yam", town: "Onitsha", text: "Yam price today: ₦8,500 per big bag", category: "price", priceNgn: 8500, firstSeenMinsAgo: 30 },
-    { id: "onitsha-ferry", town: "Onitsha", text: "Ferry boats running across the Niger on both lines", category: "event", firstSeenMinsAgo: 90 },
-    { id: "lagos-bridge", town: "Lagos", text: "3rd Mainland Bridge is heavy this hour", category: "road", firstSeenMinsAgo: 15 },
-    { id: "lagos-suya", town: "Lagos", text: "Suya spots in Mainland now charging ₦500 (up from ₦400)", category: "price", priceNgn: 500, firstSeenMinsAgo: 50 },
-    { id: "lagos-ferry", town: "Lagos", text: "Makoko ferry is operating normally", category: "shop-status", firstSeenMinsAgo: 120 },
-    { id: "kano-market", town: "Kano", text: "Kurmi Market is crowded today — plan for delays", category: "event", firstSeenMinsAgo: 75 },
-    { id: "kano-road", town: "Kano", text: "Zaria Road construction blocking the middle lane", category: "road", firstSeenMinsAgo: 180 },
-    { id: "kano-cow", town: "Kano", text: "Cattle prices down ~5% at Abokuta market today", category: "price", firstSeenMinsAgo: 45 },
-    { id: "aba-shoes", town: "Aba", text: "Aba shoe industry lines running full — new pairs at trade prices", category: "shop-status", firstSeenMinsAgo: 200 },
-    { id: "aba-road", town: "Aba", text: "Umuahia road potholes worse after last night's rain", category: "road", firstSeenMinsAgo: 55 },
-    { id: "abuja-street", town: "Abuja", text: "Aminu Kano Street traders open early today", category: "shop-status", firstSeenMinsAgo: 35 },
-    { id: "abuja-g5", town: "Abuja", text: "G5 traffic is light this morning", category: "road", firstSeenMinsAgo: 25 },
+    { id: "onitsha-flood", town: "Onitsha", text: "River road & Head Bridge approaches checked for evening flow", category: "road", firstSeenMinsAgo: 35 },
+    { id: "onitsha-yam", town: "Onitsha", text: "Yam & garri retail prices steady across Ogbaru traders", category: "price", priceNgn: 8500, firstSeenMinsAgo: 30 },
+    { id: "lagos-bridge", town: "Lagos", text: "3rd Mainland Bridge & Lekki-Epe corridor movement active", category: "road", firstSeenMinsAgo: 15 },
+    { id: "kano-road", town: "Kano", text: "Zaria Road construction lane diversion active", category: "road", firstSeenMinsAgo: 45 },
+    { id: "aba-road", town: "Aba", text: "Aba–Owerri road junction moving slowly", category: "road", firstSeenMinsAgo: 25 },
+    { id: "abuja-g5", town: "Abuja", text: "Airport Road & Wuse II traffic flowing smoothly", category: "road", firstSeenMinsAgo: 20 },
   ];
   for (const c of base) {
     const r = seededRandom(c.id);
@@ -234,9 +293,34 @@ export function scoreClaim(c: Claim): ScoredClaim {
 
 export function getClaims(town?: string): ScoredClaim[] {
   seedClaims();
+  const wat = getWatClock();
   let all = [...claims.values()];
   if (town) all = all.filter((c) => c.town.toLowerCase() === town.toLowerCase());
-  return all.map(scoreClaim).sort((a, b) => b.confidence - a.confidence);
+  // Never surface daytime market-open claims at night (WAT 20:00–04:59) or Sundays
+  if (!wat.isMarketHours) {
+    all = all.filter((c) => c.category !== "shop-status");
+  }
+  const scored = all.map(scoreClaim);
+  if (wat.period === "NIGHT" && town) {
+    const nightId = `night-watch-${town.toLowerCase().replace(/\s+/g, "-")}-${wat.dateKey}`;
+    if (!claims.has(nightId)) {
+      claims.set(nightId, {
+        id: nightId,
+        town,
+        text: `Night Watch (${wat.hour}:00 WAT): ${town} grid power & street security check`,
+        category: "safety",
+        firstSeenMinsAgo: 8,
+        confirmations: 3,
+        denials: 0,
+      });
+      claimVotes.set(nightId, new Set());
+    }
+    const nightClaim = claims.get(nightId);
+    if (nightClaim && !scored.some((s) => s.id === nightId)) {
+      scored.unshift(scoreClaim(nightClaim));
+    }
+  }
+  return scored.sort((a, b) => b.confidence - a.confidence);
 }
 
 export interface VoteResult {

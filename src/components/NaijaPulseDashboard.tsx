@@ -532,7 +532,17 @@ export function NaijaPulseDashboard({
         onClose={() => setAuthOpen(false)}
         user={headerUser}
         onAuthSuccess={(u) => setHeaderUser(u)}
-        onLogout={() => setHeaderUser(null)}
+        onLogout={async () => {
+          try {
+            await fetch("/api/auth", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "logout" }),
+            });
+            localStorage.removeItem("np_session_user");
+          } catch {}
+          setHeaderUser(null);
+        }}
       />
     </div>
   );

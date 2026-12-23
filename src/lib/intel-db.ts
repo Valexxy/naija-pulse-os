@@ -19,6 +19,7 @@ interface DbStore {
   market_prices_intel: Array<Record<string, unknown>>;
   community_poll_votes: Array<{ question_id: string; option_id: string; votes: number }>;
   pin_recovery_codes: Array<{ username: string; code_hash: string; expires_at: number }>;
+  businesses_directory: Array<Record<string, unknown>>;
 }
 
 let cachedStore: DbStore | null = null;
@@ -51,6 +52,7 @@ function loadStore(): DbStore {
         market_prices_intel: Array.isArray(parsed.market_prices_intel) ? parsed.market_prices_intel : [],
         community_poll_votes: Array.isArray(parsed.community_poll_votes) ? parsed.community_poll_votes : [],
         pin_recovery_codes: Array.isArray(parsed.pin_recovery_codes) ? parsed.pin_recovery_codes : [],
+        businesses_directory: Array.isArray(parsed.businesses_directory) ? parsed.businesses_directory : [],
       };
       return cachedStore;
     }
@@ -61,6 +63,7 @@ function loadStore(): DbStore {
     market_prices_intel: [],
     community_poll_votes: [],
     pin_recovery_codes: [],
+    businesses_directory: [],
   };
   return cachedStore;
 }
@@ -105,6 +108,11 @@ export function getIntelDb(): SqlDatabase {
           return undefined;
         },
         all: (...params: unknown[]) => {
+          if (norm.includes("from users order by xp desc")) {
+            return [...store.users]
+              .sort((a, b) => Number(b.xp ?? 0) - Number(a.xp ?? 0))
+              .slice(0, 20);
+          }
           if (norm.includes("from community_poll_votes where question_id =")) {
             const qid = String(params[0] ?? "");
             return store.community_poll_votes.filter((v) => v.question_id === qid);
@@ -220,4 +228,16 @@ export function getIntelDb(): SqlDatabase {
       };
     },
   };
+}
+
+export function getCommunityBusinesses(): Array<Record<string, unknown>> {
+  const store = loadStore();
+  return [...(store.businesses_directory ?? [])];
+}
+
+export function saveCommunityBusiness(entry: Record<string, unknown>) {
+  const store = loadStore();
+  if (!Array.isArray(store.businesses_directory)) store.businesses_directory = [];
+  store.businesses_directory.unshift(entry);
+  saveStore(store);
 }

@@ -1,214 +1,361 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { MapPin, HeartPulse, Shield, Flame, Pill, Landmark } from "lucide-react";
+import { createPortal } from "react-dom";
+import {
+  MapPin,
+  HeartPulse,
+  Shield,
+  Flame,
+  Pill,
+  Landmark,
+  Store,
+  Navigation,
+  Phone,
+  ExternalLink,
+  Clock,
+  Tag,
+  X,
+  Sparkles,
+} from "lucide-react";
 import { useGeo } from "@/contexts";
 
-interface ServiceCentre {
+interface DirectoryItem {
   id: string;
   name: string;
-  type: "hospital" | "police" | "fire" | "pharmacy" | "bank";
-  location: string;
+  type: string;
+  category: string;
+  address: string;
+  lat: number;
+  lng: number;
+  phone: string;
+  openingHours: string;
+  closingHours: string;
   state: string;
-  coordinates: { lat: number; lng: number };
-  hours: string;
-  distance: string;
-  rating: number;
-  emergency: boolean;
-  openNow: boolean;
-  imageUrl: string;
+  lga: string;
+  distanceKm?: number;
+  emergencyBadge?: boolean;
+  rating?: number;
+  isShopFree?: boolean;
+  ownerHandle?: string;
+  whatsappOrLink?: string;
+  promoOffer?: string;
+  priceFrom?: string;
+  deliveryOption?: string;
+  legalBadge?: string;
 }
 
-const TYPE_ICON: Record<ServiceCentre["type"], ReactNode> = {
-  hospital: <HeartPulse className="h-5 w-5 text-red-400" />,
-  police: <Shield className="h-5 w-5 text-blue-400" />,
-  fire: <Flame className="h-5 w-5 text-orange-400" />,
-  pharmacy: <Pill className="h-5 w-5 text-green-400" />,
-  bank: <Landmark className="h-5 w-5 text-emerald-400" />,
+const TYPE_ICON: Record<string, ReactNode> = {
+  hospital: <HeartPulse className="h-4 w-4 text-red-400" />,
+  police: <Shield className="h-4 w-4 text-blue-400" />,
+  fire: <Flame className="h-4 w-4 text-orange-400" />,
+  pharmacy: <Pill className="h-4 w-4 text-green-400" />,
+  bank: <Landmark className="h-4 w-4 text-emerald-400" />,
 };
 
-/** Fallback centres when the API is unreachable — always so emergency info shows. */
-const MOCK_SERVICE_CENTRES: ServiceCentre[] = [
-  {
-    id: "hospital-1",
-    name: "Onitsha General Hospital",
-    type: "hospital",
-    location: "Onitsha, Anambra State",
-    state: "Anambra",
-    coordinates: { lat: 6.1489, lng: 6.7874 },
-    hours: "24/7 Emergency",
-    distance: "2.3 km",
-    rating: 4.5,
-    emergency: true,
-    openNow: true,
-    imageUrl: "https://picsum.photos/seed/hospital/400/300",
-  },
-  {
-    id: "police-1",
-    name: "Onitsha South Police Station",
-    type: "police",
-    location: "Onitsha, Anambra State",
-    state: "Anambra",
-    coordinates: { lat: 6.14, lng: 6.79 },
-    hours: "7AM - 10PM",
-    distance: "1.8 km",
-    rating: 4.0,
-    emergency: true,
-    openNow: true,
-    imageUrl: "https://picsum.photos/seed/police/400/300",
-  },
-  {
-    id: "fire-1",
-    name: "Anambra Fire Service",
-    type: "fire",
-    location: "Onitsha, Anambra State",
-    state: "Anambra",
-    coordinates: { lat: 6.15, lng: 6.8 },
-    hours: "24/7",
-    distance: "3.1 km",
-    rating: 4.2,
-    emergency: true,
-    openNow: true,
-    imageUrl: "https://picsum.photos/seed/fire/400/300",
-  },
-  {
-    id: "pharmacy-1",
-    name: "Chemist Warehouse Onitsha",
-    type: "pharmacy",
-    location: "Onitsha, Anambra State",
-    state: "Anambra",
-    coordinates: { lat: 6.145, lng: 6.785 },
-    hours: "8AM - 10PM",
-    distance: "0.5 km",
-    rating: 4.3,
-    emergency: false,
-    openNow: true,
-    imageUrl: "https://picsum.photos/seed/pharmacy/400/300",
-  },
-  {
-    id: "bank-1",
-    name: "Access Bank Onitsha",
-    type: "bank",
-    location: "Onitsha, Anambra State",
-    state: "Anambra",
-    coordinates: { lat: 6.155, lng: 6.795 },
-    hours: "9AM - 4PM",
-    distance: "1.2 km",
-    rating: 4.4,
-    emergency: false,
-    openNow: false,
-    imageUrl: "https://picsum.photos/seed/bank/400/300",
-  },
-];
+function isOpenRightNow(openingHours: string, closingHours: string, emergency?: boolean): boolean {
+  if (emergency || /24\s*\/\s*7|24\s*hours/i.test(`${openingHours} ${closingHours}`)) return true;
+  const watHour = parseInt(
+    new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", hour12: false }).format(new Date()),
+    10
+  );
+  const parseHr = (s: string, fallback: number) => {
+    const m = s.match(/(\d{1,2})(?::\d{2})?\s*(AM|PM)?/i);
+    if (!m) return fallback;
+    let h = parseInt(m[1], 10);
+    if (/pm/i.test(m[2] || "") && h < 12) h += 12;
+    if (/am/i.test(m[2] || "") && h === 12) h = 0;
+    return h;
+  };
+  const openH = parseHr(openingHours, 8);
+  const closeH = parseHr(closingHours || openingHours.split("-")[1] || "", 19);
+  if (closeH > openH) return watHour >= openH && watHour < closeH;
+  return watHour >= openH || watHour < closeH;
+}
 
-/** NearestServiceCentres — location-aware emergency + essential services.
- *  Uses the shared geo context so it always tracks the user's active town. */
-export function NearestServiceCentres({ radiusKm = 50 }: { radiusKm?: number } = {}) {
+/**
+ * NearestServiceCentres — Unified Live Coordinate Business & Service Radar.
+ * Pulls live OpenStreetMap + Nominatim + Community-Registered businesses around
+ * the user's exact coordinates, with clickable sales & action cards.
+ */
+export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } = {}) {
   const { locationIntel } = useGeo();
   const town = locationIntel?.town || locationIntel?.city || locationIntel?.state;
-  const state = locationIntel?.state;
+  const state = (locationIntel?.state || "").replace(/\s+state$/i, "").trim();
   const lat = locationIntel?.lat;
   const lng = locationIntel?.lng;
-  const [services, setServices] = useState<ServiceCentre[]>([]);
+
+  const [items, setItems] = useState<DirectoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [filterMode, setFilterMode] = useState<"ALL" | "OPEN" | "EMERGENCY" | "HUSTLES">("ALL");
+  const [selected, setSelected] = useState<DirectoryItem | null>(null);
+  const [limit, setLimit] = useState(6);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       setLoading(true);
       try {
-        const params = new URLSearchParams({ radius: String(radiusKm) });
-        if (town) params.set("town", town);
+        const params = new URLSearchParams();
         if (state) params.set("state", state);
         if (lat != null && lng != null) {
           params.set("lat", String(lat));
           params.set("lng", String(lng));
         }
-        const res = await fetch(`/api/nearby-services?${params.toString()}`);
-        const data = res.ok ? await res.json() : null;
+        const res = await fetch(`/api/business-directory/search?${params.toString()}`);
+        const data = res.ok ? ((await res.json()) as { businesses?: DirectoryItem[] }) : null;
         if (cancelled) return;
-        setServices(data?.services?.length ? data.services : MOCK_SERVICE_CENTRES);
+        setItems(data?.businesses ?? []);
       } catch {
-        if (!cancelled) setServices(MOCK_SERVICE_CENTRES);
+        if (!cancelled) setItems([]);
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
-    load();
-    // Refresh so open/closed status stays honest (5 min)
-    const interval = setInterval(load, 300_000);
+    void load();
+    const interval = setInterval(() => void load(), 180_000);
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [town, state, lat, lng, radiusKm]);
+  }, [state, lat, lng]);
 
-  if (loading && services.length === 0) {
-    return (
-      <div className="p-4 text-center">
-        <MapPin className="mx-auto mb-2 h-6 w-6 text-emerald-400" />
-        <p className="text-[10px] text-slate-500">Loading nearest services...</p>
-      </div>
-    );
-  }
+  const filtered = useMemo(() => {
+    return items.filter((item) => {
+      if (filterMode === "EMERGENCY") return Boolean(item.emergencyBadge);
+      if (filterMode === "HUSTLES") return Boolean(item.isShopFree);
+      if (filterMode === "OPEN") return isOpenRightNow(item.openingHours, item.closingHours, item.emergencyBadge);
+      return true;
+    });
+  }, [items, filterMode]);
+
+  const scrollToRegister = () => {
+    const el = document.getElementById("sec-market-places");
+    if (el) el.scrollIntoView({ behavior: "smooth" });
+  };
 
   return (
     <section className="bento-card rounded-2xl border-emerald-500/30 p-4">
-      <div className="flex items-center justify-between">
-        <h3 className="font-mono text-sm font-semibold uppercase tracking-wider text-emerald-300">
-          <MapPin className="mr-1.5 inline h-4 w-4" />
-          Nearest Service Centres
-        </h3>
-        <span className="text-[8px] text-slate-400">
-          {town ? `${town} · ` : ""}within {radiusKm}km
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="font-mono text-sm font-semibold uppercase tracking-wider text-emerald-300">
+            <MapPin className="mr-1.5 inline h-4 w-4" />
+            Nearest Real Businesses &amp; Services
+          </h3>
+          <p className="text-[9px] text-slate-400">
+            Live OpenStreetMap + Founder Hustles near {town || "you"} ({radiusKm}km) · Click any card for deals, hours &amp; directions
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={scrollToRegister}
+          className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[9px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+        >
+          <Sparkles className="h-3 w-3" />
+          + REGISTER YOUR BUSINESS
+        </button>
+      </div>
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 font-mono text-[9px]">
+        {(
+          [
+            ["ALL", `ALL (${items.length})`],
+            ["OPEN", "🟢 OPEN NOW"],
+            ["HUSTLES", "🛍️ SHOP-FREE HUSTLES"],
+            ["EMERGENCY", "🚨 24/7 EMERGENCY"],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => {
+              setFilterMode(k);
+              setLimit(6);
+            }}
+            className={`rounded-lg px-2 py-1 font-bold transition ${
+              filterMode === k
+                ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50"
+                : "border border-slate-800 bg-slate-950 text-slate-400 hover:text-white"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       <div className="mt-3 space-y-2">
-        {services.map((service) => (
-          <div
-            key={service.id}
-            className={`rounded-xl border bg-emerald-500/5 p-3 transition-all hover:bg-emerald-500/10 ${
-              service.emergency
-                ? "border-t-4 border-red-500/70 border-x border-b border-x-red-500/20 border-b-red-500/20"
-                : "border border-slate-800/90 hover:border-emerald-500/30"
-            }`}
-          >
-            <div className="flex items-start gap-3">
-              <div className="mt-1 flex-shrink-0">{TYPE_ICON[service.type]}</div>
-              <div className="min-w-0 flex-1">
-                <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-white">
-                  {service.name}
-                  {service.emergency && (
-                    <span className="ml-2 rounded bg-red-500/20 px-1.5 py-0.5 text-[7px] text-red-300">
-                      24/7
-                    </span>
-                  )}
-                </p>
-                <p className="text-[8px] text-slate-400">{service.location} · {service.hours}</p>
-              </div>
-            </div>
-            <div className="mt-2 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-[8px] text-slate-400">
-                <span className={`h-2 w-2 rounded-full ${service.openNow ? "bg-green-500" : "bg-gray-500"}`} />
-                {service.openNow ? "Open Now" : "Closed"}
-              </div>
-              <div className="flex items-center gap-2 text-[8px]">
-                <span className="text-emerald-300">{service.distance}</span>
-                <span className="text-slate-500">•</span>
-                <span className="text-amber-400">{service.rating}⭐</span>
-              </div>
-            </div>
-          </div>
-        ))}
-
-        {services.length === 0 && (
-          <p className="text-center text-[10px] text-slate-500">
-            No services found within {radiusKm}km.
+        {loading && items.length === 0 ? (
+          <p className="py-4 text-center font-mono text-[10px] text-slate-400 animate-pulse">
+            Scanning live OpenStreetMap &amp; local businesses around {town || "your coordinates"}...
           </p>
+        ) : filtered.length === 0 ? (
+          <p className="py-4 text-center font-mono text-[10px] text-slate-500">
+            No matching businesses in this filter — switch to ALL or register yours above.
+          </p>
+        ) : (
+          filtered.slice(0, limit).map((service) => {
+            const openNow = isOpenRightNow(service.openingHours, service.closingHours, service.emergencyBadge);
+            return (
+              <button
+                key={service.id}
+                type="button"
+                onClick={() => setSelected(service)}
+                className={`w-full text-left rounded-xl border bg-emerald-500/5 p-3 transition-all hover:border-cyan-400/60 hover:bg-emerald-500/10 ${
+                  service.emergencyBadge
+                    ? "border-t-4 border-red-500/70 border-x border-b border-x-red-500/20 border-b-red-500/20"
+                    : "border-slate-800/90"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="mt-0.5 shrink-0">
+                      {TYPE_ICON[service.type] ?? <Store className="h-4 w-4 text-cyan-400" />}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-[11px] font-bold uppercase tracking-wider text-white">
+                        {service.name}
+                        {service.isShopFree && (
+                          <span className="ml-1.5 rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[7px] text-fuchsia-200">
+                            🛍️ SHOP-FREE
+                          </span>
+                        )}
+                      </p>
+                      <p className="truncate text-[9px] text-slate-400">
+                        {service.address}
+                      </p>
+                      {service.promoOffer && (
+                        <p className="mt-1 inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[8px] font-bold text-amber-200">
+                          <Tag className="h-2.5 w-2.5" />
+                          {service.promoOffer}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <span className="shrink-0 font-mono text-[9px] font-bold text-cyan-300">
+                    {service.distanceKm != null ? `${service.distanceKm.toFixed(1)} km` : service.state}
+                  </span>
+                </div>
+
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[8px]">
+                  <div className="flex items-center gap-2 text-slate-400">
+                    <span className={`h-2 w-2 rounded-full ${openNow ? "bg-emerald-400" : "bg-rose-400"}`} />
+                    <span className={openNow ? "text-emerald-300 font-bold" : "text-rose-300"}>
+                      {openNow ? "Open Now" : "Closed"}
+                    </span>
+                    <span>
+                      · <Clock className="inline h-2.5 w-2.5" /> {service.openingHours}
+                      {service.closingHours ? ` - ${service.closingHours}` : ""}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {service.priceFrom && <span className="font-bold text-emerald-300">{service.priceFrom}</span>}
+                    <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-cyan-200">TAP DETAILS →</span>
+                  </div>
+                </div>
+              </button>
+            );
+          })
+        )}
+
+        {filtered.length > limit && (
+          <button
+            type="button"
+            onClick={() => setLimit((l) => l + 8)}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950/80 py-1.5 font-mono text-[9px] font-bold text-emerald-300 hover:border-emerald-400/50"
+          >
+            LOAD MORE BUSINESSES ({limit} / {filtered.length}) ▼
+          </button>
         )}
       </div>
+
+      {selected &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+            <div className="w-full max-w-md rounded-2xl border border-emerald-500/40 bg-[#080d1e] p-5 shadow-2xl">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[8px] font-bold uppercase text-emerald-300">
+                    {selected.category} · {selected.legalBadge || "Live Directory"}
+                  </span>
+                  <h4 className="mt-1.5 font-mono text-base font-bold text-white">{selected.name}</h4>
+                  <p className="text-[10px] text-slate-400">{selected.address}</p>
+                </div>
+                <button type="button" onClick={() => setSelected(null)} className="text-slate-400 hover:text-white">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {selected.promoOffer && (
+                <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 font-mono text-[10px] font-bold text-amber-200">
+                  🔥 DEAL: {selected.promoOffer}
+                </div>
+              )}
+
+              <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-950/80 p-3 font-mono text-[9px]">
+                <div>
+                  <span className="text-slate-500">HOURS:</span>
+                  <p className="font-bold text-white">
+                    {selected.openingHours}
+                    {selected.closingHours ? ` - ${selected.closingHours}` : ""}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-slate-500">DELIVERY / MODE:</span>
+                  <p className="font-bold text-cyan-300">{selected.deliveryOption || "Walk-in / Local"}</p>
+                </div>
+                {selected.priceFrom && (
+                  <div>
+                    <span className="text-slate-500">PRICING:</span>
+                    <p className="font-bold text-emerald-300">{selected.priceFrom}</p>
+                  </div>
+                )}
+                {selected.ownerHandle && (
+                  <div>
+                    <span className="text-slate-500">FOUNDER:</span>
+                    <p className="font-bold text-fuchsia-300">{selected.ownerHandle}</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-2 font-mono text-[10px] font-bold">
+                <a
+                  href={`tel:${selected.phone}`}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/20 py-2 text-emerald-200 hover:bg-emerald-500/30"
+                >
+                  <Phone className="h-3.5 w-3.5" />
+                  CALL {selected.phone}
+                </a>
+                <a
+                  href={`https://www.google.com/maps/dir/?api=1&destination=${selected.lat},${selected.lng}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/20 py-2 text-cyan-200 hover:bg-cyan-500/30"
+                >
+                  <Navigation className="h-3.5 w-3.5" />
+                  DIRECTIONS
+                </a>
+                {selected.whatsappOrLink && (
+                  <a
+                    href={
+                      selected.whatsappOrLink.startsWith("http")
+                        ? selected.whatsappOrLink
+                        : `https://${selected.whatsappOrLink}`
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-fuchsia-500 to-cyan-500 py-2 text-slate-950"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    ORDER / CHAT ON STOREFRONT
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </section>
   );
 }

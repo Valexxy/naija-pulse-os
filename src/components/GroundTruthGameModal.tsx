@@ -1,9 +1,11 @@
 "use client";
 
-import { CheckCircle2, Flame, Gamepad2, ShieldCheck, Trophy, X, Zap } from "lucide-react";
+import { CheckCircle2, Flame, Gamepad2, Lock, ShieldCheck, Trophy, X, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { LocationIntelData } from "./LocalFirstIntelCard";
+import { useAuth } from "@/contexts";
+import { awardServerXp } from "@/lib/xp-engine";
 
 interface PollQuestion {
   id: string;
@@ -21,17 +23,23 @@ export function GroundTruthGameModal({
   username?: string;
   onComplete: (xpEarned: number, label: string, syncedTotalXp?: number) => void;
 }) {
+  const { user, setUser } = useAuth();
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState<PollQuestion | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [totalQuestions, setTotalQuestions] = useState(5);
   const [votes, setVotes] = useState<Record<string, number>>({});
   const [answeredLabel, setAnsweredLabel] = useState<string>("");
+  const [authWarn, setAuthWarn] = useState(false);
   const [chargingDetected, setChargingDetected] = useState(false);
 
   const loadQuestion = async (idx: number, skipped = 0) => {
     try {
-      const r = await fetch(`/api/community-poll?idx=${idx}`);
+      const t = intel?.town || intel?.city || "";
+      const s = intel?.state || "";
+      const r = await fetch(
+        `/api/community-poll?idx=${idx}&town=${encodeURIComponent(t)}&state=${encodeURIComponent(s)}`
+      );
       if (!r.ok) return;
       const d = (await r.json()) as {
         question?: PollQuestion;
@@ -56,6 +64,7 @@ export function GroundTruthGameModal({
         setCurrentIdx(d.currentIdx ?? idx);
         setTotalQuestions(total);
         setAnsweredLabel("");
+        setAuthWarn(false);
         setOpen(true);
       }
     } catch {}
@@ -76,6 +85,10 @@ export function GroundTruthGameModal({
 
   const handlePick = async (opt: { id: string; label: string; crowdKind: string }) => {
     if (answeredLabel) return;
+    if (!user) {
+      setAuthWarn(true);
+      return;
+    }
     setAnsweredLabel(opt.label);
     try {
       const res = await fetch("/api/community-poll", {
@@ -100,29 +113,21 @@ export function GroundTruthGameModal({
           lng: intel?.lng ?? 3.3792,
           deviceLat: intel?.lat,
           deviceLng: intel?.lng,
-          reporterHandle: username || "@StreetScout",
+          reporterHandle: user.username || username || "@StreetScout",
         }),
       });
-      let syncedTotalXp: number | undefined;
-      try {
-        const authRes = await fetch("/api/auth", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "sync",
-            xpDelta: 25,
-            missionsDone: [`gt:${question.id}`],
-            state: intel?.state,
-            town: intel?.town || intel?.city,
-            lat: intel?.lat,
-            lng: intel?.lng,
-          }),
-        });
-        if (authRes.ok) {
-          const authJson = (await authRes.json()) as { user?: { xp?: number } };
-          if (typeof authJson.user?.xp === "number") syncedTotalXp = authJson.user.xp;
-        }
-      } catch {}
+      const xpRes = await awardServerXp(`gt:${question.id}`, 25, {
+        state: intel?.state,
+        town: intel?.town || intel?.city,
+      });
+      if (xpRes.requiresAuth) {
+        setAuthWarn(true);
+        setAnsweredLabel("");
+        return;
+      }
+      if (xpRes.user) {
+        setUser(xpRes.user);
+      }
 
       const todayKey = new Date().toISOString().slice(0, 10);
       const answeredIds: string[] = JSON.parse(localStorage.getItem(`np_gt_answered_${todayKey}`) || "[]");
@@ -130,7 +135,7 @@ export function GroundTruthGameModal({
         answeredIds.push(question.id);
         localStorage.setItem(`np_gt_answered_${todayKey}`, JSON.stringify(answeredIds));
       }
-      onComplete(25, opt.label, syncedTotalXp);
+      onComplete(xpRes.awarded ?? 25, opt.label, xpRes.user?.xp);
     } catch {}
   };
 
@@ -217,7 +222,13 @@ export function GroundTruthGameModal({
                 )}
                 <span className="relative flex items-center justify-between">
                   <span>{opt.label}</span>
-                  {answeredLabel ? (
+                  {authWarn && (
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 font-mono text-[10px] text-amber-200">
+              <span><Lock className="mr-1 inline h-3 w-3" />Sign in first to play &amp; save XP to your account!</span>
+            </div>
+          )}
+
+          {answeredLabel ? (
                     <span className="font-mono text-[10px] text-emerald-300">{pct}%</span>
                   ) : (
                     <ShieldCheck className="h-3.5 w-3.5 text-emerald-400/70" />

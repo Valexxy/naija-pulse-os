@@ -13,13 +13,37 @@ import {
   Flame,
   Heart,
   Search,
+  Globe2,
+  Plus,
+  ShieldCheck,
+  Sparkles,
+  X,
+  ExternalLink,
 } from "lucide-react";
 import { useEffect, useState, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
+import { useAuth } from "@/contexts";
+import { celebrateXp } from "@/lib/xp-engine";
 
 interface BusinessDirectoryEntry {
   id: string;
   name: string;
-  type: "hospital" | "pharmacy" | "police" | "fire" | "bank" | "market" | "fuel_station" | "hotel" | "restaurant" | "other";
+  type:
+    | "hospital"
+    | "pharmacy"
+    | "police"
+    | "fire"
+    | "bank"
+    | "market"
+    | "fuel_station"
+    | "hotel"
+    | "restaurant"
+    | "tech_digital"
+    | "food_kitchen"
+    | "fashion_thrift"
+    | "logistics"
+    | "freelance"
+    | "other";
   category: string;
   address: string;
   lat: number;
@@ -33,6 +57,13 @@ interface BusinessDirectoryEntry {
   emergencyBadge?: boolean;
   rating?: number;
   lastVerified: string;
+  isShopFree?: boolean;
+  ownerHandle?: string;
+  whatsappOrLink?: string;
+  serviceArea?: string;
+  cacNumber?: string;
+  legalBadge?: string;
+  source?: "community" | "osm" | "nominatim" | "verified_seed";
 }
 
 interface BusinessDirectorySearchProps {
@@ -46,8 +77,10 @@ export function BusinessDirectory({
   initialLocation,
   onBusinessSelected,
 }: BusinessDirectorySearchProps) {
+  const { user, setUser } = useAuth();
   const [businesses, setBusinesses] = useState<BusinessDirectoryEntry[]>([]);
   const [loading, setLoading] = useState(false);
+  const [scope, setScope] = useState<"local" | "worldwide">("local");
   const [filter, setFilter] = useState<{
     type?: string;
     state?: string;
@@ -57,6 +90,27 @@ export function BusinessDirectory({
   const [selectedBusiness, setSelectedBusiness] = useState<BusinessDirectoryEntry | null>(null);
   const [viewMode, setViewMode] = useState<"list" | "map">("list");
   const [searchQuery, setSearchQuery] = useState("");
+
+  // Registration Modal state (logged-in users only)
+  const [regOpen, setRegOpen] = useState(false);
+  const [regBusy, setRegBusy] = useState(false);
+  const [regError, setRegError] = useState("");
+  const [regSuccess, setRegSuccess] = useState("");
+  const [regName, setRegName] = useState("");
+  const [regType, setRegType] = useState<BusinessDirectoryEntry["type"]>("tech_digital");
+  const [regCategory, setRegCategory] = useState("Digital / Tech Services");
+  const [regShopFree, setRegShopFree] = useState(true);
+  const [regServiceArea, setRegServiceArea] = useState("");
+  const [regAddress, setRegAddress] = useState("");
+  const [regPhone, setRegPhone] = useState("");
+  const [regLink, setRegLink] = useState("");
+  const [regHours, setRegHours] = useState("8:00 AM");
+  const [regCloseHours, setRegCloseHours] = useState("7:00 PM");
+  const [regPromo, setRegPromo] = useState("");
+  const [regPriceFrom, setRegPriceFrom] = useState("");
+  const [regDelivery, setRegDelivery] = useState("Pickup + Same-Day Delivery");
+  const [regCac, setRegCac] = useState("");
+  const [regLegal, setRegLegal] = useState(false);
 
   const locationRef = useRef<{ lat: number; lng: number } | null>(null);
 
@@ -79,9 +133,10 @@ export function BusinessDirectory({
     setLoading(true);
     try {
       const params = new URLSearchParams();
+      params.append("scope", scope);
       if (filters?.type) params.append("type", filters.type);
       const useState = (filters?.state ?? initialState)?.replace(/\s+state$/i, "").trim();
-      if (useState) params.append("state", useState);
+      if (useState && scope !== "worldwide") params.append("state", useState);
       if (filters?.lga) params.append("lga", filters.lga);
       if (filters?.query) params.append("query", filters.query);
       const useLat = filters?.lat ?? initialLocation?.lat;
@@ -108,14 +163,81 @@ export function BusinessDirectory({
     }
   };
 
-  // Fetch when location or state changes
+  // Fetch when location, state, or worldwide scope changes
   useEffect(() => {
     fetchBusinesses({
       state: initialState,
       lat: initialLocation?.lat,
       lng: initialLocation?.lng,
     });
-  }, [initialState, initialLocation?.lat, initialLocation?.lng]);
+  }, [initialState, initialLocation?.lat, initialLocation?.lng, scope]);
+
+  const handleRegisterSubmit = async () => {
+    if (!user) {
+      setRegError("Please sign in at the top of the dashboard to list your business.");
+      return;
+    }
+    setRegError("");
+    setRegBusy(true);
+    try {
+      const cleanState = (initialState || "Anambra").replace(/\s+state$/i, "").trim();
+      const res = await fetch("/api/business-directory/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: regName,
+          type: regType,
+          category: regCategory,
+          isShopFree: regShopFree,
+          serviceArea: regServiceArea || cleanState,
+          address: regShopFree ? undefined : regAddress,
+          phone: regPhone,
+          whatsappOrLink: regLink || undefined,
+          openingHours: regHours,
+          closingHours: regCloseHours,
+          promoOffer: regPromo || undefined,
+          priceFrom: regPriceFrom || undefined,
+          deliveryOption: regDelivery || undefined,
+          state: cleanState,
+          lga: regServiceArea || cleanState,
+          lat: initialLocation?.lat,
+          lng: initialLocation?.lng,
+          cacNumber: regCac || undefined,
+          legalAttested: regLegal,
+        }),
+      });
+      const json = (await res.json()) as {
+        success?: boolean;
+        error?: string;
+        entry?: BusinessDirectoryEntry;
+        xp?: number;
+      };
+      if (!res.ok || !json.success || !json.entry) {
+        setRegError(json.error || "Could not publish listing");
+        return;
+      }
+      setBusinesses((prev) => [json.entry!, ...prev]);
+      if (typeof json.xp === "number" && user) {
+        setUser({ ...user, xp: json.xp });
+      }
+      void celebrateXp(false);
+      setRegSuccess("Listed worldwide! +30 XP added to your account.");
+      setRegName("");
+      setRegPhone("");
+      setRegLink("");
+      setRegAddress("");
+      setRegCac("");
+      setRegLegal(false);
+      setTimeout(() => {
+        setRegOpen(false);
+        setRegSuccess("");
+      }, 1300);
+    } catch {
+      setRegError("Network error while listing business");
+    } finally {
+      setRegBusy(false);
+    }
+  };
 
   // Handle business selection
   const handleSelectBusiness = (business: BusinessDirectoryEntry) => {
@@ -137,9 +259,11 @@ export function BusinessDirectory({
       result = result.filter((b) => b.type === filter.type);
     }
 
-    // Filter by state
-    if (filter.state) {
-      result = result.filter((b) => b.state.toLowerCase() === filter.state!.toLowerCase());
+    // Filter by state (skip when viewing worldwide community)
+    if (filter.state && scope !== "worldwide") {
+      result = result.filter(
+        (b) => b.source === "community" || b.state.toLowerCase() === filter.state!.toLowerCase()
+      );
     }
 
     // Filter by LGA
@@ -184,6 +308,11 @@ export function BusinessDirectory({
       fuel_station: "Fuel Station",
       hotel: "Hotel",
       restaurant: "Restaurant",
+      tech_digital: "Tech & Digital",
+      food_kitchen: "Home Kitchen / Food",
+      fashion_thrift: "Fashion & Thrift",
+      logistics: "Logistics / Dispatch",
+      freelance: "Freelance / Creative",
       other: "Business",
     };
     return names[type] || type;
@@ -228,34 +357,46 @@ export function BusinessDirectory({
           </p>
         </div>
 
-        <div className="flex rounded-xl border border-slate-800 bg-slate-950 p-2 font-mono text-[9px]">
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9px]">
           <button
             type="button"
-            onClick={() => setFilter({})}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold ${
-              Object.keys(filter).length === 0 ? "bg-cyan-500/25 text-cyan-200" : "text-slate-400 hover:text-white"
+            onClick={() => setScope("local")}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold ${
+              scope === "local"
+                ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50"
+                : "border border-slate-800 bg-slate-950 text-slate-400 hover:text-white"
             }`}
           >
-            ALL
+            <MapPin className="h-3 w-3" />
+            NEAR ME
           </button>
-          {filter.type && (
-            <button
-              type="button"
-              onClick={() => setFilter({ type: undefined })}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold text-slate-400 hover:text-white"
-            >
-              Clear
-            </button>
-          )}
-          {filter.state && (
-            <button
-              type="button"
-              onClick={() => setFilter({ state: undefined })}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold text-slate-400 hover:text-white"
-            >
-              Clear
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setScope("worldwide");
+              setFilter((prev) => ({ ...prev, state: undefined }));
+            }}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold ${
+              scope === "worldwide"
+                ? "bg-fuchsia-500/25 text-fuchsia-200 ring-1 ring-fuchsia-400/50"
+                : "border border-slate-800 bg-slate-950 text-slate-400 hover:text-white"
+            }`}
+          >
+            <Globe2 className="h-3 w-3" />
+            WORLDWIDE
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRegError("");
+              setRegSuccess("");
+              setRegOpen(true);
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1 font-bold text-emerald-200 hover:bg-emerald-500/30"
+          >
+            <Plus className="h-3 w-3" />
+            LIST MY BUSINESS (+30 XP)
+          </button>
         </div>
       </div>
 
@@ -298,6 +439,11 @@ export function BusinessDirectory({
             className="rounded-lg border border-cyan-500/40 bg-slate-950 px-2.5 py-1.5 font-mono text-[10px] font-bold text-cyan-200 focus:border-cyan-400 focus:outline-none"
           >
             <option value="">All Types</option>
+            <option value="tech_digital">⚡ Tech &amp; Digital (Shop-Free)</option>
+            <option value="food_kitchen">🍲 Home Kitchen / Food Plug</option>
+            <option value="fashion_thrift">👕 Fashion &amp; Thrift Plug</option>
+            <option value="logistics">🛵 Logistics / Dispatch</option>
+            <option value="freelance">🎨 Freelance / Media</option>
             <option value="hospital">Hospital</option>
             <option value="pharmacy">Pharmacy</option>
             <option value="police">Police</option>
@@ -377,8 +523,21 @@ export function BusinessDirectory({
                     </span>
                   </div>
                 </div>
-                <div className="mt-2 flex items-baseline gap-1">
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <span className="text-[9px] text-slate-400">{getTypeDisplayName(business.type)}</span>
+                  {business.isShopFree && (
+                    <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 font-mono text-[8px] font-bold text-fuchsia-200">
+                      🛍️ SHOP-FREE
+                    </span>
+                  )}
+                  {business.legalBadge && (
+                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[8px] text-emerald-300">
+                      {business.legalBadge}
+                    </span>
+                  )}
+                  {business.ownerHandle && (
+                    <span className="font-mono text-[8px] text-cyan-300">{business.ownerHandle}</span>
+                  )}
                   {getRatingDisplay(business.rating)}
                 </div>
                 <div className="mt-1.5 text-[9px] text-slate-400">
@@ -476,6 +635,17 @@ export function BusinessDirectory({
             )}
 
             <div className="mt-3 pt-3 border-t border-slate-800/50">
+              {selectedBusiness.whatsappOrLink && (
+                <a
+                  href={selectedBusiness.whatsappOrLink.startsWith("http") ? selectedBusiness.whatsappOrLink : `https://${selectedBusiness.whatsappOrLink}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 font-mono text-[9px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  OPEN WHATSAPP / STOREFRONT
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -490,6 +660,192 @@ export function BusinessDirectory({
           </div>
         )}
       </div>
+
+      {regOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+            <div className="w-full max-w-lg rounded-2xl border border-emerald-500/40 bg-[#080d1e] p-5 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <h4 className="font-mono text-sm font-bold uppercase text-emerald-300">
+                  <Sparkles className="mr-1.5 inline h-4 w-4" />
+                  List Your Business / Hustle Worldwide
+                </h4>
+                <button type="button" onClick={() => setRegOpen(false)} className="text-slate-400 hover:text-white">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="mt-1 text-[10px] text-slate-400">
+                Built for physical shops AND young founders without a shop. Logged-in users earn +30 XP!
+              </p>
+
+              {!user ? (
+                <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 font-mono text-[10px] text-amber-200">
+                  🔒 Sign in at the top of the dashboard to list your business &amp; publish it worldwide.
+                </div>
+              ) : (
+                <div className="mt-3 space-y-2.5 font-mono text-[10px]">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      placeholder="Business or Brand Name *"
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                    />
+                    <select
+                      value={regType}
+                      onChange={(e) => {
+                        const v = e.target.value as BusinessDirectoryEntry["type"];
+                        setRegType(v);
+                        setRegCategory(getTypeDisplayName(v));
+                      }}
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-cyan-200 focus:border-emerald-400 focus:outline-none"
+                    >
+                      <option value="tech_digital">⚡ Tech &amp; Digital (Shop-Free)</option>
+                      <option value="food_kitchen">🍲 Home Kitchen / Food Plug</option>
+                      <option value="fashion_thrift">👕 Fashion &amp; Thrift Plug</option>
+                      <option value="logistics">🛵 Logistics / Dispatch</option>
+                      <option value="freelance">🎨 Freelance / Creative</option>
+                      <option value="restaurant">🍽️ Restaurant / Cafe</option>
+                      <option value="pharmacy">💊 Pharmacy</option>
+                      <option value="market">🛒 Market / Store</option>
+                      <option value="other">🏢 Other Legitimate Business</option>
+                    </select>
+                  </div>
+
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-fuchsia-500/30 bg-fuchsia-500/10 px-3 py-2 text-fuchsia-200">
+                    <input
+                      type="checkbox"
+                      checked={regShopFree}
+                      onChange={(e) => setRegShopFree(e.target.checked)}
+                      className="accent-fuchsia-400"
+                    />
+                    <span>
+                      <strong>I don&apos;t have a physical shop</strong> (Online / Mobile / Home-Based — NDPA hides personal address)
+                    </span>
+                  </label>
+
+                  {regShopFree ? (
+                    <input
+                      type="text"
+                      value={regServiceArea}
+                      onChange={(e) => setRegServiceArea(e.target.value)}
+                      placeholder={`Service Area (e.g. ${initialState || "Anambra"} & Nationwide Delivery) *`}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                    />
+                  ) : (
+                    <input
+                      type="text"
+                      value={regAddress}
+                      onChange={(e) => setRegAddress(e.target.value)}
+                      placeholder="Shop / Office Street Address *"
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                    />
+                  )}
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={regPhone}
+                      onChange={(e) => setRegPhone(e.target.value)}
+                      placeholder="Business Phone / WhatsApp *"
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={regLink}
+                      onChange={(e) => setRegLink(e.target.value)}
+                      placeholder="IG / Website / wa.me Link (optional)"
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={regHours}
+                      onChange={(e) => setRegHours(e.target.value)}
+                      placeholder="Open Time (e.g. 8:00 AM)"
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={regCloseHours}
+                      onChange={(e) => setRegCloseHours(e.target.value)}
+                      placeholder="Close Time (e.g. 7:00 PM)"
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={regPromo}
+                      onChange={(e) => setRegPromo(e.target.value)}
+                      placeholder="Sales Promo / Deal (e.g. 10% off today)"
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={regPriceFrom}
+                      onChange={(e) => setRegPriceFrom(e.target.value)}
+                      placeholder="Price From (e.g. From ₦2,500)"
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <select
+                      value={regDelivery}
+                      onChange={(e) => setRegDelivery(e.target.value)}
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-cyan-200 focus:border-emerald-400 focus:outline-none"
+                    >
+                      <option value="Pickup + Same-Day Delivery">🛵 Pickup + Same-Day Delivery</option>
+                      <option value="Nationwide Delivery">📦 Nationwide Delivery</option>
+                      <option value="Online / Instant Digital">⚡ Online / Instant Digital</option>
+                      <option value="Walk-in / In-Person">🏬 Walk-in / In-Person</option>
+                      <option value="24/7 Emergency / On-Call">🚨 24/7 On-Call</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={regCac}
+                      onChange={(e) => setRegCac(e.target.value)}
+                      placeholder="CAC BN/RC No. (optional badge)"
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                    />
+                  </div>
+
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-[9px] text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={regLegal}
+                      onChange={(e) => setRegLegal(e.target.checked)}
+                      className="mt-0.5 accent-emerald-400"
+                    />
+                    <span>
+                      <ShieldCheck className="mr-1 inline h-3 w-3 text-emerald-400" />
+                      I confirm this listing is a legitimate business/service, complies with Nigerian law (NDPA 2023 / CAMA / NAFDAC where applicable), and contains no prohibited or fraudulent items.
+                    </span>
+                  </label>
+
+                  {regError && <p className="text-[10px] text-rose-400">{regError}</p>}
+                  {regSuccess && <p className="text-[10px] font-bold text-emerald-300">{regSuccess}</p>}
+
+                  <button
+                    type="button"
+                    disabled={regBusy}
+                    onClick={() => void handleRegisterSubmit()}
+                    className="w-full rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 py-2.5 font-bold text-slate-950 transition hover:opacity-90 disabled:opacity-50"
+                  >
+                    {regBusy ? "PUBLISHING..." : "PUBLISH BUSINESS WORLDWIDE (+30 XP)"}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </section>
   );
 }
