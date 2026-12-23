@@ -5,14 +5,21 @@ import {
   Bookmark,
   Briefcase,
   CalendarPlus,
+  Check,
   Clock,
+  Copy,
+  ExternalLink,
   Globe,
+  Loader2,
   MapPin,
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { RemoteHustleItem } from "@/lib/types";
 import { ReaderTarget } from "./InAppReaderModal";
 import { ReceiptShareButton } from "./ReceiptShareButton";
@@ -52,6 +59,65 @@ export function RemoteAndOpportunitiesHub({
   const [verifyMap, setVerifyMap] = useState<
     Record<string, { loading?: boolean; label?: string; safe?: boolean }>
   >({});
+
+  // Clickable Job / Opportunity Detail + AI Application Fine-Tuner
+  const [selectedJob, setSelectedJob] = useState<{
+    id: string;
+    title: string;
+    company: string;
+    salary: string;
+    location: string;
+    source: string;
+    url: string;
+    tags: string[];
+    ngSyncScore?: number;
+    isNigeriaOpp?: boolean;
+  } | null>(null);
+  const [userSkills, setUserSkills] = useState("");
+  const [aiPitch, setAiPitch] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [copiedPitch, setCopiedPitch] = useState(false);
+
+  const openJobModal = (job: NonNullable<typeof selectedJob>) => {
+    setSelectedJob(job);
+    setCopiedPitch(false);
+    setAiPitch(
+      `Hi ${job.company} Hiring Team,\n\nI'm applying for the ${job.title} role from ${activeCity}, ${activeState} (WAT/GMT+1 — strong overlap with European & US teams). With hands-on experience in ${
+        job.tags.slice(0, 3).join(", ") || "execution & digital delivery"
+      }, I can contribute immediately with clear async communication and reliable delivery.\n\nBest regards`
+    );
+  };
+
+  const generateAiPitch = async () => {
+    if (!selectedJob || aiBusy) return;
+    setAiBusy(true);
+    setCopiedPitch(false);
+    try {
+      const res = await fetch("/api/ai-brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "ground_truth",
+          state: activeState,
+          city: activeCity,
+          question: `Write a sharp, high-converting 4-sentence job application pitch for "${selectedJob.title}" at "${selectedJob.company}" (${selectedJob.location}). Candidate skills: ${userSkills || selectedJob.tags.join(", ") || "fast learner, remote-ready"}`,
+          answer: selectedJob.title,
+        }),
+      });
+      if (res.ok) {
+        const d = (await res.json()) as { verdict?: string };
+        if (d.verdict) {
+          setAiPitch(
+            `Subject: Application for ${selectedJob.title} — ${activeCity}, Nigeria\n\nHi ${selectedJob.company} Team,\n\n${d.verdict}\n\nMy core strengths (${
+              userSkills || selectedJob.tags.join(", ") || "async execution & problem-solving"
+            }) align directly with this role, and my WAT (GMT+1) schedule gives seamless daily overlap.\n\nLooking forward to connecting.`
+          );
+        }
+      }
+    } catch {} finally {
+      setAiBusy(false);
+    }
+  };
 
   useEffect(() => {
     idbGet<typeof tracker>(TRACKER_KEY)
@@ -313,11 +379,16 @@ export function RemoteAndOpportunitiesHub({
                     <button
                       type="button"
                       onClick={() =>
-                        onOpenReader({
-                          title: `${job.title} @ ${job.company}`,
+                        openJobModal({
+                          id: job.id,
+                          title: job.title,
+                          company: job.company,
+                          salary: job.salaryHint,
+                          location: job.location,
                           source: job.source,
                           url: job.url,
-                          subtitle: `${job.salaryHint} · ${job.location} · ${job.ngSyncScore}% NG-SYNC`,
+                          tags: job.tags,
+                          ngSyncScore: job.ngSyncScore,
                         })
                       }
                       className="text-left text-xs font-bold text-white hover:text-emerald-300 line-clamp-2"
@@ -408,7 +479,19 @@ export function RemoteAndOpportunitiesHub({
                   <div>
                     <button
                       type="button"
-                      onClick={() => onOpenReader({ title: o.title, source: o.source, url: o.link })}
+                      onClick={() =>
+                        openJobModal({
+                          id,
+                          title: o.title,
+                          company: o.source,
+                          salary: "Nigeria Opportunity",
+                          location: `${activeCity}, ${activeState}`,
+                          source: o.source,
+                          url: o.link,
+                          tags: [activeState, "Nigeria"],
+                          isNigeriaOpp: true,
+                        })
+                      }
                       className="text-left text-xs font-bold text-white hover:text-cyan-200 line-clamp-3"
                     >
                       {o.title}
@@ -490,6 +573,108 @@ export function RemoteAndOpportunitiesHub({
           )}
         </div>
       )}
+      {selectedJob &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+            <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-emerald-500/40 bg-[#080d1e] p-5 shadow-2xl">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
+                    {selectedJob.source} · {selectedJob.salary}
+                    {selectedJob.ngSyncScore ? ` · ${selectedJob.ngSyncScore}% NG-SYNC` : ""}
+                  </span>
+                  <h4 className="mt-1.5 font-mono text-base font-extrabold text-white">
+                    {selectedJob.title}
+                  </h4>
+                  <p className="font-mono text-xs text-cyan-300">
+                    {selectedJob.company} · {selectedJob.location}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedJob(null)}
+                  className="rounded-lg border border-slate-700 p-1 text-slate-400 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="mt-4 rounded-xl border border-cyan-500/30 bg-slate-950/80 p-3">
+                <p className="font-mono text-[10px] font-bold uppercase text-cyan-300">
+                  📋 How to Apply (Step-by-Step)
+                </p>
+                <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-xs text-slate-200">
+                  <li>
+                    Match your CV/portfolio to: <strong>{selectedJob.tags.join(", ") || "Role keywords"}</strong>.
+                  </li>
+                  <li>
+                    Highlight your <strong>WAT (GMT+1)</strong> overlap window ({timeZones.wat} Lagos / {timeZones.gmt} London / {timeZones.est} NYC).
+                  </li>
+                  <li>
+                    Verify domain safety with Scam-Shield, then submit directly via the official listing button below.
+                  </li>
+                </ol>
+              </div>
+
+              {/* AI Application Pitch Fine-Tuner */}
+              <div className="mt-3 rounded-xl border border-fuchsia-500/30 bg-fuchsia-950/15 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-mono text-[10px] font-bold uppercase text-fuchsia-300">
+                    <Sparkles className="mr-1 inline h-3.5 w-3.5" />
+                    AI Application Pitch Fine-Tuner
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void generateAiPitch()}
+                    disabled={aiBusy}
+                    className="inline-flex items-center gap-1 rounded-lg bg-fuchsia-500/25 px-2.5 py-1 font-mono text-[10px] font-bold text-fuchsia-100 hover:bg-fuchsia-500/35 disabled:opacity-50"
+                  >
+                    {aiBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                    FINE-TUNE WITH AI
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={userSkills}
+                  onChange={(e) => setUserSkills(e.target.value)}
+                  placeholder="Enter your skills/experience (e.g. 3 yrs React, UI Design, Customer Success)..."
+                  className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-fuchsia-400 focus:outline-none"
+                />
+                <textarea
+                  value={aiPitch}
+                  onChange={(e) => setAiPitch(e.target.value)}
+                  rows={5}
+                  className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 font-mono text-xs leading-relaxed text-slate-100 focus:border-fuchsia-400 focus:outline-none"
+                />
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(aiPitch);
+                      setCopiedPitch(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-[10px] font-bold text-cyan-200 hover:border-cyan-400"
+                  >
+                    {copiedPitch ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                    {copiedPitch ? "COPIED PITCH ✓" : "COPY PITCH"}
+                  </button>
+
+                  <a
+                    href={selectedJob.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-4 py-2 font-mono text-xs font-bold text-slate-950 hover:opacity-90"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    APPLY DIRECTLY NOW
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </section>
   );
 }
