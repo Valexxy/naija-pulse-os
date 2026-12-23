@@ -125,10 +125,31 @@ export function InAppReaderModal({
               </div>
 
               <div className="mt-4 flex-1 space-y-3 overflow-y-auto pr-1">
+                {target?.url && /tv|radio|fm|broadcast|stream|live|youtube|youtu\.be|mp3|m3u8|zeno/i.test(`${target.title} ${target.source} ${target.url}`) && (
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-bold text-emerald-300 uppercase">
+                        📡 Live Station Player
+                      </span>
+                      <a
+                        href={target.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 transition"
+                      >
+                        ▶ PLAY LIVE STREAM
+                      </a>
+                    </div>
+                    {/\.(mp3|aac|ogg|wav)(\?|$)/i.test(target.url) && (
+                      <audio controls autoPlay className="w-full h-9" src={target.url} />
+                    )}
+                  </div>
+                )}
+
                 {loading ? (
-                  <div className="flex items-center gap-2 py-8 font-mono text-xs text-cyan-300">
+                  <div className="flex items-center gap-2 py-4 font-mono text-xs text-cyan-300">
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Extracting full live brief inside Naija Pulse OS (zero external redirect)...
+                    Loading station details...
                   </div>
                 ) : (
                   <>

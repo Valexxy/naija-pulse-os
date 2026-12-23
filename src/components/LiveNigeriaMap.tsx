@@ -204,6 +204,8 @@ export function LiveNigeriaMap({
   const [show5G, setShow5G] = useState(false);
   const [showVibes, setShowVibes] = useState(true);
   const [showHazards, setShowHazards] = useState(true);
+  // Note: SAT mode now uses OSM tiles (same as other modes) - no longer using Google/Esri tiles
+  const [satelliteMode, setSatelliteMode] = useState(false);
   const [showAgentChat, setShowAgentChat] = useState(true);
   const [activeStoryTitle, setActiveStoryTitle] = useState<string>("Following Live Nigerian Breaking Stories");
   const [agentChatLines, setAgentChatLines] = useState<Array<{ agent: string; replyTo: string; text: string }>>([
@@ -571,30 +573,34 @@ export function LiveNigeriaMap({
           osmTiles: {
             type: "raster",
             tiles: [
+              "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+              "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+              "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+            ],
+            tileSize: 256,
+            maxzoom: 19,
+            attribution: "&copy; OpenStreetMap &copy; CARTO",
+          },
+          osmVoyager: {
+            type: "raster",
+            tiles: [
               "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
             ],
             tileSize: 256,
             maxzoom: 19,
-            attribution: "&copy; OpenStreetMap",
-          },
-          voyagerTiles: {
-            type: "raster",
-            tiles: [
-              "https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}",
-            ],
-            tileSize: 256,
-            maxzoom: 20,
-            attribution: "&copy; Google &copy; OpenStreetMap",
           },
           esriSat: {
             type: "raster",
-            tiles: ["https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"],
+            tiles: [
+              "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            ],
             tileSize: 256,
-            maxzoom: 20,
+            maxzoom: 19,
+            attribution: "Tiles &copy; Esri",
           },
         },
         layers: [
-          // Mode 1: CYBER GRID (Dark-toned tactical street grid)
+          // Mode 1: CYBER GRID (CartoDB Dark Matter tactical street grid)
           {
             id: "osm-cyber-layer",
             type: "raster",
@@ -602,23 +608,22 @@ export function LiveNigeriaMap({
             minzoom: 0,
             maxzoom: 22,
             paint: {
-              "raster-brightness-min": 0.03,
-              "raster-brightness-max": 0.48,
-              "raster-saturation": -0.72,
-              "raster-contrast": 0.35,
+              "raster-brightness-min": 0.05,
+              "raster-brightness-max": 1.0,
+              "raster-contrast": 0.15,
             },
             layout: { visibility: "visible" },
           },
-          // Mode 2: STREET (Crisp daylight streets down to ground level)
+          // Mode 2: STREET (Crisp daylight OpenStreetMap down to ground level)
           {
             id: "osm-street-layer",
             type: "raster",
-            source: "voyagerTiles",
+            source: "osmVoyager",
             minzoom: 0,
             maxzoom: 22,
             layout: { visibility: "none" },
           },
-          // Mode 3: SATELLITE (Hybrid imagery down to ground level)
+          // Mode 3: SATELLITE (Free Esri World Imagery)
           {
             id: "esri-sat-layer",
             type: "raster",
@@ -1573,7 +1578,7 @@ export function LiveNigeriaMap({
       </div>
 
       {/* CLEAN BENTO TELEMETRY & LIVE AGENT CHAT GRID BELOW THE MAP */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+      <div className="flex flex-col gap-3">
         {/* 1. LIVE AIRSPACE */}
         <div className="rounded-2xl border border-amber-400/30 bg-slate-950/90 p-3 shadow-xl">
           <div className="flex items-center justify-between border-b border-white/10 pb-1.5 font-mono text-[10px] font-bold text-white">

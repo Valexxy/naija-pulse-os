@@ -151,55 +151,77 @@ export function GroundTruthBoard() {
         dispute what's not — every voice is a rotating alias, one vote per hour.
       </p>
 
-      <div className="mt-3 space-y-2">
+      <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
         {claims.length === 0 && (
-          <p className="text-center text-[10px] text-slate-500">
+          <p className="col-span-full text-center text-xs text-slate-500 py-4">
             No claims here yet — be the first to report the ground truth.
           </p>
         )}
         {claims.slice(0, 6).map((c) => {
           const meta = STATUS_META[c.status];
           const total = c.confirmations + c.denials;
+          const trustPct = Math.round(c.confidence * 100);
           return (
-            <div key={c.id} className="rounded-xl border border-slate-800/90 bg-slate-950/70 p-3">
-              <div className="flex items-start gap-2">
-                <span className="text-base leading-none">{CATEGORY_EMOJI[c.category]}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-medium leading-snug text-white">{c.text}</p>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[8px] text-slate-500">
-                    <span className={`flex items-center gap-1 ${meta.color}`}>
+            <div
+              key={c.id}
+              className="group relative flex flex-col justify-between rounded-2xl border border-white/10 bg-gradient-to-br from-slate-900/90 via-slate-950/90 to-slate-900/70 p-3.5 shadow-lg transition-all duration-200 hover:border-amber-400/40 hover:shadow-amber-500/10"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/5 text-sm">
+                      {CATEGORY_EMOJI[c.category]}
+                    </span>
+                    <span className={`inline-flex items-center gap-1 rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-bold tracking-wide ${meta.color}`}>
                       {meta.icon}
                       {meta.label}
                     </span>
-                    {total > 0 && (
-                      <span>
-                        ✅ {c.confirmations} · ❌ {c.denials}{" "}
-                        <span className="text-slate-600">
-                          ({Math.round(c.confidence * 100)}% trust-weighted)
-                        </span>
-                      </span>
-                    )}
-                    <span>· {c.firstSeenMinsAgo}m ago</span>
                   </div>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {c.firstSeenMinsAgo}m ago
+                  </span>
                 </div>
+
+                <p className="text-xs font-semibold leading-snug text-white">
+                  {c.text}
+                </p>
+
+                {total > 0 && (
+                  <div className="mt-2.5 space-y-1">
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="text-emerald-300">✅ {c.confirmations}</span>
+                      <span className="text-slate-400">{trustPct}% trust</span>
+                      <span className="text-rose-300">❌ {c.denials}</span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300"
+                        style={{ width: `${Math.max(8, trustPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="mt-2 flex items-center gap-2">
-                <button
-                  onClick={() => vote(c.id, "confirm")}
-                  disabled={voted.has(c.id) || voting !== null}
-                  className="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 font-mono text-[8px] uppercase text-emerald-300 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ThumbsUp className="h-3 w-3" /> True
-                </button>
-                <button
-                  onClick={() => vote(c.id, "deny")}
-                  disabled={voted.has(c.id) || voting !== null}
-                  className="flex items-center gap-1 rounded-md border border-red-500/40 bg-red-500/15 px-2 py-1 font-mono text-[8px] uppercase text-red-300 transition hover:bg-red-500/25 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <XCircle className="h-3 w-3" /> Dispute
-                </button>
+
+              <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-white/5">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => vote(c.id, "confirm")}
+                    disabled={voted.has(c.id) || voting !== null}
+                    className="flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 font-mono text-[10px] font-bold uppercase text-emerald-300 transition hover:bg-emerald-500/25 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ThumbsUp className="h-3 w-3" /> True
+                  </button>
+                  <button
+                    onClick={() => vote(c.id, "deny")}
+                    disabled={voted.has(c.id) || voting !== null}
+                    className="flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/15 px-3 py-1 font-mono text-[10px] font-bold uppercase text-rose-300 transition hover:bg-rose-500/25 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <XCircle className="h-3 w-3" /> Cap
+                  </button>
+                </div>
                 {voted.has(c.id) && (
-                  <span className="text-[8px] text-emerald-400">Your voice counted ✓</span>
+                  <span className="text-[10px] font-semibold text-emerald-400">Counted ✓</span>
                 )}
               </div>
             </div>
