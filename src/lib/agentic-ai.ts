@@ -50,40 +50,42 @@ export async function callGroq(
 ): Promise<string | null> {
   const apiKey = process.env.GROQ_API_KEY;
   if (apiKey) {
-    try {
-      const requestedModel = options?.model;
-      const groqModel =
-        !requestedModel || requestedModel.startsWith("llama-")
-          ? "qwen/qwen3.8-27b"
-          : requestedModel;
-      const res = await fetch(GROQ_URL, {
-        method: "POST",
-        signal: AbortSignal.timeout(8500),
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: groqModel,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-          max_tokens: options?.maxTokens ?? 420,
-          temperature: options?.temperature ?? 0.25,
-        }),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const out = json.choices?.[0]?.message?.content
-          ?.replace(/<think>[\s\S]*?<\/think>/gi, "")
-          .trim();
-        if (out) return out;
+    const requestedModel = options?.model;
+    const candidates = requestedModel
+      ? [requestedModel, "llama-3.3-70b-versatile"]
+      : ["deepseek-r1-distill-llama-70b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"];
+
+    for (const groqModel of candidates) {
+      try {
+        const res = await fetch(GROQ_URL, {
+          method: "POST",
+          signal: AbortSignal.timeout(8500),
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: groqModel,
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userPrompt },
+            ],
+            max_tokens: options?.maxTokens ?? 480,
+            temperature: options?.temperature ?? 0.25,
+          }),
+        });
+        if (res.ok) {
+          const json = (await res.json()) as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          const out = json.choices?.[0]?.message?.content
+            ?.replace(/<think>[\s\S]*?<\/think>/gi, "")
+            .trim();
+          if (out) return out;
+        }
+      } catch {
+        // try next open-source reasoning model
       }
-    } catch {
-      // fall through to Gemini
     }
   }
 

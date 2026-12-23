@@ -13,7 +13,12 @@ const withSerwist = withSerwistInit({
 });
 
 const nextConfig: NextConfig = {
+  compress: true,
+  poweredByHeader: false,
   serverExternalPackages: ["node:sqlite"],
+  experimental: {
+    optimizePackageImports: ["lucide-react", "motion", "canvas-confetti"],
+  },
   turbopack: {
     root: __dirname,
     rules: {
