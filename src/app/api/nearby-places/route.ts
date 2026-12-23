@@ -18,7 +18,7 @@ function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number)
 export interface NearbyPlaceItem {
   id: string;
   name: string;
-  category: "market" | "hospital" | "school" | "church" | "bank_fuel" | "food_hotel" | "business";
+  category: "market" | "hospital" | "school" | "church" | "bank_fuel" | "food_hotel" | "business" | "emergency";
   kind: string;
   address: string;
   lat: number;
@@ -29,6 +29,7 @@ export interface NearbyPlaceItem {
   website?: string;
   googleMapsUrl: string;
   source: string;
+  is247?: boolean;
 }
 
 const GEOAPIFY_CATS: Record<string, string> = {
@@ -39,26 +40,61 @@ const GEOAPIFY_CATS: Record<string, string> = {
   church: "religion.place_of_worship",
   bank_fuel: "service.financial.bank,service.financial.atm,service.vehicle.fuel",
   food_hotel: "catering.restaurant,catering.fast_food,accommodation.hotel",
+  // 24/7 essential services
+  emergency: "healthcare.hospital,healthcare.pharmacy,healthcare.clinic_or_praxis,service.police",
+  pharmacy: "healthcare.pharmacy",
+  clinic: "healthcare.clinic_or_praxis",
+  fuel: "service.vehicle.fuel,service.financial.bank,service.financial.atm",  // fuel + banks near fuel
 };
 
-const OVERPASS_FILTER: Record<string, string> = {
-  all: `["amenity"~"marketplace|hospital|pharmacy|clinic|school|university|college|place_of_worship|bank|atm|fuel|restaurant|hotel"]`,
+const OVERPASS_CATS: Record<string, string> = {
+  all: `["amenity"~"marketplace|hospital|pharmacy|clinic|doctors|police|fire_station|school|university|college|place_of_worship|bank|atm|fuel|restaurant|hotel"]`,
   market: `["amenity"~"marketplace"]`,
-  hospital: `["amenity"~"hospital|pharmacy|clinic"]`,
+  hospital: `["amenity"~"hospital|pharmacy|clinic|doctors"]`,
   school: `["amenity"~"school|university|college"]`,
   church: `["amenity"="place_of_worship"]`,
   bank_fuel: `["amenity"~"bank|atm|fuel"]`,
   food_hotel: `["amenity"~"restaurant|fast_food|cafe"]`,
+  // 24/7 essential services
+  emergency: `["amenity"~"hospital|pharmacy|clinic|doctors|police|fire_station"]`,
+  pharmacy: `["amenity"="pharmacy"]`,
+  clinic: `["amenity"="clinic"]`,
+  fuel: `["amenity"~"fuel|bank|atm"]`,
+};
+
+// Check if a place name/tags suggests 24/7 operation
+const IS_247 = /open.*24|always|24.*hour|24\/7|round.*clock/i;
+const NOT_247 = /closed.*monday|closed.*tuesday|closed.*wednesday|closed.*thursday|closed.*friday/i;
+
+// Check if a place name/tags suggests 24/7 operation
+const isLikely247 = (name: string, tags?: Record<string, string>): boolean => {
+  const n = name.toLowerCase();
+  // Hospital, pharmacy, police, fire station are typically 24/7 in Nigeria
+  if (/hospital|clinic|health|medical|doctors/i.test(n)) return true;
+  if (/pharmacy|pharm|chemist/i.test(n)) return true;
+  if (/police|fire station|emergency|ambulance|nscdc|frsc/i.test(n)) return true;
+  // Major markets with specific hours
+  if (/laro|main market|central market|city market/i.test(n)) return false; // not 24/7
+  if (/fuel|filling|petrol|oil/i.test(n)) return true; // most fuel stations 24/7
+  if (/bank|atm/i.test(n)) return true; // banks & ATMs always available
+  // Check tags for explicit hours
+  if (tags?.opening_hours) {
+    if (IS_247.test(tags.opening_hours)) return true;
+    if (NOT_247.test(tags.opening_hours)) return false;
+  }
+  return false;
 };
 
 function classifyCategory(raw: string): NearbyPlaceItem["category"] {
   const s = raw.toLowerCase();
-  if (/hospital|pharmacy|clinic|health|medical/.test(s)) return "hospital";
-  if (/school|university|college|education/.test(s)) return "school";
-  if (/worship|church|mosque|parish|cathedral|chapel|religion/.test(s)) return "church";
-  if (/bank|atm|fuel|petrol|gas|financial/.test(s)) return "bank_fuel";
-  if (/market|supermarket|mall|shop|commercial/.test(s)) return "market";
-  if (/restaurant|food|hotel|cafe|catering|accommodation/.test(s)) return "food_hotel";
+  if (/hospital|pharmacy|clinic|health|medical/i.test(s)) return "hospital";
+  if (/school|university|college|education/i.test(s)) return "school";
+  if (/worship|church|mosque|parish|cathedral|chapel|religion/i.test(s)) return "church";
+  if (/bank|atm|fuel|petrol|gas|financial/i.test(s)) return "bank_fuel";
+  if (/market|supermarket|mall|shop|commercial/i.test(s)) return "market";
+  if (/restaurant|food|hotel|cafe|catering|accommodation/i.test(s)) return "food_hotel";
+  if (/pharmacy/i.test(s)) return "hospital"; // treat pharmacy as hospital for category
+  if (/emergency/i.test(s)) return "hospital";
   return "business";
 }
 
@@ -94,7 +130,9 @@ export async function GET(req: NextRequest) {
 
   const geoKey = process.env.GEOAPIFY_API_KEY;
   const geoCats = GEOAPIFY_CATS[category] ?? GEOAPIFY_CATS.all;
-  const osmFilter = OVERPASS_FILTER[category] ?? OVERPASS_FILTER.all;
+  const osmFilter = OVERPASS_CATS[category] ?? OVERPASS_CATS.all;
+  const only247 = searchParams.get("only247") === "1";
+  const emergencyOnly = searchParams.get("emergency") === "1";
 
   const geoUrl = geoKey
     ? `https://api.geoapify.com/v2/places?categories=${geoCats}&filter=circle:${lng},${lat},${radiusM}&bias=proximity:${lng},${lat}&limit=45&apiKey=${geoKey}`
@@ -164,6 +202,7 @@ export async function GET(req: NextRequest) {
       const cats = (p.categories ?? []).join(" ");
       const cat = classifyCategory(`${cats} ${name}`);
       const rawKind = p.categories?.[0]?.split(".").pop() || cat;
+      const tags = { opening_hours: p.opening_hours };
       map.set(key, {
         id: `geo-${key.slice(0, 12)}-${p.lat.toFixed(4)}`,
         name,
@@ -178,6 +217,7 @@ export async function GET(req: NextRequest) {
         website: p.website,
         googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`,
         source: "Geoapify OSM",
+        is247: isLikely247(name, tags),
       });
     }
   }
@@ -193,6 +233,7 @@ export async function GET(req: NextRequest) {
       if (map.has(key)) continue;
       const rawKind = el.tags?.amenity || el.tags?.shop || "place";
       const cat = classifyCategory(`${rawKind} ${name}`);
+      const tags = { opening_hours: el.tags?.opening_hours };
       map.set(key, {
         id: `osm-${el.id}`,
         name,
@@ -207,6 +248,7 @@ export async function GET(req: NextRequest) {
         website: el.tags?.website,
         googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${elLat},${elLng}`,
         source: "OpenStreetMap",
+        is247: isLikely247(name, tags),
       });
     }
   }
@@ -228,6 +270,7 @@ export async function GET(req: NextRequest) {
       const kind = normalizePlaceKind(name, p?.osm_value || "place");
       const cat = classifyCategory(`${kind} ${name}`);
       if (category !== "all" && cat !== category) continue;
+      const tags = { opening_hours: p?.opening_hours };
       map.set(key, {
         id: `ph-${key.slice(0, 12)}-${coords[1].toFixed(4)}`,
         name,
@@ -239,6 +282,7 @@ export async function GET(req: NextRequest) {
         distM: haversineMeters(lat, lng, coords[1], coords[0]),
         googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${coords[1]},${coords[0]}`,
         source: "Photon OSM",
+        is247: isLikely247(name, tags),
       });
     }
   }
@@ -250,6 +294,7 @@ export async function GET(req: NextRequest) {
       if (map.has(key)) continue;
       const cat = classifyCategory(w.title);
       if (category !== "all" && cat !== category) continue;
+      const tags = {};
       map.set(key, {
         id: `wk-${key.slice(0, 12)}`,
         name: w.title,
@@ -261,13 +306,29 @@ export async function GET(req: NextRequest) {
         distM: Math.round(w.dist),
         googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${w.lat},${w.lon}`,
         source: "Wikipedia Geo",
+        is247: isLikely247(w.title, tags),
       });
     }
   }
 
-  const places = Array.from(map.values())
-    .sort((a, b) => a.distM - b.distM)
-    .slice(0, 60);
+  // Filter for 24/7 essential services if requested
+  let finalPlaces = Array.from(map.values())
+    .sort((a, b) => a.distM - b.distM);
+  
+  if (only247) {
+    finalPlaces = finalPlaces.filter(p => {
+      // General 24/7 filter
+      return isLikely247(p.name, p as any);
+    });
+  }
+  
+  if (emergencyOnly) {
+    finalPlaces = finalPlaces.filter(p => 
+      p.category === "hospital"  // hospital category includes pharmacy, clinic, health
+    );
+  }
+  
+  const places = finalPlaces.slice(0, 60);
 
   let aiSummary = "";
   if (withAi && places.length > 0) {
@@ -286,6 +347,9 @@ export async function GET(req: NextRequest) {
     {
       count: places.length,
       streetContext,
+      category,
+      radiusM,
+      only247: only247 || emergencyOnly,
       places,
       aiSummary,
       ...(searchParams.get("debug") === "1" ? { sourceUrls: { osm: osmMirrorUrls, wiki: wikiMirrorUrls } } : {}),

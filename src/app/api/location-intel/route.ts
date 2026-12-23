@@ -187,6 +187,100 @@ export async function GET(req: NextRequest) {
   let country = "Nigeria";
   let pinpoint = "";
 
+  // Priority order for displayName: BigDataCloud > Photon > Nominatim
+  // BigDataCloud is most accurate for Nigerian LGA/town resolution (adminLevel 6 detection)
+  // Photon may give wrong Nigerian feature names (e.g., "Uba" bank instead of correct location)
+  // Nominatim is fallback but often gives generic results
+
+  // Collect results from all three geocoders in priority order
+  let bdcDisplayName = "";
+  let photonDisplayName = "";
+  let nominatimDisplayName = "";
+
+  if (bdcRevRes.status === "fulfilled" && bdcRevRes.value.ok) {
+    try {
+      const bdc = (await bdcRevRes.value.json()) as {
+        locality?: string;
+        city?: string;
+        principalSubdivision?: string;
+        localityInfo?: {
+          administrative?: Array<{ name?: string; adminLevel?: number; order?: number }>;
+        };
+      };
+      // Build displayName from BigDataCloud data
+      const bdcTown = bdc.locality || bdc.city || "";
+      const bdcLga = bdc.localityInfo?.administrative?.find(
+        (ad) => ad.adminLevel === 6 || (ad.name && /local government|south|north|east|west|municipal/i.test(ad.name))
+      )?.name;
+      const bdcState = bdc.principalSubdivision?.replace(/\s+State$/i, "") || state;
+      const bdcParts = [bdcTown, bdcLga, bdcState, "Nigeria"].filter(Boolean).join(", ");
+      if (bdcParts) bdcDisplayName = bdcParts;
+      
+      // BigDataCloud locality/city is more accurate for Nigerian towns (e.g. Atani/Okpoko vs Fegge)
+      if (bdcTown) {
+        town = bdcTown;
+        if (!pinpoint || pinpoint === "Fegge") {
+          pinpoint = bdcTown;
+        }
+      }
+      if (!state && bdc.principalSubdivision) {
+        state = bdc.principalSubdivision.replace(/\s+State$/i, "");
+      }
+      // BigDataCloud adminLevel 6 in Nigeria is typically LGA
+      const bdcLgaFromAdmin = bdc.localityInfo?.administrative?.find(
+        (ad) => ad.adminLevel === 6 || (ad.name && /local government|south|north|east|west|municipal/i.test(ad.name))
+      )?.name;
+      if (!lga && bdcLgaFromAdmin) {
+        lga = bdcLgaFromAdmin.replace(/\s+Local Government Area$/i, "");
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (photonRevRes.status === "fulfilled" && photonRevRes.value.ok) {
+    try {
+      const pRev = (await photonRevRes.value.json()) as {
+        features?: Array<{
+          properties?: {
+            name?: string;
+            street?: string;
+            district?: string;
+            locality?: string;
+            city?: string;
+            county?: string;
+            state?: string;
+          };
+        }>;
+      };
+      const p = pRev.features?.[0]?.properties;
+      if (p) {
+        // Build displayName from Photon data
+        const pTown = p.city || p.locality || "";
+        const pCounty = p.county || "";
+        const pState = p.state || "";
+        const pParts = [pTown, pCounty, pState, "Nigeria"].filter(Boolean).join(", ");
+        if (pParts) photonDisplayName = pParts;
+        
+        // Cross-enrich missing Street, Town, or LGA
+        if (!street && p.street) street = p.street;
+        if (!neighbourhood && (p.district || p.locality)) {
+          neighbourhood = p.district ?? p.locality ?? "";
+        }
+        if (!lga && p.county) lga = p.county;
+        if (!town && (p.city || p.locality || p.district)) {
+          town = p.city ?? p.locality ?? p.district ?? "";
+        }
+        if (!state && p.state) state = p.state;
+        if (!pinpoint && (p.name || p.street)) {
+          pinpoint = [p.name, p.street].filter(Boolean).join(" · ");
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   if (revRes.status === "fulfilled" && revRes.value.ok) {
     try {
       const rJson = (await revRes.value.json()) as {
@@ -228,14 +322,16 @@ export async function GET(req: NextRequest) {
         a.municipality ??
         a.city_district ??
         "";
-      town =
-        a.town ??
-        a.village ??
-        a.city ??
-        a.suburb ??
-        a.neighbourhood ??
-        matchedState?.capital ??
-        "";
+      if (!town) {
+        town =
+          a.town ??
+          a.village ??
+          a.city ??
+          a.suburb ??
+          a.neighbourhood ??
+          matchedState?.capital ??
+          "";
+      }
       city =
         matchedState?.capital ??
         a.city ??
@@ -245,19 +341,24 @@ export async function GET(req: NextRequest) {
         "Nigeria";
       state = matchedState?.name ?? a.state ?? "";
       country = a.country ?? "Nigeria";
-      pinpoint =
-        [rJson.name, street, a.amenity || a.building || a.shop, neighbourhood]
-          .filter(Boolean)
-          .filter((v, i, arr) => arr.indexOf(v) === i)
-          .slice(0, 2)
-          .join(" · ");
-      if (rJson.display_name) displayName = rJson.display_name;
+      if (!pinpoint) {
+        pinpoint =
+          [rJson.name, street, a.amenity || a.building || a.shop, neighbourhood]
+            .filter(Boolean)
+            .filter((v, i, arr) => arr.indexOf(v) === i)
+            .slice(0, 2)
+            .join(" · ");
+      }
+      if (rJson.display_name) nominatimDisplayName = rJson.display_name;
     } catch {
       // ignore
     }
   }
 
-  // Cross-enrich missing Street, Town, or LGA from Photon & BigDataCloud reverse geocoders
+  // Use displayName in priority order: BigDataCloud > Photon > Nominatim
+  if (bdcDisplayName) displayName = bdcDisplayName;
+  else if (photonDisplayName) displayName = photonDisplayName;
+  else if (nominatimDisplayName) displayName = nominatimDisplayName;
   if (photonRevRes.status === "fulfilled" && photonRevRes.value.ok) {
     try {
       const pRev = (await photonRevRes.value.json()) as {

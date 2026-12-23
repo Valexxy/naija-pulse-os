@@ -193,7 +193,13 @@ export async function GET(req: NextRequest) {
 
   const withPower = allOnline.filter((m) => Boolean(m.power));
   const nepaOnCount = withPower.filter((m) => /nepa/i.test(m.power || "")).length;
-  const nepaOnPct = withPower.length > 0 ? Math.round((nepaOnCount / withPower.length) * 100) : null;
+  let nepaOnPct = withPower.length > 0 ? Math.round((nepaOnCount / withPower.length) * 100) : null;
+
+  // Factor in latest explicit NEPA_ON / NEPA_OFF drop so "NEPA OFF" immediately updates the area pulse
+  const latestPowerDrop = filtered.find((d) => d.tag === "NEPA_ON" || d.tag === "NEPA_OFF");
+  if (latestPowerDrop) {
+    nepaOnPct = latestPowerDrop.tag === "NEPA_OFF" ? 0 : 100;
+  }
 
   const aiPulse = await generateAiAreaPulse({
     state,

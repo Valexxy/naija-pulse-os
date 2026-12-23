@@ -12,6 +12,9 @@ export interface RoadTrafficSegment {
   delayMin: number;
   reason: string;
   coords: Array<[number, number]>;
+  source?: string;
+  osrmVerified?: boolean;
+  osmSource?: string;
 }
 
 const osmRoadCache = new Map<
