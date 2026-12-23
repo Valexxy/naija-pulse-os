@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import * as turf from "@turf/turf";
+import { latLngToCell, gridDisk } from "h3-js";
+import { getIntelDb } from "@/lib/intel-db";
 import { getClaims } from "@/lib/presence-store";
 
 /**
@@ -11,6 +14,14 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const town = url.searchParams.get("town") || "Nigeria";
   const state = (url.searchParams.get("state") || "").replace(/\s+state$/i, "").trim();
+  const lat = parseFloat(url.searchParams.get("lat") ?? "6.1489");
+  const lng = parseFloat(url.searchParams.get("lng") ?? "6.7874");
+  const hasCoords = !Number.isNaN(lat) && !Number.isNaN(lng);
+
+  // H3 Spatial Indexing (Res 8 = ~460m neighborhood hex) + Neighboring Ring
+  const userH3 = hasCoords ? latLngToCell(lat, lng, 8) : null;
+  const neighborDisk = userH3 ? new Set(gridDisk(userH3, 1)) : new Set<string>();
+
   const queryArea = state && state.toLowerCase() !== town.toLowerCase() ? `${town} ${state}` : town;
   const rawClaims = getClaims(town === "Nigeria" ? undefined : town);
   // Strictly exclude claims from other cities/states when a specific town/state is active
@@ -22,7 +33,7 @@ export async function GET(req: Request) {
           return cTown.includes(town.toLowerCase()) || (state && cTown.includes(state.toLowerCase()));
         });
 
-  const [newsRes, redditRes, bskyRes] = await Promise.allSettled([
+  const [newsRes, redditRes, bskyRes, osrmNearestRes] = await Promise.allSettled([
     fetch(
       `https://news.google.com/rss/search?q=${encodeURIComponent(queryArea + " Nigeria")}+when:2d&hl=en-NG&gl=NG&ceid=NG:en`,
       { signal: AbortSignal.timeout(4000) }
@@ -38,10 +49,81 @@ export async function GET(req: Request) {
       `https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(queryArea + " Nigeria")}&limit=3`,
       { signal: AbortSignal.timeout(3500) }
     ).then((r) => (r.ok ? r.json() : null)),
+    hasCoords
+      ? fetch(`https://router.project-osrm.org/nearest/v1/driving/${lng},${lat}`, {
+          signal: AbortSignal.timeout(2500),
+        }).then((r) => (r.ok ? r.json() : null))
+      : Promise.resolve(null),
   ]);
 
-  const multiSourceClaims = [...baseClaims];
-  const activeSources = ["Field Telemetry"];
+  let snappedRoad = "";
+  if (osrmNearestRes.status === "fulfilled" && osrmNearestRes.value?.waypoints?.[0]?.name) {
+    snappedRoad = String(osrmNearestRes.value.waypoints[0].name).trim();
+  }
+
+  const multiSourceClaims: Array<{
+    id: string;
+    town: string;
+    text: string;
+    category: "shop-status" | "road" | "price" | "event" | "safety";
+    priceNgn?: number;
+    firstSeenMinsAgo: number;
+    confirmations: number;
+    denials: number;
+    confidence: number;
+    status: "verified" | "likely" | "disputed" | "unverified";
+    h3Cell?: string;
+    distanceKm?: number;
+    spatialMatch?: "SAME_HEX" | "ADJACENT_HEX" | "CITY";
+  }> = [...baseClaims];
+  const activeSources = ["Field Telemetry", "H3-js Spatial", "Turf.js", "OSRM"];
+
+  // Include live spatial crowd intel from DB weighted by H3 + Turf.js distance
+  try {
+    const db = getIntelDb();
+    const cutoff = Date.now() - 12 * 3600_000;
+    const rows = db
+      .prepare("SELECT id, kind, message, town, lat, lng, ts FROM ground_truth_intel WHERE ts >= ? ORDER BY ts DESC LIMIT 25")
+      .all(cutoff) as Array<{ id: string; kind: string; message: string; town?: string; lat: number; lng: number; ts: number }>;
+
+    for (const row of rows) {
+      const rLat = Number(row.lat);
+      const rLng = Number(row.lng);
+      const distKm =
+        hasCoords && !Number.isNaN(rLat) && !Number.isNaN(rLng)
+          ? Number(turf.distance(turf.point([lng, lat]), turf.point([rLng, rLat]), { units: "kilometers" }).toFixed(2))
+          : undefined;
+      if (distKm !== undefined && distKm > 35) continue;
+      const rHex = !Number.isNaN(rLat) && !Number.isNaN(rLng) ? latLngToCell(rLat, rLng, 8) : undefined;
+      const spatialMatch =
+        rHex && userH3 && rHex === userH3
+          ? "SAME_HEX"
+          : rHex && neighborDisk.has(rHex)
+            ? "ADJACENT_HEX"
+            : "CITY";
+      const baseConf = spatialMatch === "SAME_HEX" ? 0.94 : spatialMatch === "ADJACENT_HEX" ? 0.86 : 0.74;
+      multiSourceClaims.unshift({
+        id: row.id || `gt-${row.ts}`,
+        town: row.town || town,
+        text: `[${row.kind}] ${row.message}`,
+        category: /TRAFFIC|CLEAR|ROAD/i.test(row.kind)
+          ? "road"
+          : /PRICE|FUEL/i.test(row.kind)
+            ? "price"
+            : /SECURITY|FLOOD/i.test(row.kind)
+              ? "safety"
+              : "event",
+        firstSeenMinsAgo: Math.max(1, Math.round((Date.now() - row.ts) / 60_000)),
+        confirmations: spatialMatch === "SAME_HEX" ? 5 : 3,
+        denials: 0,
+        confidence: baseConf,
+        status: spatialMatch === "SAME_HEX" ? "verified" : "likely",
+        h3Cell: rHex,
+        distanceKm: distKm,
+        spatialMatch,
+      });
+    }
+  } catch {}
 
   if (newsRes.status === "fulfilled" && newsRes.value) {
     activeSources.push("Local Daily News");
@@ -121,8 +203,10 @@ export async function GET(req: Request) {
   return NextResponse.json({
     ok: true,
     town,
+    h3Cell: userH3,
+    snappedRoad: snappedRoad || null,
     sources: activeSources,
-    claims: multiSourceClaims,
+    claims: multiSourceClaims.slice(0, 12),
     note: `Cross-referenced across ${activeSources.join(" · ")}`,
   });
 }

@@ -358,8 +358,23 @@ export async function GET(req: NextRequest) {
     ];
   }
 
-  // Only include real playable HLS (.m3u8) TV streams — never webpage/text-reader links
+  // Include all verified coordinate State TV stations + real playable HLS (.m3u8) TV streams
   const tvStations: LocalTvStation[] = [];
+  const stateTvList = STATE_TV_DIRECTORY[stateKey] ?? [];
+  for (const stv of stateTvList) {
+    tvStations.push({
+      name: stv.name,
+      logo: "",
+      group: stv.group,
+      url: stv.url || stv.externalUrl,
+      externalUrl: stv.url ? undefined : stv.externalUrl,
+      scope: "NAIJA",
+      country: "NG",
+      state,
+      town: stv.town || town,
+      isLocalState: true,
+    });
+  }
   try {
     const ngRes = await fetch("https://iptv-org.github.io/iptv/countries/ng.m3u", {
       signal: AbortSignal.timeout(4500),
