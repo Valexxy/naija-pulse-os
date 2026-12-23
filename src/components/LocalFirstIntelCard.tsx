@@ -805,8 +805,29 @@ export function LocalFirstIntelCard({
           <div className="space-y-2 rounded-xl border border-slate-800/90 bg-slate-950/75 p-3 lg:col-span-4">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <div className="font-mono text-[10px] text-emerald-400 uppercase">
-                  EXACT PINPOINT // TOWN &amp; LGA LOCK
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-mono text-[10px] text-emerald-400 uppercase">
+                    EXACT PINPOINT // TOWN &amp; LGA LOCK
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const q = window.prompt("Correct your location (enter street, market, town, or state):", `${intel.town || intel.city}, ${intel.state}`);
+                      if (!q || !q.trim()) return;
+                      fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q.trim())}&countrycodes=ng&limit=1`)
+                        .then((r) => (r.ok ? r.json() : []))
+                        .then((arr: Array<{ lat: string; lon: string }>) => {
+                          if (arr?.[0]) {
+                            window.location.href = `/?lat=${arr[0].lat}&lng=${arr[0].lon}`;
+                          }
+                        })
+                        .catch(() => {});
+                    }}
+                    className="rounded border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-200 hover:bg-cyan-500/30"
+                    title="Immediately correct your location using OpenStreetMap Nominatim"
+                  >
+                    ✏️ Fix Location
+                  </button>
                 </div>
                 <h3 className="truncate text-sm font-bold text-white" title={intel.displayName}>
                   {intel.pinpoint && !/^\s*-?\d+\.\d+/.test(intel.pinpoint)
@@ -933,40 +954,6 @@ export function LocalFirstIntelCard({
             )}
           </div>
 
-          {/* Nearby Landmarks */}
-          <div className="rounded-xl border border-slate-800/90 bg-slate-950/75 p-3 lg:col-span-3">
-            <div className="mb-2 font-mono text-[10px] font-semibold text-cyan-300 uppercase">
-              NEARBY LANDMARKS (WIKI GEO)
-            </div>
-            <div className="space-y-1.5">
-              {intel.nearbyPlaces.length === 0 ? (
-                <p className="font-mono text-[10px] text-slate-500">
-                  No Wikipedia landmarks within 10km.
-                </p>
-              ) : (
-                intel.nearbyPlaces.slice(0, 4).map((p) => (
-                  <button
-                    key={p.title}
-                    type="button"
-                    onClick={() =>
-                      onOpenReader({
-                        title: p.title,
-                        source: "Wikipedia Geo",
-                        url: p.url,
-                        subtitle: `${(p.distM / 1000).toFixed(1)} km from ${intel.city}`,
-                      })
-                    }
-                    className="flex w-full items-center justify-between rounded-lg border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5 text-left text-[11px] text-slate-200 hover:border-cyan-400/50 hover:text-cyan-200"
-                  >
-                    <span className="truncate">{p.title}</span>
-                    <span className="ml-2 shrink-0 font-mono text-[9px] text-emerald-400 tabular-nums">
-                      {(p.distM / 1000).toFixed(1)}km
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
         </div>
       ) : (
         <div className="mt-3 flex items-center gap-2 font-mono text-xs text-slate-400">
