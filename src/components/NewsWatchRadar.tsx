@@ -94,10 +94,15 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
   }, [onRefresh, regionScope]);
 
   useEffect(() => {
-    // Auto-fetch fresh image-backed news on mount if initial props have no images yet
+    // Auto-fetch fresh image-backed news on mount if initial props have no images yet,
+    // and keep scanning automatically every 3 minutes for fresh stories
     if (propNews.filter((n) => n.imageUrl).length === 0 && fetchedNews === null) {
       void refresh();
     }
+    const autoScanId = setInterval(() => {
+      void refresh();
+    }, 180_000);
+    return () => clearInterval(autoScanId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

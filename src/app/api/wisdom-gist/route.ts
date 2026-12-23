@@ -117,21 +117,78 @@ export async function GET(req: NextRequest) {
 
   const stateSpotlights: Record<string, Array<{ zone: string; title: string; detail: string }>> = {
     anambra: [
-      { zone: "Onitsha", title: "West Africa's Trade Capital", detail: "Home to Onitsha Main Market & River Niger gateway linking East and West Nigeria." },
-      { zone: "Nnewi", title: "Industrial & Auto-Tech Hub", detail: "Nigeria's indigenous manufacturing powerhouse for automotive parts, plastics & assembly." },
-      { zone: "Awka", title: "Capital & Tech Knowledge City", detail: "Government seat, UNIZIK innovation corridor, blacksmithing heritage & modern estates." },
-      { zone: "Ogbaru / Atani", title: "Riverine Agriculture & Logistics", detail: "Fertile Niger floodplain driving food supply, Harbour Industrial Layout & river trade." },
+      {
+        zone: "Onitsha",
+        title: "West Africa's Trade Capital",
+        detail:
+          "Home to Onitsha Main Market, Bridgehead, and Ochanja — a 24-hour commercial engine linking Eastern manufacturing with Lagos, Abuja, and West Africa. From electronics and textiles to riverine logistics across the Niger Bridge, Onitsha drives billions in daily trade and youth entrepreneurship.",
+      },
+      {
+        zone: "Nnewi",
+        title: "Industrial & Auto-Tech Hub",
+        detail:
+          "Known as the 'Japan of Africa', Nnewi is Nigeria's indigenous manufacturing powerhouse for automotive parts, motorcycles, cables, plastics, and industrial assembly. Young engineers and traders here turn local fabrication into nationwide supply chains.",
+      },
+      {
+        zone: "Awka",
+        title: "Capital & Tech Knowledge City",
+        detail:
+          "Seat of Anambra State governance, Nnamdi Azikiwe University (UNIZIK), and a fast-growing Gen-Z digital innovation corridor. Awka blends centuries-old blacksmithing heritage with modern estates, tech hubs, and vibrant campus nightlife.",
+      },
+      {
+        zone: "Ogbaru / Atani",
+        title: "Riverine Agriculture & Logistics",
+        detail:
+          "Stretching along the fertile River Niger floodplain, Ogbaru and Atani power Anambra's yam, rice, and fish supply while hosting Harbour Industrial Layout, Relief Market trade, and growing river-port logistics.",
+      },
     ],
     lagos: [
-      { zone: "Yaba / Ikeja", title: "Silicon Lagoon & Computer Village", detail: "Nigeria's largest tech startup cluster and electronics commerce hub." },
-      { zone: "Victoria Island / Lekki", title: "Finance, Media & Coastal Lifestyle", detail: "Banking headquarters, Afrobeats studios, galleries and waterfront innovation." },
-      { zone: "Apapa / Badagry", title: "Maritime Ports & Heritage Coast", detail: "West Africa's busiest port corridor and historic coastal tourism landmarks." },
+      {
+        zone: "Yaba / Ikeja",
+        title: "Silicon Lagoon & Computer Village",
+        detail:
+          "Nigeria's largest tech startup cluster and hardware commerce hub. From fintech engineering studios in Yaba to phone, laptop, and gadget repair ecosystems in Ikeja Computer Village, this corridor powers Africa's digital economy.",
+      },
+      {
+        zone: "Victoria Island / Lekki",
+        title: "Finance, Media & Coastal Lifestyle",
+        detail:
+          "Banking headquarters, Afrobeats recording studios, art galleries, and coastal innovation hubs. VI and Lekki anchor global creative exports, fashion pop-ups, and 24/7 creator culture.",
+      },
+      {
+        zone: "Apapa / Badagry",
+        title: "Maritime Ports & Heritage Coast",
+        detail:
+          "West Africa's busiest maritime trade gateway paired with Badagry's centuries-old coastal history, coconut beaches, and heritage tourism trails.",
+      },
     ],
   };
 
+  let wikiSummary = "";
+  try {
+    const sumRes = await fetch(
+      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(`${town}, ${state}`)}`,
+      { signal: AbortSignal.timeout(2500) }
+    );
+    if (sumRes.ok) {
+      const sj = (await sumRes.json()) as { extract?: string };
+      if (sj.extract && sj.extract.length > 60) wikiSummary = sj.extract.slice(0, 340);
+    }
+  } catch {}
+
   const zones = stateSpotlights[sLower] ?? [
-    { zone: town, title: `${town} Local Pulse`, detail: `Vibrant commercial and youth hub in ${state} State.` },
-    { zone: `${state} Capital`, title: "Governance & Innovation", detail: `Administrative, educational, and digital commerce center of ${state}.` },
+    {
+      zone: town,
+      title: `${town} Local Pulse & Commerce`,
+      detail:
+        wikiSummary ||
+        `${town} is a vibrant commercial, cultural, and youth hub in ${state} State — connecting local markets, digital creators, transport corridors, and community enterprise around the clock.`,
+    },
+    {
+      zone: `${state} Capital`,
+      title: "Governance, Culture & Innovation",
+      detail: `Administrative, educational, and digital commerce center of ${state} State, driving regional trade, university talent, and emerging Gen-Z startups across Nigeria.`,
+    },
   ];
   const activeZone = zones[slotIdx % zones.length];
 

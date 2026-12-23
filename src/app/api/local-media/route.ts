@@ -358,34 +358,43 @@ export async function GET(req: NextRequest) {
     ];
   }
 
-  // Build Local TV list for the user's state/town
-  const stateTvEntries = STATE_TV_DIRECTORY[stateKey] ?? [
-    {
-      name: `${state} State Broadcasting TV`,
-      town,
-      group: `${state} Local TV`,
-      externalUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(`${state} ${town} TV live`)}`,
-    },
-    {
-      name: "Channels TV Nigeria (Live)",
-      town,
-      group: "National & State News",
-      externalUrl: "https://www.youtube.com/@channelstelevision/live",
-    },
-  ];
-
-  const tvStations: LocalTvStation[] = stateTvEntries.map((entry) => ({
-    name: entry.name,
-    logo: "",
-    group: `${entry.town} · ${entry.group}`,
-    url: entry.url || entry.externalUrl,
-    externalUrl: entry.externalUrl,
-    scope: "NAIJA",
-    country: `${state.toUpperCase()} TV`,
-    state,
-    town: entry.town,
-    isLocalState: true,
-  }));
+  // Only include real playable HLS (.m3u8) TV streams — never webpage/text-reader links
+  const tvStations: LocalTvStation[] = [];
+  try {
+    const ngRes = await fetch("https://iptv-org.github.io/iptv/countries/ng.m3u", {
+      signal: AbortSignal.timeout(4500),
+    });
+    if (ngRes.ok) {
+      const m3u = await ngRes.text();
+      const lines = m3u.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line.startsWith("#EXTINF:")) continue;
+        const name = line.slice(line.lastIndexOf(",") + 1).replace(/\s*\(.*?\)\s*/g, " ").trim();
+        if (/not 24\/7|geo-blocked/i.test(name)) continue;
+        const nextUrl = lines[i + 1]?.trim() || "";
+        if (!nextUrl.includes(".m3u8")) continue;
+        const hay = name.toLowerCase();
+        if (
+          hay.includes(town.toLowerCase()) ||
+          hay.includes(stateKey) ||
+          /tvc|news central|wazobia|silverbird|galaxy|ait|channels|arise/i.test(hay)
+        ) {
+          tvStations.push({
+            name,
+            logo: line.match(/tvg-logo="([^"]*)"/)?.[1] ?? "",
+            group: `${state} · Live HLS TV`,
+            url: nextUrl,
+            scope: "NAIJA",
+            country: "NG",
+            state,
+            town,
+            isLocalState: true,
+          });
+        }
+      }
+    }
+  } catch {}
 
   const payload = {
     town,

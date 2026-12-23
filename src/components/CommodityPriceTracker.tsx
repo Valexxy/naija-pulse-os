@@ -59,18 +59,24 @@ export function CommodityPriceTracker({
     }
   }, [initialPrices]);
 
-  // Initial fetch with location (with AbortController to avoid aborted fetch errors)
+  // Initial fetch with location + 3-minute automatic live market scan
   useEffect(() => {
     const controller = new AbortController();
-    fetchPrices(
-      {
-        location: initialLocation ? `${initialLocation.lat},${initialLocation.lng}` : undefined,
-        state: initialState,
-        town: initialTown,
-      },
-      controller.signal
-    );
-    return () => controller.abort();
+    const run = () =>
+      fetchPrices(
+        {
+          location: initialLocation ? `${initialLocation.lat},${initialLocation.lng}` : undefined,
+          state: initialState,
+          town: initialTown,
+        },
+        controller.signal
+      );
+    void run();
+    const autoMarketId = setInterval(() => void run(), 180_000);
+    return () => {
+      controller.abort();
+      clearInterval(autoMarketId);
+    };
   }, [initialLocation?.lat, initialLocation?.lng, initialState, initialTown]);
 
   // Fetch new prices from API

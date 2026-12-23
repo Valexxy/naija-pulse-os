@@ -447,8 +447,54 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // AI + Live Trending Places: fetch recent local hot spots from Google News + rotate by 30-min WAT slot
+  const watSlot = Math.floor(Date.now() / (1000 * 60 * 30));
+  const watHour = parseInt(
+    new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", hour12: false }).format(new Date()),
+    10
+  );
+  const timeVibe =
+    watHour >= 20 || watHour < 5
+      ? "Nightlife, 24/7 spots & evening hangouts"
+      : watHour < 12
+        ? "Morning commerce, cafes & cultural landmarks"
+        : "Afternoon hotspots, markets & heritage sites";
+
+  const trendingBoostNames: string[] = [];
+  try {
+    const trRes = await fetch(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(`${town} ${state} Nigeria`)}+when:3d&hl=en-NG&gl=NG&ceid=NG:en`,
+      { signal: AbortSignal.timeout(3000) }
+    );
+    if (trRes.ok) {
+      const xml = await trRes.text();
+      for (const m of [...xml.matchAll(/<item>[\s\S]*?<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?<\/title>/g)].slice(0, 4)) {
+        const t = (m[1] || "").replace(/\s+-\s+[^-]+$/, "").trim();
+        if (t.length > 8) trendingBoostNames.push(t);
+      }
+    }
+  } catch {}
+
   let places: Array<ProminentPlace & { realImageUrl?: string }> =
     livePlaces.length > 0 ? livePlaces : ALL_PLACES[town] || onitshaPlaces;
+
+  // Rotate order by 30-minute time slot so new places continuously surface throughout the day
+  if (places.length > 1) {
+    const shift = watSlot % places.length;
+    places = [...places.slice(shift), ...places.slice(0, shift)];
+  }
+
+  // Enrich with AI trending context & longer narrative
+  places = places.map((pl, idx) => ({
+    ...pl,
+    tagline:
+      idx === 0 && trendingBoostNames[0]
+        ? `🔥 Trending around ${town}: ${trendingBoostNames[0].slice(0, 75)}`
+        : pl.tagline,
+    seasonalNote:
+      pl.seasonalNote ||
+      `AI Pulse (${timeVibe}): Active spot around ${town}, ${state} right now — check live traffic & nearby businesses before heading out.`,
+  }));
 
   // Ensure every place without a realImageUrl gets a matching Wikipedia PageImage by its exact title
   places = (

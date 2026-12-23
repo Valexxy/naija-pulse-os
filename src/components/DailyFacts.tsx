@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { motion, AnimatePresence } from "motion/react";
 import { useGeo } from "@/contexts";
 import { MapPin, Sparkles } from "lucide-react";
 
@@ -53,6 +54,8 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
   useEffect(() => {
     if (!locationIntel?.state) return;
     fetchFact();
+    const refreshId = setInterval(() => void fetchFact(), 180_000); // Auto-refresh every 3 min
+    return () => clearInterval(refreshId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locationIntel?.state, locationIntel?.town, locationIntel?.city]);
 
@@ -82,57 +85,64 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
   const activeZone = zones[activeZoneIdx % Math.max(1, zones.length)];
 
   return (
-    <section className="bento-card overflow-hidden rounded-2xl border-cyan-500/30">
+    <section className="bento-card overflow-hidden rounded-2xl border-cyan-500/40 shadow-[0_0_40px_-14px_rgba(34,211,238,0.45)]">
       {/* Header matching Prominent Places */}
       <div className="flex items-center justify-between px-4 pt-4 pb-2">
         <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-cyan-400" />
-          <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-cyan-300">
+          <Sparkles className="h-4 w-4 animate-pulse text-cyan-400" />
+          <h3 className="font-mono text-sm font-bold uppercase tracking-wider text-cyan-300">
             {fact?.state?.toUpperCase() || "STATE"} STATE SPOTLIGHT
           </h3>
         </div>
-        <span className="font-mono text-[9px] text-slate-400">
-          {zones.length} zones · 15s rotate
+        <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
+          {zones.length} zones · live 15s rotate
         </span>
       </div>
 
-      {/* Hero Banner matching Prominent Places */}
+      {/* Hero Banner with Motion Effects */}
       {fact && activeZone && (
-        <div>
-          <div className="relative h-44 overflow-hidden bg-slate-900">
-            <img
-              src={fact.imageUrl || "/icon.svg"}
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = "/icon.svg";
-              }}
-              alt={`${fact.state} - ${activeZone.zone}`}
-              className="h-full w-full object-cover transition-all duration-700"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/45 to-transparent" />
-            <div className="absolute bottom-3 left-4 right-4">
-              <div className="mb-1 flex items-center gap-2">
-                <span className="rounded bg-cyan-500/25 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-cyan-200">
-                  📍 {activeZone.zone}
-                </span>
-                <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-emerald-200">
-                  {fact.state}
-                </span>
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeZone.zone}
+            initial={{ opacity: 0.35, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0.35, y: -6 }}
+            transition={{ duration: 0.35 }}
+          >
+            <div className="relative h-48 overflow-hidden bg-slate-900">
+              <img
+                src={fact.imageUrl || "/icon.svg"}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = "/icon.svg";
+                }}
+                alt={`${fact.state} - ${activeZone.zone}`}
+                className="h-full w-full object-cover transition-transform duration-1000 hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/50 to-transparent" />
+              <div className="absolute bottom-3 left-4 right-4">
+                <div className="mb-1 flex items-center gap-2">
+                  <span className="rounded bg-cyan-500/30 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-cyan-100 backdrop-blur-sm">
+                    📍 {activeZone.zone}
+                  </span>
+                  <span className="rounded bg-emerald-500/25 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-100 backdrop-blur-sm">
+                    {fact.state}
+                  </span>
+                </div>
+                <h4 className="font-mono text-lg font-extrabold text-white drop-shadow">
+                  {activeZone.title}
+                </h4>
               </div>
-              <h4 className="font-mono text-base font-extrabold text-white">
-                {activeZone.title}
-              </h4>
             </div>
-          </div>
 
-          <div className="space-y-3 p-4">
-            <div className="rounded-xl border border-cyan-500/20 bg-slate-950/70 p-3">
-              <div className="mb-1 font-mono text-[9px] font-bold uppercase text-cyan-300">
-                ✦ WHY {activeZone.zone.toUpperCase()} MATTERS IN {fact.state.toUpperCase()}
+            <div className="space-y-3 p-4">
+              <div className="rounded-xl border border-cyan-500/25 bg-slate-950/75 p-3.5 shadow-inner">
+                <div className="mb-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                  ✦ WHY {activeZone.zone.toUpperCase()} MATTERS IN {fact.state.toUpperCase()}
+                </div>
+                <p className="text-sm leading-relaxed text-slate-100">
+                  {activeZone.detail}
+                </p>
               </div>
-              <p className="text-xs leading-relaxed text-slate-200">
-                {activeZone.detail}
-              </p>
-            </div>
 
             {/* Interactive Zone Pills across the State */}
             {zones.length > 1 && (
@@ -159,7 +169,8 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
               </div>
             )}
           </div>
-        </div>
+        </motion.div>
+        </AnimatePresence>
       )}
     </section>
   );

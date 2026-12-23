@@ -23,10 +23,18 @@ html,
 body {
   background: #05070d;
   color: #e6edf7;
+  font-size: 15px;
   overflow-x: hidden;
   scroll-behavior: smooth;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* Global readability scale: prevent tiny illegible micro-fonts */
+.text-\[7px\] { font-size: 10px !important; line-height: 1.35 !important; }
+.text-\[8px\] { font-size: 10.5px !important; line-height: 1.35 !important; }
+.text-\[9px\] { font-size: 11px !important; line-height: 1.4 !important; }
+.text-\[10px\] { font-size: 12px !important; line-height: 1.45 !important; }
+.text-\[11px\] { font-size: 13px !important; line-height: 1.45 !important; }
 
 /* Subtle mission-control grid background */
 .bg-telemetry-grid {

@@ -61,6 +61,8 @@ export function GenZVideoSection({
     const merged: TvChannelItem[] = [];
     for (const c of [...localStateTvs, ...tvChannels]) {
       if (!c.url || seen.has(c.url)) continue;
+      // Exclude non-stream webpage/text-reader links
+      if (c.externalUrl && !c.url.includes(".m3u8")) continue;
       seen.add(c.url);
       merged.push(c);
     }
@@ -361,17 +363,7 @@ export function GenZVideoSection({
           <button
             key={`${ch.name}-${idx}`}
             type="button"
-            onClick={() => {
-              if (ch.externalUrl && !ch.url.includes(".m3u8")) {
-                onOpenReader({
-                  title: ch.name,
-                  url: ch.externalUrl,
-                  source: `${ch.country} · ${ch.group}`,
-                });
-                return;
-              }
-              setActiveTv(ch);
-            }}
+            onClick={() => setActiveTv(ch)}
             className={`flex items-center justify-between rounded-xl border px-2.5 py-2 text-left transition ${
               activeTv?.url === ch.url
                 ? "border-cyan-400/60 bg-cyan-500/15"
