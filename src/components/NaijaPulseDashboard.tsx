@@ -236,8 +236,14 @@ export function NaijaPulseDashboard({
     return () => clearInterval(id);
   }, []);
 
+  const [gpsScanning, setGpsScanning] = useState(false);
+
   const handleDetectGps = () => {
-    requestDeviceLocation(() => {}, true);
+    setGpsScanning(true);
+    requestDeviceLocation(() => {
+      setGpsScanning(false);
+    }, true);
+    setTimeout(() => setGpsScanning(false), 3500);
   };
 
   return (
@@ -280,11 +286,15 @@ export function NaijaPulseDashboard({
             <button
               type="button"
               onClick={handleDetectGps}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 font-mono text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/25 transition"
-              title="Detect GPS Location"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
+                gpsScanning || geoLoading
+                  ? "border-cyan-400/70 bg-cyan-500/25 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.45)] animate-pulse"
+                  : "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+              }`}
+              title="Scan & Lock Live GPS Location"
             >
-              <Crosshair className={`h-3.5 w-3.5 ${geoLoading ? "animate-spin" : ""}`} />
-              <span className="hidden sm:inline">GPS</span>
+              <Crosshair className={`h-3.5 w-3.5 ${gpsScanning || geoLoading ? "animate-spin text-cyan-300" : "animate-pulse text-emerald-400"}`} />
+              <span className="hidden sm:inline">{gpsScanning || geoLoading ? "SCANNING..." : "GPS"}</span>
             </button>
 
             <button
