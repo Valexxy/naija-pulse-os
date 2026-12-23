@@ -8,7 +8,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Provide a domain or URL" }, { status: 400 });
   }
 
-  const domain = raw.replace(/^https?:\/\//i, "").split("/")[0].split(":")[0].toLowerCase();
+  let domain = raw.replace(/^https?:\/\//i, "").split("/")[0].split(":")[0].toLowerCase();
   if (!domain.includes(".")) {
     return NextResponse.json({ error: "Invalid domain" }, { status: 400 });
   }

@@ -279,7 +279,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     { region, keywords: hashtagged },
     {
-      headers: { "Cache-Control": "no-store" },
+      headers: {
+        "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+      },
     }
   );
 }

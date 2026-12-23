@@ -232,23 +232,47 @@ export async function GET(req: NextRequest) {
   const pack = localPacks[localLang] ?? localPacks.pidgin;
   const pick = <T,>(arr: T[], offset = 0): T => arr[(slotIdx + offset) % arr.length];
 
-  // Fetch real, verified cultural/city images from Wikipedia/Wikimedia for the cards
-  let stateImages: string[] = [];
+  // Fetch real, distinct cultural/city images from Wikipedia/Wikimedia (zero duplicates!)
+  const imagePool: string[] = [];
+  const seenImg = new Set<string>();
   try {
-    const wRes = await fetch(
-      `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(town + " " + state + " Nigeria culture market")}&gsrlimit=8&prop=pageimages&piprop=thumbnail&pithumbsize=800&format=json`,
-      { signal: AbortSignal.timeout(3500), next: { revalidate: 1800 } }
+    const queries = [
+      `${town} ${state} Nigeria`,
+      `${state} Nigeria landmark culture market`,
+    ];
+    const results = await Promise.allSettled(
+      queries.map((q) =>
+        fetch(
+          `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=12&prop=pageimages&piprop=thumbnail&pithumbsize=800&format=json`,
+          { signal: AbortSignal.timeout(3500), next: { revalidate: 1800 } }
+        ).then((r) => (r.ok ? r.json() : null))
+      )
     );
-    if (wRes.ok) {
-      const wj = (await wRes.json()) as {
+    for (const r of results) {
+      if (r.status !== "fulfilled" || !r.value) continue;
+      const wj = r.value as {
         query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
       };
-      stateImages = Object.values(wj.query?.pages ?? {})
-        .map((p) => p.thumbnail?.source)
-        .filter((u): u is string => typeof u === "string" && !/(map|locator|flag|coat_of_arms|diagram|\.svg)/i.test(u));
+      for (const p of Object.values(wj.query?.pages ?? {})) {
+        const u = p.thumbnail?.source;
+        if (
+          typeof u === "string" &&
+          !/(map|locator|flag|coat_of_arms|diagram|\.svg)/i.test(u) &&
+          !seenImg.has(u)
+        ) {
+          seenImg.add(u);
+          imagePool.push(u);
+        }
+      }
     }
   } catch {}
-  const stateImage = stateImages[slotIdx % Math.max(1, stateImages.length)] || "/icon.svg";
+
+  const uniqueImg = (idx: number): string | undefined => {
+    if (imagePool.length === 0) return undefined;
+    if (idx < imagePool.length) return imagePool[(slotIdx + idx) % imagePool.length];
+    return undefined; // Never duplicate the same photo across two cards!
+  };
+  const stateImage = imagePool[slotIdx % Math.max(1, imagePool.length)] || "/icon.svg";
 
   const stateSpotlights: Record<string, Array<{ zone: string; title: string; detail: string }>> = {
     anambra: [
@@ -330,54 +354,100 @@ export async function GET(req: NextRequest) {
   const selectedProverb = pick(pack.proverbs, 0);
   const selectedWise = pick(pack.wiseWords, 1);
   const selectedQuote = pick(pack.quotes, 2);
-  const selectedGist = pick(pack.gists, 3);
+  let selectedGist = pick(pack.gists, 3);
 
-  return NextResponse.json({
-    language: localLang,
-    town,
-    state,
-    sections: {
-      proverb: {
-        label: "LOCAL PROVERB",
-        imageUrl: stateImages[0] || stateImage,
-        ...selectedProverb,
-      },
-      wiseWords: {
-        label: "WISE WORDS",
-        imageUrl: stateImages[1] || stateImage,
-        ...selectedWise,
-      },
-      quoteOfDay: {
-        label: "QUOTE OF THE DAY",
-        imageUrl: stateImages[2] || stateImage,
-        ...selectedQuote,
-      },
-      trendingGist: {
-        label: "TRENDING GIST 😂",
-        imageUrl: stateImages[3] || stateImage,
-        ...selectedGist,
-      },
-    },
-    proverb: {
-      id: `gz-p-${slot}`,
+  // State-unique AI-generated funny Gen-Z street gist (so every state is genuinely different!)
+  const groqKey = process.env.GROQ_API_KEY;
+  if (groqKey) {
+    try {
+      const aiRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${groqKey}` },
+        signal: AbortSignal.timeout(2200),
+        body: JSON.stringify({
+          model: "llama-3.1-8b-instant",
+          max_tokens: 180,
+          temperature: 0.85,
+          response_format: { type: "json_object" },
+          messages: [
+            {
+              role: "system",
+              content:
+                'Return JSON {"text":"...","english":"...","pidgin":"..."} with a hilarious, relatable Dec 2026 Gen-Z street gist specific to the given Nigerian state and town in its local language/slang.',
+            },
+            {
+              role: "user",
+              content: `State: ${state}, Town: ${town}, Language: ${localLang}, Slot: ${slotIdx}`,
+            },
+          ],
+        }),
+      });
+      if (aiRes.ok) {
+        const aj = (await aiRes.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        const raw = aj.choices?.[0]?.message?.content;
+        if (raw) {
+          const parsed = JSON.parse(raw) as { text?: string; english?: string; pidgin?: string };
+          if (parsed.text && parsed.english && parsed.pidgin) {
+            selectedGist = { text: parsed.text, english: parsed.english, pidgin: parsed.pidgin };
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return NextResponse.json(
+    {
       language: localLang,
-      text: selectedProverb.text,
-      translation: selectedProverb.english,
-      pidginTranslation: selectedProverb.pidgin,
-      originator: `Gen-Z ${town} (${state})`,
-      category: "wisdom",
-      lastRefreshed: now.toISOString(),
-    },
-    fact: {
-      id: `gz-f-${slot}`,
-      title: `${state.toUpperCase()} STATE SPOTLIGHT · ${activeZone.zone.toUpperCase()}`,
-      description: `${activeZone.title}: ${activeZone.detail}`,
-      location: activeZone.zone,
+      town,
       state,
-      zones,
-      category: "culture",
-      imageUrl: stateImage,
-      lastUpdated: now.toISOString(),
+      sections: {
+        proverb: {
+          label: "LOCAL PROVERB",
+          imageUrl: uniqueImg(0),
+          ...selectedProverb,
+        },
+        wiseWords: {
+          label: "WISE WORDS",
+          imageUrl: uniqueImg(1),
+          ...selectedWise,
+        },
+        quoteOfDay: {
+          label: "QUOTE OF THE DAY",
+          imageUrl: uniqueImg(2),
+          ...selectedQuote,
+        },
+        trendingGist: {
+          label: "TRENDING GIST 😂",
+          imageUrl: uniqueImg(3),
+          ...selectedGist,
+        },
+      },
+      proverb: {
+        id: `gz-p-${slot}`,
+        language: localLang,
+        text: selectedProverb.text,
+        translation: selectedProverb.english,
+        pidginTranslation: selectedProverb.pidgin,
+        originator: `Gen-Z ${town} (${state})`,
+        category: "wisdom",
+        lastRefreshed: now.toISOString(),
+      },
+      fact: {
+        id: `gz-f-${slot}`,
+        title: `${state.toUpperCase()} STATE SPOTLIGHT · ${activeZone.zone.toUpperCase()}`,
+        description: `${activeZone.title}: ${activeZone.detail}`,
+        location: activeZone.zone,
+        state,
+        zones,
+        category: "culture",
+        imageUrl: stateImage,
+        lastUpdated: now.toISOString(),
+      },
     },
-  });
+    {
+      headers: {
+        "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+      },
+    }
+  );
 }
