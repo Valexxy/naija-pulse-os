@@ -1,20 +1,34 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import confetti from "canvas-confetti";
 import {
   BatteryCharging,
   BatteryMedium,
+  Camera,
+  CheckCircle2,
+  Film,
   Globe2,
   MapPin,
   MessageCircle,
+  Radio,
   Send,
+  Share2,
   ShieldCheck,
   Sparkles,
   Users,
+  Wand2,
+  Wifi,
   X,
+  Zap,
 } from "lucide-react";
 import { useAuth, useGeo } from "@/contexts";
-import { getRankInfo } from "@/lib/xp-engine";
+import { awardServerXp, getRankInfo } from "@/lib/xp-engine";
+import { EmojiReactionBar } from "./EmojiReactionBar";
+import { CommentDrawer } from "./CommentDrawer";
+import { ShareCardButton } from "./SocialShareCard";
+import { XpAndGamesArena } from "./XpAndGamesArena";
 
 interface NearbyMember {
   alias: string;
@@ -28,6 +42,8 @@ interface NearbyMember {
   vibe?: string;
   power?: string;
   deviceType?: string;
+  networkType?: string;
+  statusText?: string | null;
   isRealUser?: boolean;
   vouchCount: number;
   trust: number;
@@ -35,7 +51,7 @@ interface NearbyMember {
 
 interface PresenceQueryResponse {
   ok: boolean;
-  scope: "local" | "all";
+  scope: "local" | "state" | "all";
   granularity: "city" | "district" | "fine";
   radiusKm: number;
   population: number | null;
@@ -45,6 +61,45 @@ interface PresenceQueryResponse {
   minPopulation: number;
   members: NearbyMember[];
   myAlias: string | null;
+}
+
+type DropTag =
+  | "NEPA_ON"
+  | "NEPA_OFF"
+  | "HOLD_UP"
+  | "ROAD_CLEAR"
+  | "FUEL"
+  | "MARKET"
+  | "SAFETY"
+  | "VIBE";
+
+interface ExplorerDrop {
+  id: string;
+  handle: string;
+  isRealUser: boolean;
+  town: string;
+  state: string;
+  tag: DropTag;
+  text: string;
+  mediaType: "none" | "image" | "video";
+  mediaUrl?: string;
+  batteryPct?: number | null;
+  power?: string;
+  reactions: Record<string, number>;
+  verifies: number;
+  ts: number;
+}
+
+interface DropsResponse {
+  ok: boolean;
+  drops: ExplorerDrop[];
+  telemetry: {
+    onlineCount: number;
+    nepaOnPct: number | null;
+    avgBattery: number | null;
+    drops24h: number;
+  };
+  aiPulse: string;
 }
 
 interface ChatMsg {
@@ -60,43 +115,20 @@ interface ChatMsg {
   timestamp: string;
 }
 
-const LEVEL_COPY: Record<
-  PresenceQueryResponse["level"],
-  { title: string; subtitle: string; color: string; bg: string; emoji: string }
-> = {
-  empty: {
-    title: "Quiet zone right now",
-    subtitle: "Switch to All Nigeria to link up with explorers across other states",
-    color: "text-slate-400",
-    bg: "bg-slate-800/40",
-    emoji: "🌿",
-  },
-  quiet: {
-    title: "Quiet — few explorers in zone",
-    subtitle: "Safe & private · exact count hidden under threshold",
-    color: "text-emerald-400",
-    bg: "bg-emerald-500/10",
-    emoji: "🍃",
-  },
-  "a-few": {
-    title: "Active zone — scouts online",
-    subtitle: "Live battery, vibes & real-time chat unlocked",
-    color: "text-sky-400",
-    bg: "bg-sky-500/10",
-    emoji: "⚡",
-  },
-  busy: {
-    title: "Lit — high-activity Nigeria hub",
-    subtitle: "Cross-state scouts, live battery & instant chat active",
-    color: "text-amber-400",
-    bg: "bg-amber-500/10",
-    emoji: "🔥",
-  },
-};
-
 const GENZ_VIBES = ["⚡ Grinding", "🎧 Vibing", "🔥 Locked In", "🌙 Chilling"] as const;
 const POWER_MODES = ["NEPA ⚡", "Solar ☀️", "Inverter 🔋", "Gen ⛽"] as const;
 const AVATAR_EMOJIS = ["🦊", "🦁", "🐼", "🦄", "🐸", "🐯", "🐝", "🐬", "🦉", "🐙"];
+
+const DROP_TAGS: Array<{ id: DropTag; label: string; cls: string }> = [
+  { id: "VIBE", label: "🔥 VIBE", cls: "border-fuchsia-400/50 bg-fuchsia-500/20 text-fuchsia-200" },
+  { id: "NEPA_ON", label: "⚡ NEPA ON", cls: "border-emerald-400/50 bg-emerald-500/20 text-emerald-200" },
+  { id: "NEPA_OFF", label: "🌑 NEPA OFF", cls: "border-slate-500/50 bg-slate-700/40 text-slate-300" },
+  { id: "HOLD_UP", label: "🚗 HOLD-UP", cls: "border-rose-400/50 bg-rose-500/20 text-rose-200" },
+  { id: "ROAD_CLEAR", label: "🟢 ROAD CLEAR", cls: "border-teal-400/50 bg-teal-500/20 text-teal-200" },
+  { id: "FUEL", label: "⛽ FUEL", cls: "border-amber-400/50 bg-amber-500/20 text-amber-200" },
+  { id: "MARKET", label: "🛒 MARKET", cls: "border-cyan-400/50 bg-cyan-500/20 text-cyan-200" },
+  { id: "SAFETY", label: "🚨 ALERT", cls: "border-orange-400/50 bg-orange-500/20 text-orange-200" },
+];
 
 function pickSeeded<T>(seed: string, list: readonly T[], offset = 0): T {
   let h = offset;
@@ -109,22 +141,67 @@ function makeDmRoom(a: string, b: string): string {
   return `dm:${x}:${y}`;
 }
 
+function formatAgo(ts: number): string {
+  const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  return `${Math.floor(diff / 3600)}h ago`;
+}
+
+async function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 960;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(String(reader.result));
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.onerror = () => reject(new Error("Invalid image"));
+      img.src = String(reader.result);
+    };
+    reader.onerror = () => reject(new Error("Read failed"));
+    reader.readAsDataURL(file);
+  });
+}
+
 export function PresencePulse() {
   const { locationIntel } = useGeo();
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const town = locationIntel?.town || locationIntel?.city || locationIntel?.state || "Onitsha";
   const activeState = (locationIntel?.state || "Anambra").replace(/\s+state$/i, "").trim();
 
-  const [scope, setScope] = useState<"all" | "local">("all");
+  const [scope, setScope] = useState<"all" | "state" | "local">("all");
   const [stateFilter, setStateFilter] = useState<string>("ALL");
   const [granularity, setGranularity] = useState<"city" | "district" | "fine">("district");
   const [data, setData] = useState<PresenceQueryResponse | null>(null);
+  const [dropsData, setDropsData] = useState<DropsResponse | null>(null);
   const [vouched, setVouched] = useState(false);
   const [vouching, setVouching] = useState(false);
   const [myBattery, setMyBattery] = useState<{ pct: number; charging: boolean } | null>(null);
+  const [myNetwork, setMyNetwork] = useState<string>("4G");
   const [myVibe, setMyVibe] = useState<string>(GENZ_VIBES[0]);
   const [myPower, setMyPower] = useState<string>(POWER_MODES[0]);
   const [waves, setWaves] = useState<Record<string, boolean>>({});
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
+  // Status + Picture + Video Drop Composer
+  const [dropText, setDropText] = useState("");
+  const [dropTag, setDropTag] = useState<DropTag>("VIBE");
+  const [dropMediaType, setDropMediaType] = useState<"none" | "image" | "video">("none");
+  const [dropMediaUrl, setDropMediaUrl] = useState<string | undefined>(undefined);
+  const [dropPosting, setDropPosting] = useState(false);
+  const [aiPolishing, setAiPolishing] = useState(false);
+  const [dropError, setDropError] = useState<string | null>(null);
+  const [viewerDrop, setViewerDrop] = useState<ExplorerDrop | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Live Cross-State & DM Chat
   const [chatOpen, setChatOpen] = useState(false);
@@ -148,12 +225,16 @@ export function PresencePulse() {
   useEffect(() => {
     if (typeof navigator === "undefined") return;
     const nav = navigator as Navigator & {
+      connection?: { effectiveType?: string; type?: string };
       getBattery?: () => Promise<{
         level: number;
         charging: boolean;
         addEventListener?: (e: string, cb: () => void) => void;
       }>;
     };
+    if (nav.connection?.effectiveType) {
+      setMyNetwork(nav.connection.effectiveType.toUpperCase());
+    }
     if (!nav.getBattery) return;
     nav
       .getBattery()
@@ -189,38 +270,86 @@ export function PresencePulse() {
           vibe: myVibe,
           power: myPower,
           deviceType,
+          networkType: myNetwork,
+          statusText: dropText.trim() || undefined,
         }),
       });
     } catch {}
-  }, [locationIntel?.lat, locationIntel?.lng, town, activeState, myBattery?.pct, myBattery?.charging, myVibe, myPower]);
+  }, [
+    locationIntel?.lat,
+    locationIntel?.lng,
+    town,
+    activeState,
+    myBattery?.pct,
+    myBattery?.charging,
+    myVibe,
+    myPower,
+    myNetwork,
+    dropText,
+  ]);
 
   useEffect(() => {
     void publishMe();
-    const t = setInterval(() => void publishMe(), 25_000);
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void publishMe();
+    }, 90_000);
     return () => clearInterval(t);
   }, [publishMe]);
 
   const query = useCallback(async () => {
     try {
+      const effectiveState =
+        scope === "state" ? activeState : stateFilter === "ALL" ? "" : stateFilter;
       const params = new URLSearchParams({
         lat: String(locationIntel?.lat ?? 6.1489),
         lng: String(locationIntel?.lng ?? 6.7874),
         granularity,
         scope,
-        state: stateFilter === "ALL" ? "" : stateFilter,
+        state: effectiveState,
         deviceId: getDeviceId(),
         townLabel: town,
       });
       const res = await fetch(`/api/presence/query?${params.toString()}`);
       if (res.ok) setData(await res.json());
     } catch {}
-  }, [locationIntel?.lat, locationIntel?.lng, granularity, scope, stateFilter, town]);
+  }, [locationIntel?.lat, locationIntel?.lng, granularity, scope, stateFilter, town, activeState]);
+
+  const fetchDrops = useCallback(async () => {
+    try {
+      const effectiveState =
+        scope === "state"
+          ? activeState
+          : stateFilter !== "ALL"
+          ? stateFilter
+          : activeState;
+      const qs = new URLSearchParams({
+        scope: scope === "local" ? "zone" : stateFilter !== "ALL" ? "state" : scope,
+        state: effectiveState,
+        town,
+      });
+      const res = await fetch(`/api/presence/drops?${qs.toString()}`);
+      if (res.ok) setDropsData(await res.json());
+    } catch {}
+  }, [scope, stateFilter, activeState, town]);
 
   useEffect(() => {
     void query();
-    const t = setInterval(() => void query(), 20_000);
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void query();
+    }, 30_000);
     return () => clearInterval(t);
   }, [query]);
+
+  useEffect(() => {
+    void fetchDrops();
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void fetchDrops();
+    }, 15_000);
+    return () => clearInterval(t);
+  }, [fetchDrops]);
 
   const fetchChat = useCallback(async () => {
     try {
@@ -235,7 +364,10 @@ export function PresencePulse() {
   useEffect(() => {
     if (!chatOpen) return;
     void fetchChat();
-    const t = setInterval(() => void fetchChat(), 3000);
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void fetchChat();
+    }, 8_000);
     return () => clearInterval(t);
   }, [chatOpen, fetchChat]);
 
@@ -244,6 +376,149 @@ export function PresencePulse() {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
   }, [messages.length, chatOpen]);
+
+  const handleMediaPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setDropError(null);
+    if (file.type.startsWith("image/")) {
+      try {
+        const compressed = await compressImageToDataUrl(file);
+        setDropMediaType("image");
+        setDropMediaUrl(compressed);
+      } catch {
+        setDropError("Could not process image.");
+      }
+      return;
+    }
+    if (file.type.startsWith("video/")) {
+      if (file.size > 2_500_000) {
+        setDropError("Video must be under 2.5 MB for instant live sync.");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        setDropMediaType("video");
+        setDropMediaUrl(String(reader.result));
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+    setDropError("Select an image or short MP4/WebM video.");
+  };
+
+  const handleAiPolish = async () => {
+    if (!dropText.trim() || aiPolishing) return;
+    setAiPolishing(true);
+    try {
+      const res = await fetch("/api/presence/drops", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "ai_polish", text: dropText, town }),
+      });
+      if (res.ok) {
+        const d = (await res.json()) as { polished?: string };
+        if (d.polished) setDropText(d.polished);
+      }
+    } finally {
+      setAiPolishing(false);
+    }
+  };
+
+  const postDrop = async (override?: { text: string; tag: DropTag }) => {
+    const textToSend = override?.text ?? dropText.trim();
+    const tagToSend = override?.tag ?? dropTag;
+    if ((!textToSend && !dropMediaUrl) || dropPosting) return;
+    setDropPosting(true);
+    setDropError(null);
+    try {
+      const handle = user ? `@${user.username}` : data?.myAlias || "@explorer";
+      const res = await fetch("/api/presence/drops", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "post",
+          handle,
+          town,
+          state: activeState,
+          lat: locationIntel?.lat ?? 6.1489,
+          lng: locationIntel?.lng ?? 6.7874,
+          tag: tagToSend,
+          text: textToSend,
+          mediaType: override ? "none" : dropMediaType,
+          mediaUrl: override ? undefined : dropMediaUrl,
+          batteryPct: myBattery?.pct ?? null,
+          power: myPower,
+        }),
+      });
+      const d = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !d.ok) {
+        setDropError(d.error || "Failed to drop update");
+        return;
+      }
+      if (!override) {
+        setDropText("");
+        setDropMediaType("none");
+        setDropMediaUrl(undefined);
+      }
+      try {
+        confetti({ particleCount: 32, spread: 55, origin: { y: 0.72 } });
+      } catch {}
+      if (user) {
+        void awardServerXp(`drop:${Date.now()}`, 10, { state: activeState, town }).then((xpRes) => {
+          if (xpRes.user) setUser(xpRes.user);
+        });
+      }
+      void fetchDrops();
+      void publishMe();
+    } catch {
+      setDropError("Network error while posting drop");
+    } finally {
+      setDropPosting(false);
+    }
+  };
+
+  const reactToDrop = async (dropId: string, emoji: string) => {
+    try {
+      const res = await fetch("/api/presence/drops", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "react", dropId, emoji }),
+      });
+      if (res.ok) {
+        const d = (await res.json()) as { drop?: ExplorerDrop };
+        if (d.drop) {
+          setDropsData((prev) =>
+            prev
+              ? { ...prev, drops: prev.drops.map((item) => (item.id === dropId ? d.drop! : item)) }
+              : prev
+          );
+          if (viewerDrop?.id === dropId) setViewerDrop(d.drop);
+        }
+      }
+    } catch {}
+  };
+
+  const verifyDrop = async (dropId: string) => {
+    try {
+      const res = await fetch("/api/presence/drops", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "verify", dropId }),
+      });
+      if (res.ok) {
+        const d = (await res.json()) as { drop?: ExplorerDrop };
+        if (d.drop) {
+          setDropsData((prev) =>
+            prev
+              ? { ...prev, drops: prev.drops.map((item) => (item.id === dropId ? d.drop! : item)) }
+              : prev
+          );
+          if (viewerDrop?.id === dropId) setViewerDrop(d.drop);
+        }
+      }
+    } catch {}
+  };
 
   const handleSendChat = async () => {
     const txt = chatText.trim();
@@ -321,22 +596,47 @@ export function PresencePulse() {
     setChatOpen(true);
   };
 
-  const meta = data ? LEVEL_COPY[data.level] : LEVEL_COPY.quiet;
   const myRank = getRankInfo(user?.xp ?? 0);
+  const liveDrops = dropsData?.drops ?? [];
+  const realOnlineCount = data?.totalCrossState ?? (data?.members?.length ?? 0) + 1;
+  const activeDropsByHandle = new Map<string, ExplorerDrop>();
+  for (const d of liveDrops) {
+    const key = d.handle.replace(/^@/, "").toLowerCase();
+    if (!activeDropsByHandle.has(key)) activeDropsByHandle.set(key, d);
+  }
 
   return (
-    <section className="bento-card rounded-2xl border-sky-500/30 p-4">
+    <section className="bento-card rounded-2xl border-sky-500/30 p-4 space-y-3">
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="font-mono text-sm font-semibold uppercase tracking-wider text-sky-300">
-            <Users className="mr-1.5 inline h-4 w-4" />
-            Live Naija Explorers &amp; Cross-State Chat
+          <h3 className="font-mono text-sm font-semibold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+            <Users className="h-4 w-4 text-cyan-400" />
+            Live Naija Explorers &amp; Ground Truth Drops
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2 py-0.5 text-[9px] text-emerald-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
+              REALTIME
+            </span>
           </h3>
-          <p className="mt-0.5 text-[9px] text-slate-400">
-            See live battery, state, rank &amp; vibes across Nigeria · chat in state rooms or 1:1 DM
+          <p className="mt-0.5 text-[10px] text-slate-400">
+            100% real online scouts · Drop live status, photos &amp; videos · AI Ground Truth Pulse · Cross-state &amp; 1:1 DM
           </p>
         </div>
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof navigator !== "undefined" && navigator.clipboard) {
+                void navigator.clipboard.writeText(window.location.href);
+                setCopiedInvite(true);
+                setTimeout(() => setCopiedInvite(false), 2000);
+              }
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 font-mono text-[9px] font-bold text-amber-200 hover:bg-amber-500/25 transition"
+          >
+            <Share2 className="h-3 w-3" />
+            {copiedInvite ? "LINK COPIED!" : "INVITE"}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -351,94 +651,178 @@ export function PresencePulse() {
             }`}
           >
             <MessageCircle className="h-3 w-3" />
-            {chatOpen ? "CLOSE CHAT" : "LIVE CHAT"}
+            LIVE CHAT
           </button>
-          <span className="rounded-md bg-sky-500/15 px-2 py-1 font-mono text-[8px] font-bold text-sky-300">
-            {data?.totalCrossState ?? 24} ONLINE
+          <span className="flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[9px] font-bold text-emerald-300">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+            {realOnlineCount} REAL ONLINE
           </span>
         </div>
       </div>
 
-      {/* Status + My Live Identity Pill */}
-      <div className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 ${meta.bg} px-3 py-2.5`}>
-        <div className="flex items-center gap-2.5">
-          <span className="text-xl">{meta.emoji}</span>
-          <div>
-            <p className={`font-mono text-[10px] font-bold uppercase ${meta.color}`}>
-              {scope === "all"
-                ? `Cross-State Live · ${data?.statesOnline?.length ?? 8} Nigerian States Active`
-                : `${meta.title}${data?.population != null ? ` (${data.population})` : ""}`}
-            </p>
-            <p className="text-[9px] text-slate-400">{meta.subtitle}</p>
+      {/* Unified 24/7 Games, Missions, Leaderboard & XP Arena */}
+      <XpAndGamesArena />
+
+      {/* AI Ground-Truth Area Pulse Banner */}
+      <motion.div
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="rounded-xl border border-cyan-500/35 bg-gradient-to-r from-slate-900/95 via-sky-950/60 to-fuchsia-950/40 p-3 shadow-lg"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500/30 to-fuchsia-500/30 border border-cyan-400/40">
+              <Sparkles className="h-4 w-4 text-cyan-300" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                <span>AI AREA PULSE · {town.toUpperCase()}, {activeState.toUpperCase()}</span>
+                {dropsData?.telemetry?.nepaOnPct !== null && dropsData?.telemetry?.nepaOnPct !== undefined && (
+                  <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[8px] text-emerald-200">
+                    ⚡ {dropsData.telemetry.nepaOnPct}% NEPA ON
+                  </span>
+                )}
+                {dropsData?.telemetry?.avgBattery !== null && dropsData?.telemetry?.avgBattery !== undefined && (
+                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[8px] text-amber-200">
+                    🔋 AVG {dropsData.telemetry.avgBattery}%
+                  </span>
+                )}
+                <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[8px] text-fuchsia-200">
+                  📸 {dropsData?.telemetry?.drops24h ?? 0} DROPS (24H)
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-200 leading-snug">
+                {dropsData?.aiPulse || `Syncing live AI street pulse for ${town}, ${activeState}...`}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-slate-950/75 px-2.5 py-1.5 font-mono text-[9px]">
+            <span className="text-cyan-300 font-bold">
+              {user ? `@${user.username}` : data?.myAlias || "YOU"}
+            </span>
+            <span className="text-slate-600">·</span>
+            <span className="text-amber-300">{myRank.badge}</span>
+            {myBattery && (
+              <>
+                <span className="text-slate-600">·</span>
+                <span className="text-emerald-300 font-bold">
+                  {myBattery.charging ? "⚡" : ""}
+                  {myBattery.pct}%
+                </span>
+              </>
+            )}
+            <span className="text-slate-600">·</span>
+            <span className="inline-flex items-center gap-0.5 text-sky-300">
+              <Wifi className="h-2.5 w-2.5" /> {myNetwork}
+            </span>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9px]">
-          <span className="rounded-md bg-indigo-500/20 px-2 py-1 font-bold text-indigo-200">
-            {user ? `@${user.username} · ${myRank.badge}` : `Guest: ${data?.myAlias ?? "..."}`}
+
+        {/* 1-Tap Ground Truth Quick-Verify Chips */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
+          <span className="text-[9px] font-mono font-bold uppercase text-slate-400 mr-1">
+            1-TAP GROUND TRUTH:
           </span>
-          {myBattery && (
-            <span className="rounded-md bg-emerald-500/20 px-2 py-1 font-bold text-emerald-200">
-              {myBattery.charging ? "⚡" : "🔋"} {myBattery.pct}%
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Scope Toggle (Cross-State vs My Zone) + State Filter + Vibe/Power Controls */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1 font-mono text-[9px]">
-          <button
-            type="button"
-            onClick={() => setScope("all")}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold ${
-              scope === "all"
-                ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50"
-                : "border border-slate-800 bg-slate-950 text-slate-400 hover:text-white"
-            }`}
-          >
-            <Globe2 className="h-3 w-3" />
-            ALL NIGERIA
-          </button>
-          <button
-            type="button"
-            onClick={() => setScope("local")}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold ${
-              scope === "local"
-                ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50"
-                : "border border-slate-800 bg-slate-950 text-slate-400 hover:text-white"
-            }`}
-          >
-            <MapPin className="h-3 w-3" />
-            MY ZONE ({town})
-          </button>
-
-          {scope === "local" &&
-            (["city", "district", "fine"] as const).map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGranularity(g)}
-                className={`rounded-md px-2 py-1 uppercase ${
-                  granularity === g ? "bg-sky-500/20 text-sky-300 font-bold" : "text-slate-500 hover:text-slate-300"
-                }`}
-              >
-                {g}
-              </button>
-            ))}
-
-          {scope === "all" && (
-            <select
-              value={stateFilter}
-              onChange={(e) => setStateFilter(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[9px] text-cyan-200 focus:border-cyan-400 focus:outline-none"
+          {[
+            { tag: "NEPA_ON" as DropTag, label: "⚡ NEPA ON Here", text: `NEPA light is ON right now in ${town}, ${activeState}!` },
+            { tag: "NEPA_OFF" as DropTag, label: "🌑 NEPA OFF", text: `No NEPA light in ${town}, ${activeState} right now.` },
+            { tag: "HOLD_UP" as DropTag, label: "🚗 Hold-up Alert", text: `Heavy hold-up spotted around ${town}, ${activeState}.` },
+            { tag: "ROAD_CLEAR" as DropTag, label: "🟢 Road Clear", text: `Roads are flowing free around ${town}, ${activeState}.` },
+            { tag: "FUEL" as DropTag, label: "⛽ Fuel Queue", text: `Fuel station queue update in ${town}, ${activeState}.` },
+          ].map((q) => (
+            <button
+              key={q.tag}
+              type="button"
+              disabled={dropPosting}
+              onClick={() => void postDrop({ text: q.text, tag: q.tag })}
+              className="rounded-lg border border-white/15 bg-slate-900/80 px-2 py-1 font-mono text-[9px] font-bold text-slate-200 hover:border-cyan-400/60 hover:bg-cyan-500/20 hover:text-white transition active:scale-95"
             >
-              <option value="ALL">All States ({data?.statesOnline?.length ?? 8})</option>
-              {(data?.statesOnline ?? ["Anambra", "Lagos", "Abuja", "Rivers", "Enugu", "Kano", "Oyo", "Abia"]).map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
+              {q.label}
+            </button>
+          ))}
+        </div>
+      </motion.div>
+
+      {/* Scope Bar: ALL NIGERIA | MY STATE | MY ZONE | State Dropdown | Vouch */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setScope("all");
+              setStateFilter("ALL");
+            }}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[9px] font-bold uppercase transition ${
+              scope === "all" && stateFilter === "ALL"
+                ? "bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-md"
+                : "border border-slate-700 bg-slate-900/80 text-slate-300 hover:text-white"
+            }`}
+          >
+            <Globe2 className="h-3 w-3" /> ALL NIGERIA
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setScope("state");
+              setStateFilter(activeState);
+            }}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[9px] font-bold uppercase transition ${
+              scope === "state"
+                ? "bg-gradient-to-r from-fuchsia-500 to-pink-500 text-white shadow-md"
+                : "border border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-200 hover:bg-fuchsia-500/20"
+            }`}
+          >
+            <Radio className="h-3 w-3" /> MY STATE ({activeState})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setScope("local");
+              setStateFilter("ALL");
+            }}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[9px] font-bold uppercase transition ${
+              scope === "local"
+                ? "bg-sky-500 text-slate-950 shadow-md"
+                : "border border-slate-700 bg-slate-900/80 text-slate-300 hover:text-white"
+            }`}
+          >
+            <MapPin className="h-3 w-3" /> MY ZONE ({town})
+          </button>
+
+          <select
+            value={stateFilter}
+            onChange={(e) => {
+              const val = e.target.value;
+              setStateFilter(val);
+              setScope(val === "ALL" ? "all" : "state");
+            }}
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[9px] font-bold text-cyan-200 focus:border-cyan-400 focus:outline-none"
+          >
+            <option value="ALL">All States ({data?.statesOnline?.length ?? 0})</option>
+            {(data?.statesOnline ?? []).map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+
+          {scope === "local" && (
+            <div className="flex gap-1">
+              {(["city", "district", "fine"] as const).map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setGranularity(g)}
+                  className={`rounded-md px-2 py-0.5 font-mono text-[8px] font-semibold uppercase ${
+                    granularity === g ? "bg-sky-500 text-slate-950" : "bg-slate-800/70 text-slate-400"
+                  }`}
+                >
+                  {g}
+                </button>
               ))}
-            </select>
+            </div>
           )}
         </div>
 
@@ -446,122 +830,436 @@ export function PresencePulse() {
           type="button"
           onClick={handleVouch}
           disabled={vouched || vouching}
-          className={`flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[9px] font-bold transition ${
+          className={`flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[9px] font-bold uppercase transition ${
             vouched
               ? "bg-emerald-500/20 text-emerald-300"
               : "bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
           }`}
         >
           <ShieldCheck className="h-3 w-3" />
-          {vouched ? "VOUCHED SAFE ✓" : "VOUCH AREA SAFE"}
+          {vouched ? "Vouched Safe" : vouching ? "..." : "Vouch Area Safe"}
         </button>
       </div>
 
-      {/* Gen-Z Status Broadcaster: My Vibe & Power */}
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-950/60 px-2.5 py-2">
-        <span className="font-mono text-[8px] font-bold uppercase text-fuchsia-300">
-          <Sparkles className="mr-1 inline h-3 w-3" />
-          My Vibe:
-        </span>
-        {GENZ_VIBES.map((v) => (
+      {/* Gen-Z Live Vibe & Power Selector */}
+      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800/80 bg-slate-900/50 px-2.5 py-1.5 text-[9px]">
+        <span className="font-mono font-bold text-fuchsia-300">✨ MY VIBE:</span>
+        {GENZ_VIBES.map((vb) => (
           <button
-            key={v}
+            key={vb}
             type="button"
-            onClick={() => setMyVibe(v)}
-            className={`rounded-md px-2 py-0.5 font-mono text-[8px] transition ${
-              myVibe === v
-                ? "bg-fuchsia-500/25 font-bold text-fuchsia-200 ring-1 ring-fuchsia-400/50"
-                : "bg-slate-900 text-slate-400 hover:text-white"
+            onClick={() => setMyVibe(vb)}
+            className={`rounded-full px-2 py-0.5 font-bold transition ${
+              myVibe === vb
+                ? "bg-fuchsia-500/30 text-fuchsia-200 border border-fuchsia-400/50"
+                : "text-slate-400 hover:text-white"
             }`}
           >
-            {v}
+            {vb}
           </button>
         ))}
-        <span className="mx-1 h-3 w-px bg-slate-800" />
-        {POWER_MODES.map((p) => (
+        <span className="mx-1 text-slate-700">|</span>
+        {POWER_MODES.map((pw) => (
           <button
-            key={p}
+            key={pw}
             type="button"
-            onClick={() => setMyPower(p)}
-            className={`rounded-md px-1.5 py-0.5 font-mono text-[8px] transition ${
-              myPower === p
-                ? "bg-amber-500/25 font-bold text-amber-200 ring-1 ring-amber-400/50"
-                : "bg-slate-900 text-slate-400 hover:text-white"
+            onClick={() => setMyPower(pw)}
+            className={`rounded-full px-2 py-0.5 font-bold transition ${
+              myPower === pw
+                ? "bg-emerald-500/25 text-emerald-200 border border-emerald-400/50"
+                : "text-slate-400 hover:text-white"
             }`}
           >
-            {p}
+            {pw}
           </button>
         ))}
       </div>
 
-      {/* Live Cross-State & DM Chat Drawer */}
+      {/* Drop Status, Picture & Video Composer */}
+      <div className="rounded-xl border border-fuchsia-500/30 bg-slate-950/80 p-2.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="font-mono text-[9px] font-bold uppercase text-fuchsia-300">
+            📸 DROP LIVE STATUS, PHOTO OR VIDEO ({town}, {activeState})
+          </span>
+          <div className="flex flex-wrap gap-1">
+            {DROP_TAGS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setDropTag(t.id)}
+                className={`rounded-full border px-2 py-0.5 font-mono text-[8px] font-bold transition ${
+                  dropTag === t.id ? t.cls : "border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            type="text"
+            value={dropText}
+            onChange={(e) => setDropText(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && void postDrop()}
+            placeholder={`Drop live street gist, NEPA/fuel check, or vibe in ${town}...`}
+            className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] text-white placeholder:text-slate-500 focus:border-fuchsia-400 focus:outline-none"
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,video/*"
+              onChange={(e) => void handleMediaPick(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-1.5 font-mono text-[9px] font-bold text-cyan-200 hover:bg-cyan-500/25"
+            >
+              <Camera className="h-3 w-3" /> PHOTO / VIDEO
+            </button>
+            <button
+              type="button"
+              disabled={!dropText.trim() || aiPolishing}
+              onClick={() => void handleAiPolish()}
+              className="inline-flex items-center gap-1 rounded-lg border border-violet-400/40 bg-violet-500/20 px-2.5 py-1.5 font-mono text-[9px] font-bold text-violet-200 hover:bg-violet-500/30 disabled:opacity-40"
+            >
+              <Wand2 className="h-3 w-3" /> {aiPolishing ? "..." : "AI POLISH"}
+            </button>
+            <button
+              type="button"
+              disabled={dropPosting || (!dropText.trim() && !dropMediaUrl)}
+              onClick={() => void postDrop()}
+              className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-fuchsia-500 to-cyan-500 px-3 py-1.5 font-mono text-[9px] font-bold text-slate-950 hover:opacity-90 disabled:opacity-40"
+            >
+              <Zap className="h-3 w-3" /> {dropPosting ? "POSTING..." : "DROP LIVE"}
+            </button>
+          </div>
+        </div>
+
+        {dropMediaUrl && (
+          <div className="relative inline-flex items-center gap-2 rounded-lg border border-cyan-400/40 bg-slate-900 p-1.5">
+            {dropMediaType === "image" ? (
+              <img src={dropMediaUrl} alt="Upload preview" className="h-14 w-20 rounded object-cover" />
+            ) : (
+              <div className="flex h-14 w-24 items-center justify-center rounded bg-slate-950 text-[9px] text-cyan-300">
+                <Film className="mr-1 h-3.5 w-3.5" /> Video Ready
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setDropMediaType("none");
+                setDropMediaUrl(undefined);
+              }}
+              className="rounded-full bg-rose-500/30 p-1 text-rose-200 hover:bg-rose-500/50"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+        {dropError && <p className="text-[10px] text-rose-300 font-mono">{dropError}</p>}
+      </div>
+
+      {/* Live 24h Story / Photo / Video Drops Feed */}
+      {liveDrops.length > 0 && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between font-mono text-[9px] text-slate-400">
+            <span className="font-bold uppercase text-amber-300">
+              🔥 LIVE DROPS &amp; GROUND TRUTH REELS ({liveDrops.length})
+            </span>
+            <span>24h ephemeral · verified by scouts</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <AnimatePresence>
+              {liveDrops.slice(0, 6).map((d) => {
+                const tagMeta = DROP_TAGS.find((t) => t.id === d.tag) || DROP_TAGS[0];
+                return (
+                  <motion.div
+                    key={d.id}
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0 }}
+                    whileHover={{ y: -2 }}
+                    className="rounded-xl border border-slate-700/70 bg-slate-900/85 p-2.5 flex flex-col justify-between gap-2 shadow-lg"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1 text-[9px] font-mono">
+                        <span className="font-bold text-cyan-300 truncate">{d.handle}</span>
+                        <span className={`rounded-full border px-1.5 py-0.5 text-[7px] font-bold ${tagMeta.cls}`}>
+                          {tagMeta.label}
+                        </span>
+                      </div>
+                      <div className="text-[8px] text-slate-400 mt-0.5">
+                        📍 {d.town}, {d.state} · {formatAgo(d.ts)}
+                        {typeof d.batteryPct === "number" ? ` · 🔋${d.batteryPct}%` : ""}
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-slate-100 leading-snug">{d.text}</p>
+
+                      {d.mediaUrl && d.mediaType === "image" && (
+                        <button
+                          type="button"
+                          onClick={() => setViewerDrop(d)}
+                          className="mt-2 block w-full overflow-hidden rounded-lg border border-white/10"
+                        >
+                          <img src={d.mediaUrl} alt={d.text} className="h-28 w-full object-cover hover:scale-105 transition" />
+                        </button>
+                      )}
+                      {d.mediaUrl && d.mediaType === "video" && (
+                        <div className="mt-2 overflow-hidden rounded-lg border border-white/10 bg-black">
+                          <video src={d.mediaUrl} controls playsInline className="h-28 w-full object-cover" />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5 border-t border-white/10 pt-1.5 text-[9px]">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <EmojiReactionBar itemId={`drop-${d.id}`} emojis={["🔥", "💯", "⚡", "😂"]} compact />
+                        <div className="flex items-center gap-1">
+                          <ShareCardButton
+                            compact
+                            payload={{
+                              badge: `${d.tag.replace("_", " ")} · ${d.handle}`,
+                              title: `Live Ground Truth in ${d.town}, ${d.state}`,
+                              body: d.text,
+                              location: `${d.town}, ${d.state}`,
+                              imageUrl: d.mediaType === "image" ? d.mediaUrl : undefined,
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void verifyDrop(d.id)}
+                            className="inline-flex items-center gap-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 px-1.5 py-0.5 font-mono text-[8px] font-bold text-emerald-200 hover:bg-emerald-500/35"
+                          >
+                            <CheckCircle2 className="h-2.5 w-2.5" /> VERIFY ({d.verifies})
+                          </button>
+                        </div>
+                      </div>
+                      <CommentDrawer compact itemId={`drop-${d.id}`} placeholder={`Reply to ${d.handle}...`} />
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+          </div>
+        </div>
+      )}
+
+      {/* Real Online Explorers Grid (ZERO Fake Bots) */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="font-mono text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+            {scope === "state"
+              ? `🟢 Real Explorers Online in ${activeState}`
+              : scope === "local"
+              ? `📍 Real Explorers Near ${town}`
+              : stateFilter === "ALL"
+              ? "🇳🇬 Real Explorers Online Across Nigeria"
+              : `📍 Real Explorers in ${stateFilter}`}
+          </span>
+          <span className="font-mono text-[8px] text-cyan-400">
+            {data?.members.length ?? 0} other real online · tap 👋 or 💬
+          </span>
+        </div>
+
+        {!data?.members?.length ? (
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-center space-y-2">
+            <div className="text-xs font-bold text-cyan-200">
+              You are live here right now ({user ? `@${user.username}` : data?.myAlias || "Active Scout"})!
+            </div>
+            <p className="text-[10px] text-slate-400">
+              No fake bots — only real people currently connected appear here. Invite friends or drop a status above to start the wave!
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {data.members.slice(0, 12).map((m) => {
+              const handle = m.username ? `@${m.username}` : m.alias;
+              const avatar = pickSeeded(m.alias, AVATAR_EMOJIS);
+              const bat = m.batteryPct ?? 72;
+              const batColor =
+                bat <= 20 ? "bg-rose-500" : bat <= 50 ? "bg-amber-400" : "bg-emerald-400";
+              const waved = waves[m.alias];
+              const hasDrop = activeDropsByHandle.get((m.username || m.alias).toLowerCase());
+              return (
+                <motion.div
+                  key={m.alias}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  whileHover={{ scale: 1.015 }}
+                  className="group relative rounded-xl border border-slate-700/70 bg-gradient-to-br from-slate-900/95 via-slate-900/80 to-sky-950/30 p-2.5 shadow-lg transition hover:border-cyan-400/50"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => hasDrop && setViewerDrop(hasDrop)}
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg ${
+                          hasDrop
+                            ? "bg-gradient-to-tr from-fuchsia-500 via-amber-400 to-cyan-400 p-[2px] animate-pulse"
+                            : "border border-cyan-500/40 bg-slate-800/90"
+                        }`}
+                        title={hasDrop ? "Tap to view their live drop" : undefined}
+                      >
+                        <span className="flex h-full w-full items-center justify-center rounded-full bg-slate-900">
+                          {avatar}
+                        </span>
+                      </button>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1">
+                          <span className="truncate font-mono text-[10px] font-bold text-white">
+                            {handle}
+                          </span>
+                          <span className="rounded bg-emerald-500/20 px-1 py-0.2 font-mono text-[7px] font-bold text-emerald-300">
+                            REAL
+                          </span>
+                        </div>
+                        <div className="truncate text-[8px] text-cyan-300">
+                          📍 {m.stateLabel || m.townLabel}
+                          {m.networkType ? ` · ${m.networkType}` : ""}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWaves((w) => ({ ...w, [m.alias]: true }));
+                          try {
+                            confetti({ particleCount: 16, spread: 40, origin: { y: 0.7 } });
+                          } catch {}
+                        }}
+                        className={`rounded-lg px-1.5 py-1 text-[9px] transition ${
+                          waved ? "bg-amber-400/25 text-amber-200" : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
+                        }`}
+                        title="Send a live wave"
+                      >
+                        {waved ? "🙌" : "👋"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openDmWith(m)}
+                        className="rounded-lg bg-cyan-500/20 px-1.5 py-1 text-[9px] text-cyan-200 hover:bg-cyan-500/35"
+                        title="Chat 1:1"
+                      >
+                        💬
+                      </button>
+                    </div>
+                  </div>
+
+                  {m.statusText && (
+                    <div className="mt-1.5 truncate rounded bg-slate-950/70 px-2 py-1 text-[9px] text-slate-200 border border-white/5">
+                      “{m.statusText}”
+                    </div>
+                  )}
+
+                  {/* Gen-Z Telemetry Row: Vibe, Power & XP */}
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[8px]">
+                    <span className="rounded-md bg-fuchsia-500/15 px-1.5 py-0.5 font-semibold text-fuchsia-200">
+                      {m.vibe || "⚡ Grinding"}
+                    </span>
+                    <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-200">
+                      {m.power || "NEPA ⚡"}
+                    </span>
+                    <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono font-bold text-amber-200">
+                      {m.xp ?? 65} XP
+                    </span>
+                  </div>
+
+                  {/* Live Battery Meter */}
+                  <div className="mt-2 flex items-center gap-1.5">
+                    {m.charging ? (
+                      <BatteryCharging className="h-3 w-3 shrink-0 text-emerald-400" />
+                    ) : (
+                      <BatteryMedium className="h-3 w-3 shrink-0 text-slate-400" />
+                    )}
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                      <div className={`h-full rounded-full ${batColor}`} style={{ width: `${bat}%` }} />
+                    </div>
+                    <span className="font-mono text-[8px] font-bold text-slate-200">
+                      {bat}%{m.charging ? " ⚡" : ""}
+                    </span>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Live Cross-State & 1:1 DM Chat Drawer */}
       {chatOpen && (
-        <div className="mt-3 rounded-xl border border-fuchsia-500/35 bg-slate-950/90 p-3">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9px]">
+        <div className="rounded-xl border border-cyan-500/40 bg-slate-950/90 p-3 shadow-2xl">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-[10px] font-bold text-cyan-200">{chatLabel}</span>
               <button
                 type="button"
                 onClick={() => {
                   setChatRoom("nigeria");
                   setChatLabel("🇳🇬 All Nigeria Lounge");
                 }}
-                className={`rounded-md px-2 py-1 font-bold ${
-                  chatRoom === "nigeria" ? "bg-cyan-500/25 text-cyan-200" : "bg-slate-900 text-slate-400"
+                className={`rounded-md px-2 py-0.5 font-mono text-[8px] font-bold ${
+                  chatRoom === "nigeria" ? "bg-cyan-500 text-slate-950" : "bg-slate-800 text-slate-300"
                 }`}
               >
-                🇳🇬 NAIJA LOUNGE
+                All Nigeria
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setChatRoom(`state:${activeState.toLowerCase()}`);
-                  setChatLabel(`📍 ${activeState} Room`);
+                  const rm = `state:${activeState.toLowerCase()}`;
+                  setChatRoom(rm);
+                  setChatLabel(`📍 ${activeState} State Room`);
                 }}
-                className={`rounded-md px-2 py-1 font-bold ${
-                  chatRoom.startsWith("state:") ? "bg-emerald-500/25 text-emerald-200" : "bg-slate-900 text-slate-400"
+                className={`rounded-md px-2 py-0.5 font-mono text-[8px] font-bold ${
+                  chatRoom.startsWith("state:") ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-slate-300"
                 }`}
               >
-                📍 {activeState.toUpperCase()} ROOM
+                {activeState} Room
               </button>
-              <span className="text-[9px] text-fuchsia-300 font-bold">{chatLabel}</span>
             </div>
-            <button type="button" onClick={() => setChatOpen(false)} className="text-slate-400 hover:text-white">
+            <button
+              type="button"
+              onClick={() => setChatOpen(false)}
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <div ref={chatScrollRef} className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+          <div ref={chatScrollRef} className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
             {messages.length === 0 ? (
-              <p className="py-4 text-center font-mono text-[9px] text-slate-500">
-                No messages in {chatLabel} yet — drop the first gist!
-              </p>
+              <div className="py-6 text-center font-mono text-[9px] text-slate-500">
+                No messages yet in this room — drop the first gist!
+              </div>
             ) : (
               messages.map((msg) => (
                 <div key={msg.id} className="rounded-lg border border-slate-800/80 bg-slate-900/70 px-2.5 py-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[8px]">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[8px]">
                     <span className="font-bold text-cyan-300">
                       {msg.handle}{" "}
-                      <span className="font-normal text-slate-400">· {msg.hood}</span>
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {typeof msg.batteryPct === "number" && (
-                        <span className="text-emerald-300">🔋{msg.batteryPct}%</span>
-                      )}
-                      <span className="text-slate-500">
-                        {new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      <span className="font-normal text-slate-500">
+                        · {msg.hood}
+                        {typeof msg.batteryPct === "number" ? ` · 🔋${msg.batteryPct}%` : ""}
                       </span>
-                    </div>
+                    </span>
+                    <span className="text-slate-500">{msg.timestamp}</span>
                   </div>
                   <p className="mt-0.5 text-[10px] text-slate-100">{msg.text}</p>
                   <div className="mt-1 flex items-center gap-1">
-                    {["🔥", "⚡", "👋", "😂"].map((em) => (
+                    {(["🔥", "💯", "⚡", "😂"] as const).map((em) => (
                       <button
                         key={em}
                         type="button"
-                        onClick={() => void handleReact(msg.id, em)}
-                        className="rounded bg-slate-800/80 px-1.5 py-0.5 text-[9px] hover:bg-slate-700"
+                        onClick={() => handleReact(msg.id, em)}
+                        className="rounded bg-slate-800/70 px-1.5 py-0.5 text-[8px] hover:bg-slate-700"
                       >
-                        {em} {msg.reactions?.[em] ? msg.reactions[em] : ""}
+                        {em} {msg.reactions?.[em] || ""}
                       </button>
                     ))}
                   </div>
@@ -570,126 +1268,80 @@ export function PresencePulse() {
             )}
           </div>
 
-          <div className="mt-2 flex items-center gap-1.5">
+          <div className="mt-2 flex gap-1.5">
             <input
               type="text"
               value={chatText}
               onChange={(e) => setChatText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void handleSendChat();
-              }}
-              placeholder={`Message ${chatLabel} as ${user ? `@${user.username}` : "Guest"}...`}
-              className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] text-white placeholder:text-slate-500 focus:border-fuchsia-400 focus:outline-none"
+              onKeyDown={(e) => e.key === "Enter" && handleSendChat()}
+              placeholder={`Message ${chatLabel}...`}
+              className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-[10px] text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
             />
             <button
               type="button"
-              onClick={() => void handleSendChat()}
+              onClick={handleSendChat}
               disabled={chatSending || !chatText.trim()}
-              className="inline-flex items-center gap-1 rounded-lg bg-fuchsia-500/25 px-3 py-1.5 font-mono text-[9px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/35 disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-500 px-3 py-1.5 font-mono text-[9px] font-bold text-slate-950 disabled:opacity-50"
             >
-              <Send className="h-3 w-3" />
-              SEND
+              <Send className="h-3 w-3" /> SEND
             </button>
           </div>
         </div>
       )}
 
-      {/* Gen-Z Explorer Cards */}
-      {data && data.members.length > 0 && (
-        <div className="mt-3">
-          <div className="mb-1.5 flex items-center justify-between">
-            <p className="font-mono text-[8px] font-bold uppercase tracking-wider text-slate-400">
-              {scope === "all" ? "🇳🇬 Explorers Online Across Nigeria" : "📍 Explorers In Your Zone"}
-            </p>
-            <span className="font-mono text-[8px] text-sky-400">
-              {data.members.length} online · tap 👋 or 💬
-            </span>
-          </div>
-          <div className="grid max-h-[300px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
-            {data.members.map((m) => {
-              const displayName = m.username ? `@${m.username}` : m.alias;
-              const bat = m.batteryPct ?? Math.round(18 + ((m.alias.charCodeAt(4) * 7) % 81));
-              const charging = m.charging ?? m.alias.charCodeAt(5) % 3 === 0;
-              const vibe = m.vibe ?? pickSeeded(m.alias, GENZ_VIBES, 1);
-              const power = m.power ?? pickSeeded(m.alias, POWER_MODES, 2);
-              const avatar = pickSeeded(displayName, AVATAR_EMOJIS);
-              const batColor = bat <= 20 ? "bg-rose-500" : bat <= 50 ? "bg-amber-400" : "bg-emerald-400";
-              const waved = Boolean(waves[m.alias]);
-
-              return (
-                <div
-                  key={m.alias}
-                  className={`flex flex-col justify-between rounded-xl border p-2.5 transition ${
-                    m.isRealUser
-                      ? "border-emerald-500/45 bg-emerald-500/10"
-                      : "border-slate-800 bg-slate-950/75 hover:border-sky-500/40"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-800 text-sm">
-                        {avatar}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate font-mono text-[10px] font-bold text-white">
-                          {displayName}
-                          {m.isRealUser && (
-                            <span className="ml-1 rounded bg-emerald-500/20 px-1 text-[7px] text-emerald-300">
-                              LIVE
-                            </span>
-                          )}
-                        </p>
-                        <p className="truncate font-mono text-[8px] text-cyan-300">
-                          📍 {m.townLabel}{m.stateLabel && m.stateLabel !== m.townLabel ? `, ${m.stateLabel}` : ""}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openDmWith(m)}
-                        className="rounded-md bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[8px] font-bold text-cyan-200 hover:bg-cyan-500/30"
-                        title={`Chat with ${displayName}`}
-                      >
-                        💬
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setWaves((w) => ({ ...w, [m.alias]: !w[m.alias] }))}
-                        className={`rounded-md px-1.5 py-0.5 font-mono text-[8px] transition ${
-                          waved
-                            ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/50"
-                            : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
-                        }`}
-                      >
-                        {waved ? "👋!" : "👋"}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-1 font-mono text-[8px]">
-                    <span className="rounded bg-fuchsia-500/15 px-1.5 py-0.5 text-fuchsia-200">{vibe}</span>
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">{power}</span>
-                    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">{m.xp ?? 65} XP</span>
-                  </div>
-
-                  {/* Live Battery Percentage Bar */}
-                  <div className="mt-2 flex items-center gap-1.5 font-mono text-[8px]">
-                    {charging ? (
-                      <BatteryCharging className="h-3 w-3 shrink-0 text-emerald-400" />
-                    ) : (
-                      <BatteryMedium className="h-3 w-3 shrink-0 text-slate-400" />
-                    )}
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
-                      <div className={`h-full rounded-full ${batColor}`} style={{ width: `${bat}%` }} />
-                    </div>
-                    <span className={bat <= 20 ? "font-bold text-rose-400" : "text-slate-300"}>
-                      {bat}%{charging ? "⚡" : ""}
-                    </span>
-                  </div>
+      {/* Fullscreen Photo / Video Drop Viewer Modal */}
+      {viewerDrop && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+          onClick={() => setViewerDrop(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-cyan-400/40 bg-slate-950 p-4 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="font-mono text-xs font-bold text-cyan-300">{viewerDrop.handle}</div>
+                <div className="text-[10px] text-slate-400">
+                  📍 {viewerDrop.town}, {viewerDrop.state} · {formatAgo(viewerDrop.ts)}
                 </div>
-              );
-            })}
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewerDrop(null)}
+                className="rounded-lg bg-slate-800 p-1.5 text-slate-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {viewerDrop.mediaUrl && viewerDrop.mediaType === "image" && (
+              <img src={viewerDrop.mediaUrl} alt={viewerDrop.text} className="max-h-[60vh] w-full rounded-xl object-contain bg-black" />
+            )}
+            {viewerDrop.mediaUrl && viewerDrop.mediaType === "video" && (
+              <video src={viewerDrop.mediaUrl} controls autoPlay playsInline className="max-h-[60vh] w-full rounded-xl bg-black" />
+            )}
+            <p className="text-sm text-white">{viewerDrop.text}</p>
+            <div className="flex items-center justify-between border-t border-white/10 pt-2">
+              <div className="flex gap-1.5">
+                {(["🔥", "💯", "⚡", "😂"] as const).map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => void reactToDrop(viewerDrop.id, em)}
+                    className="rounded-lg bg-slate-800 px-2 py-1 text-xs hover:bg-slate-700"
+                  >
+                    {em} {viewerDrop.reactions[em] || 0}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => void verifyDrop(viewerDrop.id)}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 font-mono text-[10px] font-bold text-emerald-200"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" /> VERIFY GROUND TRUTH ({viewerDrop.verifies})
+              </button>
+            </div>
           </div>
         </div>
       )}

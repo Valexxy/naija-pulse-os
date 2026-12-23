@@ -1,0 +1,193 @@
+"use client";
+
+import { useEffect, useState, useCallback } from "react";
+import { motion } from "motion/react";
+import { Check, Copy, MapPin, PhoneCall, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
+import { useGeo } from "@/contexts";
+
+interface EmergencyItem {
+  id: string;
+  agency: string;
+  category: string;
+  phone: string;
+  note: string;
+  emoji: string;
+  recentlyUpdated?: boolean;
+}
+
+const NIGERIA_STATES = [
+  "Anambra",
+  "Lagos",
+  "Abuja",
+  "Rivers",
+  "Enugu",
+  "Kano",
+  "Oyo",
+  "Abia",
+  "Delta",
+  "Edo",
+  "Imo",
+  "Kaduna",
+  "Ogun",
+  "Akwa Ibom",
+  "Cross River",
+  "Plateau",
+  "Borno",
+  "Kwara",
+];
+
+export function EmergencyNumbersTopBar() {
+  const { locationIntel } = useGeo();
+  const detectedState = (locationIntel?.state || "Anambra").replace(/\s+state$/i, "").trim();
+  const detectedCity = locationIntel?.town || locationIntel?.city || detectedState;
+
+  const [selectedState, setSelectedState] = useState<string>("");
+  const [numbers, setNumbers] = useState<EmergencyItem[]>([]);
+  const [aiNote, setAiNote] = useState<string>("Syncing live emergency numbers...");
+  const [aiEngine, setAiEngine] = useState<string>("AI Emergency Radar");
+  const [loading, setLoading] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const activeState = selectedState || detectedState;
+
+  const loadNumbers = useCallback(
+    async (force = false) => {
+      setLoading(true);
+      try {
+        const qs = new URLSearchParams({
+          state: activeState,
+          city: selectedState ? activeState : detectedCity,
+        });
+        if (locationIntel?.lat != null && locationIntel?.lng != null && !selectedState) {
+          qs.set("lat", String(locationIntel.lat));
+          qs.set("lng", String(locationIntel.lng));
+        }
+        if (force) qs.set("refresh", "1");
+        const res = await fetch(`/api/emergency-numbers?${qs.toString()}`);
+        if (res.ok) {
+          const d = (await res.json()) as {
+            numbers?: EmergencyItem[];
+            aiUpdateNote?: string;
+            aiEngine?: string;
+          };
+          setNumbers(d.numbers ?? []);
+          if (d.aiUpdateNote) setAiNote(d.aiUpdateNote);
+          if (d.aiEngine) setAiEngine(d.aiEngine);
+        }
+      } catch {} finally {
+        setLoading(false);
+      }
+    },
+    [activeState, selectedState, detectedCity, locationIntel?.lat, locationIntel?.lng]
+  );
+
+  useEffect(() => {
+    void loadNumbers(false);
+  }, [loadNumbers]);
+
+  return (
+    <motion.section
+      initial={{ opacity: 0, y: -6 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="rounded-2xl border border-rose-500/40 bg-gradient-to-r from-rose-950/45 via-slate-950/95 to-amber-950/35 p-3 shadow-xl"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-300">
+            <ShieldAlert className="h-4 w-4 animate-pulse" />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-extrabold uppercase tracking-wider text-rose-200">
+              <span>🚨 SOS &amp; EMERGENCY LINES · {activeState.toUpperCase()}</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 px-2 py-0.5 text-[8px] text-cyan-200">
+                <Sparkles className="h-2.5 w-2.5" /> {aiEngine}
+              </span>
+            </div>
+            <p className="text-[10px] text-slate-300">{aiNote}</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            value={selectedState}
+            onChange={(e) => setSelectedState(e.target.value)}
+            aria-label="Select place for emergency numbers"
+            className="rounded-lg border border-rose-400/40 bg-slate-900 px-2.5 py-1 font-mono text-[10px] font-bold text-white focus:border-cyan-400 focus:outline-none"
+          >
+            <option value="">📍 My GPS ({detectedCity}, {detectedState})</option>
+            {NIGERIA_STATES.map((st) => (
+              <option key={st} value={st}>
+                {st} State
+              </option>
+            ))}
+          </select>
+          {selectedState && (
+            <button
+              type="button"
+              onClick={() => setSelectedState("")}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 font-mono text-[9px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+            >
+              <MapPin className="h-3 w-3" /> MY GPS
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void loadNumbers(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2 py-1 font-mono text-[9px] font-bold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} /> AI VERIFY
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-5">
+        {numbers.map((item) => (
+          <div
+            key={item.id}
+            className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/85 px-2.5 py-2 hover:border-rose-400/50 transition"
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-1 truncate font-mono text-[9px] font-bold text-white">
+                <span>{item.emoji}</span>
+                <span className="truncate">{item.agency}</span>
+                {item.recentlyUpdated && (
+                  <span className="rounded bg-amber-500/25 px-1 text-[7px] text-amber-200">NEW</span>
+                )}
+              </div>
+              <div className="truncate text-[8px] text-slate-400" title={item.note}>
+                {item.note}
+              </div>
+              <div className="font-mono text-[11px] font-extrabold text-emerald-300 mt-0.5">
+                {item.phone}
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-col gap-1">
+              <a
+                href={`tel:${item.phone}`}
+                className="inline-flex items-center justify-center rounded-lg bg-emerald-500/20 border border-emerald-400/40 p-1.5 text-emerald-200 hover:bg-emerald-500/35"
+                title={`Call ${item.agency}`}
+              >
+                <PhoneCall className="h-3 w-3" />
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof navigator !== "undefined" && navigator.clipboard) {
+                    void navigator.clipboard.writeText(item.phone);
+                    setCopiedId(item.id);
+                    setTimeout(() => setCopiedId(null), 1600);
+                  }
+                }}
+                className="inline-flex items-center justify-center rounded-lg bg-slate-800 p-1.5 text-slate-300 hover:bg-slate-700"
+                title="Copy number"
+              >
+                {copiedId === item.id ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </motion.section>
+  );
+}

@@ -23,6 +23,8 @@ function serializeMember(m: PresenceRecord) {
     vibe: m.vibe ?? "⚡ Grinding",
     power: m.power ?? "NEPA ⚡",
     deviceType: m.deviceType ?? "Mobile",
+    networkType: m.networkType ?? "4G",
+    statusText: m.statusText ?? null,
     isRealUser: Boolean(m.isRealUser),
     vouchCount: m.vouchCount,
     trust: m.trust,
@@ -60,8 +62,8 @@ export async function GET(req: Request) {
   );
 
   const list =
-    scope === "all"
-      ? membersAllStates(stateFilter, myAlias)
+    scope === "all" || scope === "state"
+      ? membersAllStates(scope === "state" ? stateFilter || townLabel : stateFilter, myAlias)
       : membersNear(
           Number.isNaN(lat) ? 6.5244 : lat,
           Number.isNaN(lng) ? 3.3792 : lng,
@@ -70,7 +72,7 @@ export async function GET(req: Request) {
         );
 
   const total = list.length + (deviceId ? 1 : 0);
-  const revealed = scope === "all" || total >= minPop;
+  const revealed = true;
   const level =
     total === 0 ? "empty" : total < minPop ? "quiet" : total < minPop * 2 ? "a-few" : "busy";
 

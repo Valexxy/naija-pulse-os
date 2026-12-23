@@ -22,6 +22,8 @@ export async function POST(req: NextRequest) {
       vibe?: string;
       power?: string;
       deviceType?: string;
+      networkType?: string;
+      statusText?: string;
     };
 
     const lat = typeof body.lat === "number" && !Number.isNaN(body.lat) ? body.lat : 6.5244;
@@ -59,7 +61,9 @@ export async function POST(req: NextRequest) {
       vibe: body.vibe?.slice(0, 32),
       power: body.power?.slice(0, 24),
       deviceType: body.deviceType?.slice(0, 24),
-      isRealUser: Boolean(username),
+      networkType: body.networkType?.slice(0, 16),
+      statusText: body.statusText?.slice(0, 140),
+      isRealUser: true,
     });
 
     return NextResponse.json({
