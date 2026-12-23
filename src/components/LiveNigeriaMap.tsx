@@ -119,12 +119,18 @@ function buildCurvedArc(sLng: number, sLat: number, eLng: number, eLat: number, 
 
 function buildCyberGrid(): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = [];
-  for (let lat = -60; lat <= 75; lat += 5) {
-    features.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[-180, lat], [180, lat]] } });
-  }
-  for (let lng = -180; lng <= 180; lng += 5) {
-    features.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[lng, -65], [lng, 75]] } });
-  }
+  const push = (lat: number, lng: number, weight: "major" | "minor") => {
+    features.push({
+      type: "Feature",
+      properties: { weight },
+      geometry:
+        lat >= -60 && lat <= 75
+          ? { type: "LineString", coordinates: [[-180, lat], [180, lat]] }
+          : { type: "LineString", coordinates: [[lng, -65], [lng, 75]] },
+    });
+  };
+  for (let lat = -60; lat <= 75; lat += 1) push(lat, 0, lat % 5 === 0 ? "major" : "minor");
+  for (let lng = -180; lng <= 180; lng += 1) push(0, lng, lng % 5 === 0 ? "major" : "minor");
   return { type: "FeatureCollection", features };
 }
 
@@ -179,6 +185,7 @@ export function LiveNigeriaMap({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const touchMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const lastFlownPointRef = useRef<{ lat: number; lng: number } | null>(null);
   const onTouchRef = useRef(onTouchLocation);
   onTouchRef.current = onTouchLocation;
   const onSelectFlightRef = useRef(onSelectFlight);
@@ -523,7 +530,9 @@ export function LiveNigeriaMap({
       if (map.getLayer("cyber-blue-tint")) {
         map.setLayoutProperty("cyber-blue-tint", "visibility", mapTheme === "CYBER" ? "visible" : "none");
       }
-      if (map.getLayer("cyber-grid-layer")) {
+      if (map.getLayer("cyber-grid-layer") || map.getLayer("cyber-grid-major")) {
+        map.setLayoutProperty("cyber-grid-glow", "visibility", mapTheme === "CYBER" ? "visible" : "none");
+        map.setLayoutProperty("cyber-grid-major", "visibility", mapTheme === "CYBER" ? "visible" : "none");
         map.setLayoutProperty("cyber-grid-layer", "visibility", mapTheme === "CYBER" ? "visible" : "none");
       }
       if (map.getLayer("osm-street-layer")) {
@@ -697,13 +706,26 @@ export function LiveNigeriaMap({
     let allArcCoords: Array<{ coords: Array<[number, number]>; color: string }> = [];
 
     map.on("style.load", () => {
-      map.addSource("cyber-grid", { type: "geojson", data: buildCyberGrid() });
-      map.addLayer({
-        id: "cyber-grid-layer",
-        type: "line",
-        source: "cyber-grid",
-        paint: { "line-color": "#38bdf8", "line-width": 0.65, "line-opacity": 0.14 },
-      });
+      try {
+      if (!map.getSource("cyber-grid")) {
+        map.addSource("cyber-grid", { type: "geojson", data: buildCyberGrid() });
+      }
+      const addCyberLayer = (id: string, filter: maplibregl.FilterSpecification, width: number, opacity: number) => {
+        if (map.getLayer(id)) return;
+        map.addLayer({
+          id,
+          type: "line",
+          source: "cyber-grid",
+          filter: filter,
+          paint: { "line-color": "#38bdf8", "line-width": width, "line-opacity": opacity },
+        } as maplibregl.AddLayerObject);
+      };
+      addCyberLayer("cyber-grid-glow", ["==", ["get", "weight"], "major"], 4.5, 0.07);
+      addCyberLayer("cyber-grid-major", ["==", ["get", "weight"], "major"], 1.2, 0.34);
+      addCyberLayer("cyber-grid-layer", ["==", ["get", "weight"], "minor"], 0.55, 0.14);
+      } catch (e) {
+        console.error("[map:cyber-grid] failed to add grid layers:", e);
+      }
 
       const globalLinks = [
         { startLng: 3.3792, startLat: 6.5244, endLng: -0.1276, endLat: 51.5072, color: "#38bdf8", label: "Lagos-London" },
@@ -1232,14 +1254,25 @@ export function LiveNigeriaMap({
 
     touchMarkerRef.current = new maplibregl.Marker({ element: el }).setLngLat([touchedPoint.lng, touchedPoint.lat]).addTo(map);
 
-    // Preserve user's street-level zoom if they already zoomed in deeper than 16.2
-    const currentZoom = map.getZoom();
-    map.flyTo({
-      center: [touchedPoint.lng, touchedPoint.lat],
-      zoom: currentZoom >= 16.2 ? currentZoom : 16.2,
-      pitch: 45,
-      duration: 700,
-    });
+    // Only auto-recenter on MEANINGFUL GPS movement (>400m from last follow).
+    // A stationary or jittering GPS position never drags the map away, so you
+    // are free to pan/zoom anywhere around your coordinate; the beacon follows
+    // again as soon as you actually move.
+    const last = lastFlownPointRef.current;
+    const distM = last
+      ? Math.hypot(last.lat - touchedPoint.lat, last.lng - touchedPoint.lng) * 111320
+      : Infinity;
+    if (distM > 400) {
+      lastFlownPointRef.current = { lat: touchedPoint.lat, lng: touchedPoint.lng };
+      // Preserve user's street-level zoom if they already zoomed in deeper than 16.2
+      const currentZoom = map.getZoom();
+      map.flyTo({
+        center: [touchedPoint.lng, touchedPoint.lat],
+        zoom: currentZoom >= 16.2 ? currentZoom : 16.2,
+        pitch: 45,
+        duration: 700,
+      });
+    }
     void fetchTrafficFor(touchedPoint.lat, touchedPoint.lng);
 
     Promise.allSettled([
