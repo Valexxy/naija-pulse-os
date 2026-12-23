@@ -528,6 +528,18 @@ export function AgenticPaGreetingAndPlanner({
         </div>
       </form>
 
+      {paBusy && (
+        <div className="rounded-xl border border-cyan-400/35 bg-slate-950/90 px-3 py-2 space-y-1.5">
+          <div className="flex items-center justify-between font-mono text-[10px] text-cyan-300">
+            <span className="animate-pulse font-bold">🧠 AI Reasoning (DeepSeek-R1 + Qwen)...</span>
+            <span className="text-slate-400">thinking</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="h-full w-2/3 animate-pulse rounded-full bg-gradient-to-r from-cyan-400 via-fuchsia-400 to-emerald-400" />
+          </div>
+        </div>
+      )}
+
       {memoryOpen && (
         <div className="rounded-xl border border-fuchsia-400/35 bg-slate-950/90 px-3 py-2.5 font-mono text-[10px] text-fuchsia-100 space-y-1.5">
           <div className="flex items-center justify-between">
@@ -649,6 +661,18 @@ export function AgenticPaGreetingAndPlanner({
               <Plus className="h-4 w-4" />
             </button>
           </form>
+
+      {paBusy && (
+        <div className="rounded-xl border border-cyan-400/35 bg-slate-950/90 px-3 py-2 space-y-1.5">
+          <div className="flex items-center justify-between font-mono text-[10px] text-cyan-300">
+            <span className="animate-pulse font-bold">🧠 AI Reasoning (DeepSeek-R1 + Qwen)...</span>
+            <span className="text-slate-400">thinking</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="h-full w-2/3 animate-pulse rounded-full bg-gradient-to-r from-cyan-400 via-fuchsia-400 to-emerald-400" />
+          </div>
+        </div>
+      )}
 
           {/* Task List */}
           {tasks.length === 0 ? (
