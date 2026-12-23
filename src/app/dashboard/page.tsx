@@ -1,5 +1,7 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import {
@@ -13,7 +15,7 @@ import {
   Users,
   Zap,
 } from "lucide-react";
-import { useAuth, useGeo } from "@/contexts";
+import { AuthProvider, GeoProvider, useAuth, useGeo } from "@/contexts";
 import { awardServerXp, getRankInfo } from "@/lib/xp-engine";
 import { NaijaArcadeGames } from "@/components/NaijaArcadeGames";
 
@@ -45,6 +47,16 @@ interface AdminOverviewData {
 }
 
 export default function DashboardPage() {
+  return (
+    <AuthProvider>
+      <GeoProvider>
+        <DashboardContent />
+      </GeoProvider>
+    </AuthProvider>
+  );
+}
+
+function DashboardContent() {
   const { user, setUser } = useAuth();
   const { locationIntel } = useGeo();
   const [tab, setTab] = useState<"USER" | "ADMIN">("USER");
