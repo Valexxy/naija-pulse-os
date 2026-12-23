@@ -18,8 +18,12 @@ import {
   Tag,
   X,
   Sparkles,
+  Search,
 } from "lucide-react";
-import { useGeo } from "@/contexts";
+import { useAuth, useGeo } from "@/contexts";
+import { EmojiReactionBar } from "./EmojiReactionBar";
+import { CommentDrawer } from "./CommentDrawer";
+import { ShareCardButton } from "./SocialShareCard";
 
 interface DirectoryItem {
   id: string;
@@ -81,6 +85,7 @@ function isOpenRightNow(openingHours: string, closingHours: string, emergency?: 
  */
 export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } = {}) {
   const { locationIntel } = useGeo();
+  const { user, setUser } = useAuth();
   const town = locationIntel?.town || locationIntel?.city || locationIntel?.state;
   const state = (locationIntel?.state || "").replace(/\s+state$/i, "").trim();
   const lat = locationIntel?.lat;
@@ -88,9 +93,26 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
 
   const [items, setItems] = useState<DirectoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [searchQ, setSearchQ] = useState("");
   const [filterMode, setFilterMode] = useState<"ALL" | "OPEN" | "EMERGENCY" | "HUSTLES">("ALL");
   const [selected, setSelected] = useState<DirectoryItem | null>(null);
   const [limit, setLimit] = useState(6);
+
+  // Unified Business Registration Modal (replaces standalone BusinessDirectory)
+  const [regOpen, setRegOpen] = useState(false);
+  const [regName, setRegName] = useState("");
+  const [regCategory, setRegCategory] = useState("Food & Snacks");
+  const [regShopFree, setRegShopFree] = useState(true);
+  const [regAddress, setRegAddress] = useState("");
+  const [regPhone, setRegPhone] = useState("");
+  const [regLink, setRegLink] = useState("");
+  const [regHours, setRegHours] = useState("8:00 AM");
+  const [regCloseHours, setRegCloseHours] = useState("8:00 PM");
+  const [regPromo, setRegPromo] = useState("");
+  const [regPriceFrom, setRegPriceFrom] = useState("");
+  const [regLegal, setRegLegal] = useState(false);
+  const [regBusy, setRegBusy] = useState(false);
+  const [regMsg, setRegMsg] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,17 +144,68 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
   }, [state, lat, lng]);
 
   const filtered = useMemo(() => {
+    const q = searchQ.trim().toLowerCase();
     return items.filter((item) => {
+      if (q && !`${item.name} ${item.category} ${item.address} ${item.promoOffer || ""}`.toLowerCase().includes(q)) {
+        return false;
+      }
       if (filterMode === "EMERGENCY") return Boolean(item.emergencyBadge);
       if (filterMode === "HUSTLES") return Boolean(item.isShopFree);
       if (filterMode === "OPEN") return isOpenRightNow(item.openingHours, item.closingHours, item.emergencyBadge);
       return true;
     });
-  }, [items, filterMode]);
+  }, [items, filterMode, searchQ]);
 
-  const scrollToRegister = () => {
-    const el = document.getElementById("sec-market-places");
-    if (el) el.scrollIntoView({ behavior: "smooth" });
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      setRegMsg("Please sign in at the top of the dashboard to list your business.");
+      return;
+    }
+    setRegBusy(true);
+    setRegMsg(null);
+    try {
+      const cleanState = state || "Anambra";
+      const res = await fetch("/api/business-directory/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: regName,
+          type: regShopFree ? "tech_digital" : "retail",
+          category: regCategory,
+          isShopFree: regShopFree,
+          serviceArea: town || cleanState,
+          address: regShopFree ? undefined : regAddress,
+          phone: regPhone,
+          whatsappOrLink: regLink || undefined,
+          openingHours: regHours,
+          closingHours: regCloseHours,
+          promoOffer: regPromo || undefined,
+          priceFrom: regPriceFrom || undefined,
+          state: cleanState,
+          lga: town || cleanState,
+          lat,
+          lng,
+          legalAttested: regLegal,
+        }),
+      });
+      const json = (await res.json()) as { success?: boolean; error?: string; entry?: DirectoryItem; xp?: number };
+      if (!res.ok || !json.success || !json.entry) {
+        setRegMsg(json.error || "Could not publish listing");
+        return;
+      }
+      setItems((prev) => [json.entry!, ...prev]);
+      if (typeof json.xp === "number" && user) setUser({ ...user, xp: json.xp });
+      setRegMsg("✅ Listed live worldwide! +30 XP added.");
+      setRegName("");
+      setRegPhone("");
+      setRegAddress("");
+      setRegPromo("");
+    } catch {
+      setRegMsg("Network error submitting listing.");
+    } finally {
+      setRegBusy(false);
+    }
   };
 
   return (
@@ -149,12 +222,23 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
         </div>
         <button
           type="button"
-          onClick={scrollToRegister}
+          onClick={() => setRegOpen(true)}
           className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[9px] font-bold text-emerald-200 hover:bg-emerald-500/25"
         >
           <Sparkles className="h-3 w-3" />
           + REGISTER YOUR BUSINESS
         </button>
+      </div>
+
+      <div className="mt-2 relative">
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+        <input
+          type="text"
+          value={searchQ}
+          onChange={(e) => setSearchQ(e.target.value)}
+          placeholder={`Search hospitals, shops, mechanics, hustles in ${town || state || "Nigeria"}...`}
+          className="w-full rounded-lg border border-slate-800 bg-slate-950/90 py-1.5 pl-8 pr-3 font-mono text-[10px] text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+        />
       </div>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5 font-mono text-[9px]">
@@ -319,6 +403,23 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
                 )}
               </div>
 
+              <div className="mt-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <EmojiReactionBar itemId={`biz-${selected.id}`} />
+                  <ShareCardButton
+                    compact
+                    payload={{
+                      badge: `${selected.category.toUpperCase()} · ${selected.state.toUpperCase()}`,
+                      title: selected.name,
+                      subtitle: selected.promoOffer || `${selected.openingHours} - ${selected.closingHours}`,
+                      body: `${selected.address}${selected.priceFrom ? ` · ${selected.priceFrom}` : ""} · 📞 ${selected.phone}`,
+                      location: `${selected.lga}, ${selected.state}`,
+                    }}
+                  />
+                </div>
+                <CommentDrawer itemId={`biz-${selected.id}`} placeholder={`Review or ask ${selected.name}...`} />
+              </div>
+
               <div className="mt-4 flex flex-wrap gap-2 font-mono text-[10px] font-bold">
                 <a
                   href={`tel:${selected.phone}`}
@@ -353,6 +454,79 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
                 )}
               </div>
             </div>
+          </div>,
+          document.body
+        )}
+      {regOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+            <form
+              onSubmit={(e) => void handleRegisterSubmit(e)}
+              className="w-full max-w-md rounded-2xl border border-emerald-500/40 bg-[#080d1e] p-5 space-y-2.5 shadow-2xl font-mono text-[10px]"
+            >
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-bold text-emerald-300">+ LIST YOUR BUSINESS / HUSTLE</h4>
+                <button type="button" onClick={() => setRegOpen(false)} className="text-slate-400 hover:text-white">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <input
+                required
+                value={regName}
+                onChange={(e) => setRegName(e.target.value)}
+                placeholder="Business / Brand Name"
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  value={regCategory}
+                  onChange={(e) => setRegCategory(e.target.value)}
+                  placeholder="Category (e.g. Tech, Food)"
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                />
+                <input
+                  required
+                  value={regPhone}
+                  onChange={(e) => setRegPhone(e.target.value)}
+                  placeholder="Phone / WhatsApp"
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-slate-300">
+                <input type="checkbox" checked={regShopFree} onChange={(e) => setRegShopFree(e.target.checked)} />
+                Shop-Free / Online / Mobile Hustle (no physical shop needed)
+              </label>
+              {!regShopFree && (
+                <input
+                  value={regAddress}
+                  onChange={(e) => setRegAddress(e.target.value)}
+                  placeholder="Shop / Street Address"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white"
+                />
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <input value={regHours} onChange={(e) => setRegHours(e.target.value)} placeholder="Opens (e.g. 8:00 AM)" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white" />
+                <input value={regCloseHours} onChange={(e) => setRegCloseHours(e.target.value)} placeholder="Closes (e.g. 8:00 PM)" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white" />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input value={regPriceFrom} onChange={(e) => setRegPriceFrom(e.target.value)} placeholder="From ₦... (optional)" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white" />
+                <input value={regPromo} onChange={(e) => setRegPromo(e.target.value)} placeholder="Promo / Deal (optional)" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white" />
+              </div>
+              <input value={regLink} onChange={(e) => setRegLink(e.target.value)} placeholder="Instagram / WhatsApp / Website link" className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-white" />
+              <label className="flex items-center gap-2 text-slate-300">
+                <input required type="checkbox" checked={regLegal} onChange={(e) => setRegLegal(e.target.checked)} />
+                I attest this business is legal in Nigeria
+              </label>
+              {regMsg && <p className="text-amber-300">{regMsg}</p>}
+              <button
+                type="submit"
+                disabled={regBusy}
+                className="w-full rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 py-2 font-bold text-slate-950 disabled:opacity-50"
+              >
+                {regBusy ? "PUBLISHING..." : "PUBLISH BUSINESS LIVE (+30 XP)"}
+              </button>
+            </form>
           </div>,
           document.body
         )}

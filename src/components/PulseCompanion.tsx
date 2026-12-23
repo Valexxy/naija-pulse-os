@@ -136,8 +136,8 @@ export function PulseCompanion({
         }
       }
 
-      // 0B. Agentic Tool: Live Fuel, NEPA Grid & Traffic Gridlock
-      if (/\b(fuel|petrol|diesel|nepa|light|power|grid|gridlock|traffic)\b/i.test(lower)) {
+      // 0B. Agentic Tool: Live Fuel, NEPA Grid & Traffic Hold-up
+      if (/\b(fuel|petrol|diesel|nepa|light|power|grid|gridlock|hold-?up|traffic)\b/i.test(lower)) {
         const [nsRes, trRes] = await Promise.allSettled([
           fetch(`/api/nigeria-street-os?lat=${lat}&lng=${lng}&state=${encodeURIComponent(state)}&city=${encodeURIComponent(city)}`),
           fetch(`/api/traffic-radar?lat=${lat}&lng=${lng}`),
@@ -147,6 +147,7 @@ export function PulseCompanion({
           fuelStations?: Array<{ name: string; pmsPrice: number; queue: string; distM: number }>;
         }) : null;
         const tr = trRes.status === "fulfilled" && trRes.value.ok ? ((await trRes.value.json()) as {
+          holdUpPct?: number;
           gridlockPct?: number;
           avgSpeedKmh?: number;
           roads?: Array<{ name: string; status: string; speedKmh: number }>;
@@ -157,7 +158,7 @@ export function PulseCompanion({
           `⚡ Live Street Telemetry for ${city}, ${state}:`,
           myPower ? `• Grid Supply (${myPower.state}): ${myPower.avgHoursPerDay} hrs/day (${myPower.status})` : "",
           topFuel ? `• Nearest Fuel (${topFuel.name}): ₦${topFuel.pmsPrice}/L · ${topFuel.queue} (${topFuel.distM}m)` : "",
-          tr ? `• Road Gridlock: ${tr.gridlockPct}% · Avg ${tr.avgSpeedKmh} km/h (${tr.roads?.[0]?.name || "Arterial"}: ${tr.roads?.[0]?.status || "LIVE"})` : "",
+          tr ? `• Road Hold-up: ${tr.holdUpPct ?? tr.gridlockPct ?? 0}% · Avg ${tr.avgSpeedKmh} km/h (${tr.roads?.[0]?.name || "Arterial"}: ${tr.roads?.[0]?.status || "LIVE"})` : "",
         ].filter(Boolean).join("\n");
         pushReply(reply, "Grid + Fuel + Traffic Agent");
         setBusy(false);
@@ -396,7 +397,7 @@ export function PulseCompanion({
 
           <div className="flex flex-wrap gap-1 border-b border-slate-800/80 px-3 py-2 font-mono text-[9px]">
             {[
-              "Check fuel, NEPA & gridlock",
+              "Check fuel, NEPA & hold-up",
               "Fare to Shoprite Onitsha",
               "Find businesses & hospitals near me",
               "What do you remember?",

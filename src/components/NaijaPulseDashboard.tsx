@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import "@/styles/emoji-animations.css";
 import { useBinanceStream } from "@/hooks/useBinanceStream";
+import { usePushNotification } from "@/hooks/usePushNotification";
 import {
   CityTelemetry,
   FlightState,
@@ -24,8 +25,13 @@ import {
 } from "@/lib/types";
 import { AuthModal } from "./AuthModal";
 import { CommodityPriceTracker } from "./CommodityPriceTracker";
-import { BusinessDirectory } from "./BusinessDirectory";
 import { ProverbRefresh } from "./ProverbRefresh";
+import { EmergencyNumbersTopBar } from "./EmergencyNumbersTopBar";
+import { ShareCardButton } from "./SocialShareCard";
+import { Footer } from "./Footer";
+import { CommandPalette } from "./CommandPalette";
+import { AgenticPaGreetingAndPlanner } from "./AgenticPaGreetingAndPlanner";
+import confetti from "canvas-confetti";
 import { DailyFacts } from "./DailyFacts";
 import { EmergencyAndMemoryHub } from "./EmergencyAndMemoryHub";
 import { GroundTruthBoard } from "./GroundTruthBoard";
@@ -78,6 +84,7 @@ export function NaijaPulseDashboard({
   const { mediaData } = useMedia();
   const {
     toasts,
+    pushToast,
     dismissToast,
     notifItems,
     alertsEnabled,
@@ -87,6 +94,38 @@ export function NaijaPulseDashboard({
     markAllRead,
     clearAll,
   } = useNotifications();
+  const { isSubscribed, subscribe: subscribePush } = usePushNotification({
+    userLat: locationIntel?.lat,
+    userLng: locationIntel?.lng,
+    radiusKm: 50,
+  });
+
+  const handleNotifyMe = async () => {
+    const sub = await subscribePush();
+    try {
+      confetti({ particleCount: 40, spread: 65, origin: { y: 0.2 } });
+    } catch {}
+    pushToast(
+      sub ? "⚡ LIVE WEB PUSH ARMED!" : "🔔 ELECTRIFYING ALERTS ON",
+      sub
+        ? `Real-time push alerts active for ${locationIntel?.town || locationIntel?.city || "your area"}!`
+        : "In-app electrifying pop-ups & sound chimes are live!",
+      "emerald"
+    );
+    if (sub && locationIntel?.lat != null && locationIntel?.lng != null) {
+      void fetch("/api/push/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "⚡ Naija Pulse OS Live",
+          body: `Alerts armed for ${locationIntel.town || locationIntel.city || "Nigeria"}!`,
+          newsLat: locationIntel.lat,
+          newsLng: locationIntel.lng,
+          url: "/",
+        }),
+      }).catch(() => {});
+    }
+  };
   const {
     lang,
     setLang,
@@ -222,6 +261,20 @@ export function NaijaPulseDashboard({
 
             <button
               type="button"
+              onClick={() => void handleNotifyMe()}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
+                isSubscribed
+                  ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_16px_rgba(16,185,129,0.35)]"
+                  : "border-fuchsia-400/60 bg-gradient-to-r from-fuchsia-500/25 to-cyan-500/25 text-fuchsia-200 hover:scale-105 animate-pulse"
+              }`}
+              title="Enable real-time Web Push & electrifying pop-up alerts"
+            >
+              <Bell className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{isSubscribed ? "PUSH LIVE" : "NOTIFY ME"}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setNotifOpen(true)}
               className="relative rounded-xl border border-slate-700 bg-slate-900 p-2 text-slate-300 hover:border-cyan-400/50 transition"
               aria-label="Notifications"
@@ -256,45 +309,17 @@ export function NaijaPulseDashboard({
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6">
-        {/* 1. PREMIUM TOP GREETING + COORDINATE INTEL + DEVICE & RADAR */}
-        <section className="rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-slate-950 via-emerald-950/25 to-cyan-950/20 p-4 shadow-xl">
-          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div>
-              <div className="flex items-center gap-2 font-mono text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-                <Sparkles className="h-4 w-4 text-amber-400" />
-                {(() => {
-                  const hr = parseInt(lagosClock.split(":")[0] || "12", 10);
-                  if (lang === "PIDGIN") {
-                    if (hr < 12) return "GOOD MORNING, BOSS! HOW MARKET?";
-                    if (hr < 17) return "GOOD AFTERNOON! HUSTLE DEY PAY!";
-                    if (hr < 21) return "GOOD EVENING! AREA DEY CALM!";
-                    return "NIGHT SHIFT! STAY SHARP & SAFE!";
-                  }
-                  if (hr < 12) return "GOOD MORNING — LIVE NIGERIA INTEL";
-                  if (hr < 17) return "GOOD AFTERNOON — REAL-TIME PULSE";
-                  if (hr < 21) return "GOOD EVENING — NIGHTFALL TELEMETRY";
-                  return "LATE NIGHT OPS — 24/7 MONITORING";
-                })()}
-              </div>
-              <p className="mt-1 font-mono text-[11px] text-slate-300">
-                {locationIntel
-                  ? `📍 ${locationIntel.pinpoint ? `${locationIntel.pinpoint} · ` : ""}${locationIntel.town || locationIntel.city}, ${locationIntel.lga ? `${locationIntel.lga}, ` : ""}${locationIntel.state} (${locationIntel.lat.toFixed(5)}, ${locationIntel.lng.toFixed(5)}) · ${locationIntel.weather?.temperatureC ?? "--"}°C · AQI ${locationIntel.airQuality?.usAqi ?? "--"}`
-                  : `📍 ${activeCity.name} · ${activeCity.temperatureC ?? 30}°C · Detecting exact street & building...`}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
-              <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-200">
-                💵 USD/NGN ₦{liveSnap.fx.usdNgn.toLocaleString()}
-              </span>
-              <span className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-cyan-200">
-                ✈ {liveSnap.flights.length} {lang === "PIDGIN" ? "Aeroplane" : "Flights"}
-              </span>
-              <span className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-amber-200">
-                📰 {filteredNews.length} {lang === "PIDGIN" ? "Hot Tori" : "Live Intel"}
-              </span>
-            </div>
-          </div>
-        </section>
+        {/* 1. AGENTIC AI PA GREETING + SMART DAY PLANNER */}
+        <AgenticPaGreetingAndPlanner
+          lagosClock={lagosClock}
+          lang={lang}
+          usdNgn={liveSnap.fx.usdNgn}
+          flightsCount={liveSnap.flights.length}
+          newsCount={filteredNews.length}
+          cityFallback={activeCity}
+        />
+
+        <EmergencyNumbersTopBar />
 
         <DeviceIntelAndDailyHub
           locationLabel={geoLabel}
@@ -374,7 +399,7 @@ export function NaijaPulseDashboard({
           </span>
         </div>
         <section id="sec-market-places" className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-          <div className="lg:col-span-6">
+          <div className="lg:col-span-5">
             <CommodityPriceTracker
               initialLocation={
                 locationIntel?.lat != null && locationIntel?.lng != null
@@ -391,27 +416,14 @@ export function NaijaPulseDashboard({
               onPriceSelected={() => {}}
             />
           </div>
-          <div className="lg:col-span-6">
-            <BusinessDirectory
-              initialState={locationIntel?.state || "Lagos"}
-              initialLocation={
-                locationIntel?.lat != null && locationIntel?.lng != null
-                  ? { lat: locationIntel.lat, lng: locationIntel.lng }
-                  : undefined
-              }
-              onBusinessSelected={() => {}}
-            />
+          <div className="lg:col-span-7">
+            <NearestServiceCentres radiusKm={50} />
           </div>
         </section>
 
-        {/* 5. NEAREST SERVICES & PROMINENT PLACES */}
-        <section className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-          <div className="lg:col-span-6">
-            <NearestServiceCentres radiusKm={50} />
-          </div>
-          <div className="lg:col-span-6">
-            <ProminentPlaces />
-          </div>
+        {/* 5. PROMINENT PLACES */}
+        <section className="grid grid-cols-1 gap-3.5">
+          <ProminentPlaces />
         </section>
 
         {/* 6. WISDOM & GIST */}
@@ -480,6 +492,9 @@ export function NaijaPulseDashboard({
           onOpenReader={setReaderTarget}
         />
       </main>
+
+      <CommandPalette />
+      <Footer />
 
       {/* Modals */}
       <SwarmToastStack toasts={toasts} onDismiss={dismissToast} />

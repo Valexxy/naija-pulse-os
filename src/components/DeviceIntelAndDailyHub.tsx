@@ -21,6 +21,7 @@ import {
   Wifi,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { UAParser } from "ua-parser-js";
 import confetti from "canvas-confetti";
 import { LocationIntelData } from "./LocalFirstIntelCard";
 import { ReceiptShareButton } from "./ReceiptShareButton";
@@ -39,6 +40,11 @@ interface HardwareSpecs {
   batteryPct: number | null;
   charging: boolean;
   online: boolean;
+  osLabel?: string;
+  browserLabel?: string;
+  archLabel?: string;
+  storageLabel?: string;
+  displayLabel?: string;
 }
 
 interface DailyState {
@@ -194,9 +200,32 @@ export function DeviceIntelAndDailyHub({
       // ignore
     }
 
+    const parsedUa = new UAParser(ua).getResult();
+    const osLabel = [parsedUa.os.name, parsedUa.os.version].filter(Boolean).join(" ") || "OS";
+    const browserLabel = [parsedUa.browser.name, parsedUa.browser.major].filter(Boolean).join(" ") || "Browser";
+    const archLabel = parsedUa.cpu.architecture?.toUpperCase() || "64-BIT";
+    const dpr = window.devicePixelRatio ? `${window.devicePixelRatio.toFixed(1)}x` : "1x";
+    const p3 = window.matchMedia?.("(color-gamut: p3)")?.matches ? "P3" : "sRGB";
+    const displayLabel = `${window.screen.width}×${window.screen.height} · ${dpr} ${p3}`;
+
+    if (navigator.storage?.estimate) {
+      navigator.storage
+        .estimate()
+        .then((est) => {
+          const usedMb = est.usage ? Math.round(est.usage / 1_048_576) : 0;
+          const quotaGb = est.quota ? (est.quota / 1_073_741_824).toFixed(1) : "--";
+          setHw((prev) => ({ ...prev, storageLabel: `${usedMb} MB / ${quotaGb} GB` }));
+        })
+        .catch(() => {});
+    }
+
     setHw((prev) => ({
       ...prev,
       deviceType,
+      osLabel,
+      browserLabel,
+      archLabel,
+      displayLabel,
       cores: navigator.hardwareConcurrency || "--",
       ramGb: nav.deviceMemory ? `${nav.deviceMemory} GB` : "Protected",
       gpu: gpuName,
@@ -714,16 +743,44 @@ export function DeviceIntelAndDailyHub({
 
       <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-12">
         {/* 1. Deep Device Hardware & Network Telemetry */}
-        <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 lg:col-span-4">
-          <div className="mb-2 flex items-center justify-between font-mono text-[10px] font-bold text-cyan-300 uppercase">
+        <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 lg:col-span-12">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] font-bold text-cyan-300 uppercase">
             <span className="inline-flex items-center gap-1">
               <Cpu className="h-3.5 w-3.5" />
-              YOUR DEVICE HARDWARE
+              YOUR DEVICE HARDWARE · UA-PARSER-JS + WEB TELEMETRY
             </span>
-            <span className="text-emerald-400">{hw.deviceType}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const t0 = performance.now();
+                  try {
+                    await fetch("/api/health", { cache: "no-store" });
+                    const ms = Math.round(performance.now() - t0);
+                    setHw((p) => ({ ...p, rttMs: `${ms} ms` }));
+                  } catch {}
+                }}
+                className="rounded-md border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 text-[8px] font-bold text-cyan-200 hover:bg-cyan-500/30"
+              >
+                ⚡ PING TEST
+              </button>
+              <span className="text-emerald-400">{hw.deviceType}</span>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+          <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px] sm:grid-cols-3 lg:grid-cols-6">
+            <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+              <span className="block text-[8px] text-slate-400">OS / ARCH</span>
+              <span className="block truncate font-bold text-white" title={hw.osLabel}>
+                {hw.osLabel || "Detecting..."} · {hw.archLabel || "64-BIT"}
+              </span>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+              <span className="block text-[8px] text-slate-400">BROWSER / ENGINE</span>
+              <span className="block truncate font-bold text-sky-300">
+                {hw.browserLabel || "Modern"}
+              </span>
+            </div>
             <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
               <span className="block text-[8px] text-slate-400">CPU / RAM</span>
               <span className="font-bold text-white">
@@ -738,16 +795,17 @@ export function DeviceIntelAndDailyHub({
               </span>
             </div>
             <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-              <span className="block text-[8px] text-slate-400">GPU RENDERER</span>
-              <span className="block truncate font-bold text-violet-300" title={hw.gpu}>
+              <span className="block text-[8px] text-slate-400">GPU / DISPLAY</span>
+              <span className="block truncate font-bold text-violet-300" title={`${hw.gpu} · ${hw.displayLabel}`}>
                 {hw.gpu}
               </span>
             </div>
             <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-              <span className="block text-[8px] text-slate-400">POWER / DISPLAY</span>
+              <span className="block text-[8px] text-slate-400">POWER / STORAGE</span>
               <span className="inline-flex items-center gap-1 font-bold text-emerald-300">
                 <BatteryCharging className="h-3 w-3" />
                 {hw.batteryPct !== null ? `${hw.batteryPct}%${hw.charging ? "⚡" : ""}` : hw.screen}
+                {hw.storageLabel ? ` · ${hw.storageLabel.split("/")[1]?.trim()}` : ""}
               </span>
             </div>
           </div>
@@ -761,117 +819,6 @@ export function DeviceIntelAndDailyHub({
               <span className="text-emerald-300">{hw.rttMs !== "--" ? `RTT ${hw.rttMs}` : "ACTIVE"}</span>
             </div>
             <canvas ref={canvasRef} width={280} height={28} className="h-7 w-full rounded" />
-          </div>
-        </div>
-
-        {/* 2. Daily 24/7 Missions & XP Bar (Logged-in Users Only) */}
-        <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 lg:col-span-4">
-          <div className="mb-2 flex items-center justify-between font-mono text-[10px] font-bold text-amber-300 uppercase">
-            <span className="inline-flex items-center gap-1">
-              <Trophy className="h-3.5 w-3.5" />
-              {watClock.period === "NIGHT" ? "NIGHT WATCH MISSIONS (+20 XP)" : "DAILY STREET MISSIONS (+20 XP)"}
-            </span>
-            <span>
-              {globalAuthUser
-                ? `${(globalAuthUser.missionsDone ?? []).filter((m) => m.startsWith("mission:") && m.endsWith(watClock.dateKey)).length}/4 DONE`
-                : "SIGN IN FOR XP"}
-            </span>
-          </div>
-
-          <div className="mb-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all"
-              style={{ width: `${globalAuthUser ? rank.progressPct : 0}%` }}
-            />
-          </div>
-
-          {missionAuthMsg && (
-            <p className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 font-mono text-[9px] text-amber-200">
-              {missionAuthMsg}
-            </p>
-          )}
-
-          <div className="space-y-1.5 font-mono text-[10px]">
-            {(watClock.period === "NIGHT"
-              ? [
-                  { id: "pin", label: `Lock ${intel?.town || "Your Area"} Night Pinpoint` },
-                  { id: "nepa", label: "Report Live NEPA / Inverter Status" },
-                  { id: "night_safety", label: "Verify Night Street Lighting & Traffic" },
-                  { id: "vibe", label: "Tune into Local Night FM or Live TV" },
-                ]
-              : [
-                  { id: "pin", label: `Lock ${intel?.town || "Your Area"} Exact Pinpoint` },
-                  { id: "news", label: "Read or Listen to Local News First" },
-                  { id: "crowd", label: "Check or Drop a Street Crowd Alert" },
-                  { id: "vibe", label: "Play a Track or Live Nigerian Radio/TV" },
-                ]
-            ).map((m) => {
-              const scopedId = `mission:${m.id}:${watClock.dateKey}`;
-              const done = Boolean(globalAuthUser?.missionsDone?.includes(scopedId));
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => void toggleMission(m.id)}
-                  className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition ${
-                    done
-                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-                      : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-amber-400/50"
-                  }`}
-                >
-                  <span className="truncate">{m.label}</span>
-                  {done ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  ) : (
-                    <span className="shrink-0 text-[8px] text-amber-300">
-                      {globalAuthUser ? "+20 XP" : "LOCKED"}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-      </div>
-
-      {/* Unified Daily XP, Leaderboard & Ground-Truth Arena */}
-      <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-12">
-        <div className="rounded-xl border border-amber-500/30 bg-slate-950/80 p-3 lg:col-span-12">
-          <div className="mb-1.5 flex items-center justify-between font-mono text-[10px] font-bold text-amber-300 uppercase">
-            <span className="inline-flex items-center gap-1">
-              <Users className="h-3.5 w-3.5" />
-              SCOUTS LEADERBOARD · REALITY {realityScore ?? "--"}/100
-            </span>
-            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[8px] text-emerald-300">
-              {rank.title}
-            </span>
-          </div>
-          <div className="mb-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-amber-400 via-emerald-400 to-cyan-400 transition-all"
-              style={{ width: `${Math.min(100, realityScore ?? 50)}%` }}
-            />
-          </div>
-          <div className="space-y-1 font-mono text-[10px]">
-            {leaderboard.slice(0, 5).map((lb, idx) => {
-              const tier = getRankInfo(lb.xp).badge;
-              return (
-                <div
-                  key={`${lb.handle}-${idx}`}
-                  className="flex items-center justify-between rounded-md bg-slate-900/70 px-2 py-1"
-                >
-                  <span className="truncate text-slate-200">
-                    <strong className="text-amber-300">#{idx + 1}</strong> {lb.handle}{" "}
-                    <span className="text-[9px] text-slate-400">({lb.town} · {lb.streak}D)</span>
-                  </span>
-                  <span className="shrink-0 flex items-center gap-1.5">
-                    <span className="rounded bg-cyan-500/15 px-1 py-0.5 text-[8px] text-cyan-300">{tier}</span>
-                    <strong className="text-emerald-300">{lb.xp} XP</strong>
-                  </span>
-                </div>
-              );
-            })}
           </div>
         </div>
       </div>

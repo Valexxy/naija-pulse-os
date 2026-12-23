@@ -72,7 +72,10 @@ export function CommodityPriceTracker({
         controller.signal
       );
     void run();
-    const autoMarketId = setInterval(() => void run(), 180_000);
+    const autoMarketId = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void run();
+    }, 300_000);
     return () => {
       controller.abort();
       clearInterval(autoMarketId);
