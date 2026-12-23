@@ -1,0 +1,27 @@
+#!/bin/sh
+# pre-commit guardrail: block mass rewrites (max 5 files per commit)
+# Open-source git hook — installed via `core.hooksPath` in this repo.
+
+MAX_FILES=5
+changed=$(git diff --cached --name-only | wc -l | tr -d ' ')
+
+if [ "$changed" -gt "$MAX_FILES" ]; then
+  echo "ABORT: $changed files staged — exceeds $MAX_FILES file limit."
+  echo "This looks like a mass rewrite. Unstage with: git reset HEAD"
+  echo "or commit smaller slices one at a time."
+  git diff --cached --name-only
+  exit 1
+fi
+
+# Also flag whole-file rewrites: if a staged file is 100% deleted+added, warn
+for f in $(git diff --cached --name-only --diff-filter=M); do
+  del=$(git diff --cached --numstat "$f" | awk '{print $1}')
+  add=$(git diff --cached --numstat "$f" | awk '{print $2}')
+  total=$((del + add))
+  if [ "$total" -gt 200 ]; then
+    echo "WARNING: '$f' has $del deleted + $add added lines — large rewrite. Review before committing."
+  fi
+done
+
+echo "Guardrail OK: $changed file(s) staged."
+exit 0
