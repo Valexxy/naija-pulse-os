@@ -213,7 +213,7 @@ export async function GET(req: NextRequest) {
   const liveBlogDrops = mode === "new" && !query ? await fetchLiveMusicBlogDrops(country) : [];
   const dropSpecs =
     isNaija && mode === "new" && !query
-      ? [...liveBlogDrops.slice(0, 8), ...NAIJA_TODAY_DROPS]
+      ? (liveBlogDrops.length >= 4 ? liveBlogDrops.slice(0, 12) : [...liveBlogDrops, ...NAIJA_TODAY_DROPS.slice(0, 6)])
       : liveBlogDrops.slice(0, 10);
 
   const freshDropsRes =
@@ -237,11 +237,12 @@ export async function GET(req: NextRequest) {
     const rawDate = spec.pubDate || item.release_date || item.release || "";
     const ts = Date.parse(rawDate);
     const d = Number.isNaN(ts) ? null : new Date(ts);
-    const dateLabel = spec.isToday
-      ? `🔥 TODAY · ${todayFormatted}`
+    const isActuallyToday = d ? Date.now() - d.getTime() < 36 * 3600 * 1000 : false;
+    const dateLabel = isActuallyToday
+      ? `🔥 TODAY · ${d!.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
       : d
         ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-        : todayFormatted;
+        : "Featured Drop";
     tracks.unshift({
       id: `fresh-${item.id}`,
       title: item.title ?? spec.title,
@@ -249,7 +250,7 @@ export async function GET(req: NextRequest) {
       cover: item.album?.cover_big ?? item.album?.cover_medium ?? "",
       previewUrl: item.preview ?? "",
       source: "Deezer",
-      genreTag: spec.isToday
+      genreTag: isActuallyToday
         ? isNaija
           ? "🔥 Released Today (NG)"
           : "🔥 Released Today"
@@ -257,7 +258,7 @@ export async function GET(req: NextRequest) {
           ? "Fresh Naija Drop"
           : `${COUNTRY_NAME_MAP[country] || "Global"} New Drop`,
       releaseDate: dateLabel,
-      sortTs: Number.isNaN(ts) ? Date.now() : ts,
+      sortTs: Number.isNaN(ts) ? 0 : ts,
       link: item.link ?? spec.link ?? "https://www.deezer.com",
     });
   };

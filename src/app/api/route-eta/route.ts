@@ -23,25 +23,28 @@ async function geocodeDestination(
 ): Promise<{ lat: number; lng: number; label: string } | null> {
   const q = /nigeria/i.test(query) ? query : `${query}, Nigeria`;
   const geoKey = process.env.GEOAPIFY_API_KEY;
+  const vb = `${(biasLng - 0.35).toFixed(4)},${(biasLat + 0.35).toFixed(4)},${(biasLng + 0.35).toFixed(4)},${(biasLat - 0.35).toFixed(4)}`;
 
   const [photonRes, geoRes, nomRes] = await Promise.allSettled([
     fetch(
-      `https://photon.komoot.io/api?q=${encodeURIComponent(query)}&lat=${biasLat}&lon=${biasLng}&limit=3`,
+      `https://photon.komoot.io/api?q=${encodeURIComponent(query)}&lat=${biasLat}&lon=${biasLng}&limit=5`,
       { signal: AbortSignal.timeout(4500), headers: { "User-Agent": "NaijaPulseOS/3.0" } }
     ),
     geoKey
       ? fetch(
           `https://api.geoapify.com/v1/geocode/search?text=${encodeURIComponent(
             q
-          )}&bias=proximity:${biasLng},${biasLat}&limit=3&apiKey=${geoKey}`,
+          )}&bias=proximity:${biasLng},${biasLat}&limit=5&apiKey=${geoKey}`,
           { signal: AbortSignal.timeout(4500) }
         )
       : Promise.reject(new Error("no key")),
     fetch(
-      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=3`,
+      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=ng&viewbox=${vb}&limit=5&format=json`,
       { signal: AbortSignal.timeout(4500), headers: { "User-Agent": "NaijaPulseOS/3.0" } }
     ),
   ]);
+
+  const candidates: Array<{ lat: number; lng: number; label: string; distKm: number }> = [];
 
   if (geoRes.status === "fulfilled" && geoRes.value.ok) {
     try {
@@ -50,9 +53,16 @@ async function geocodeDestination(
           properties?: { lat?: number; lon?: number; formatted?: string; name?: string };
         }>;
       };
-      const f = gj.features?.[0]?.properties;
-      if (f?.lat !== undefined && f?.lon !== undefined) {
-        return { lat: f.lat, lng: f.lon, label: f.name || f.formatted || query };
+      for (const feat of gj.features ?? []) {
+        const f = feat.properties;
+        if (f?.lat !== undefined && f?.lon !== undefined) {
+          candidates.push({
+            lat: f.lat,
+            lng: f.lon,
+            label: f.name || f.formatted || query,
+            distKm: haversineKm(biasLat, biasLng, f.lat, f.lon),
+          });
+        }
       }
     } catch {}
   }
@@ -62,16 +72,23 @@ async function geocodeDestination(
       const pj = (await photonRes.value.json()) as {
         features?: Array<{
           geometry?: { coordinates?: [number, number] };
-          properties?: { name?: string; city?: string; state?: string };
+          properties?: { name?: string; city?: string; state?: string; countrycode?: string };
         }>;
       };
-      const f = pj.features?.[0];
-      const coords = f?.geometry?.coordinates;
-      if (coords) {
-        const label = [f?.properties?.name, f?.properties?.city || f?.properties?.state]
-          .filter(Boolean)
-          .join(", ");
-        return { lat: coords[1], lng: coords[0], label: label || query };
+      for (const f of pj.features ?? []) {
+        if (f.properties?.countrycode && f.properties.countrycode !== "NG") continue;
+        const coords = f.geometry?.coordinates;
+        if (coords) {
+          const label = [f.properties?.name, f.properties?.city || f.properties?.state]
+            .filter(Boolean)
+            .join(", ");
+          candidates.push({
+            lat: coords[1],
+            lng: coords[0],
+            label: label || query,
+            distKm: haversineKm(biasLat, biasLng, coords[1], coords[0]),
+          });
+        }
       }
     } catch {}
   }
@@ -83,18 +100,25 @@ async function geocodeDestination(
         lon?: string;
         display_name?: string;
       }>;
-      const hit = nj[0];
-      if (hit?.lat && hit?.lon) {
-        return {
-          lat: parseFloat(hit.lat),
-          lng: parseFloat(hit.lon),
-          label: hit.display_name?.split(",").slice(0, 2).join(", ") || query,
-        };
+      for (const hit of nj ?? []) {
+        if (hit?.lat && hit?.lon) {
+          const lat = parseFloat(hit.lat);
+          const lng = parseFloat(hit.lon);
+          candidates.push({
+            lat,
+            lng,
+            label: hit.display_name?.split(",").slice(0, 2).join(", ") || query,
+            distKm: haversineKm(biasLat, biasLng, lat, lng),
+          });
+        }
       }
     } catch {}
   }
 
-  return null;
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => a.distKm - b.distKm);
+  const best = candidates[0];
+  return { lat: best.lat, lng: best.lng, label: best.label };
 }
 
 interface OsrmRoute {

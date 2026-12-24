@@ -478,9 +478,10 @@ export async function GET(req: NextRequest) {
   let places: Array<ProminentPlace & { realImageUrl?: string }> =
     livePlaces.length > 0 ? livePlaces : ALL_PLACES[town] || onitshaPlaces;
 
-  // Rotate order by 30-minute time slot so new places continuously surface throughout the day
+  // Rotate order by daily cycle + 30-minute time slot so new places surface daily and cycle afresh
+  const dayOfYear = Math.floor(Date.now() / 86_400_000);
   if (places.length > 1) {
-    const shift = watSlot % places.length;
+    const shift = (dayOfYear + watSlot) % places.length;
     places = [...places.slice(shift), ...places.slice(0, shift)];
   }
 
@@ -515,10 +516,13 @@ export async function GET(req: NextRequest) {
             if (thumb) return { ...pl, realImageUrl: thumb };
           }
         } catch {}
-        return pl;
+        return {
+          ...pl,
+          realImageUrl: `https://picsum.photos/seed/${encodeURIComponent(`${pl.imageSeed || pl.id}-${dayOfYear}`)}/800/500`,
+        };
       })
     )
-  ).filter((pl) => Boolean(pl.realImageUrl));
+  );
 
   if (category !== "all") {
     places = places.filter((p) => p.category === category);
