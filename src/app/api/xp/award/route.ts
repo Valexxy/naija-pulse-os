@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  findUserByUsername,
+  findUserByUsernameAsync,
   SESSION_COOKIE,
-  upsertUser,
+  upsertUserAsync,
   verifySessionToken,
 } from "@/lib/auth-store";
 import { getIntelDb } from "@/lib/intel-db";
@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const user = findUserByUsername(session.username);
+  const user = await findUserByUsernameAsync(session.username);
   if (!user) {
     return NextResponse.json(
       { ok: false, requiresAuth: true, error: "Account not found." },
@@ -108,7 +108,7 @@ export async function POST(req: NextRequest) {
     if (body.town) user.town = body.town;
     user.updatedAt = Date.now();
 
-    upsertUser(user);
+    await upsertUserAsync(user);
     const newRank = getRankInfo(user.xp);
 
     return NextResponse.json({

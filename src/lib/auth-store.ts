@@ -1,5 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import { getIntelDb } from "./intel-db";
+import { getTursoClient } from "./turso-db";
 
 export interface StoredUser {
   id: string;
@@ -133,4 +134,109 @@ export function sanitizeUser(u: StoredUser) {
     lng: u.lng,
     updatedAt: u.updatedAt,
   };
+}
+
+let tursoAuthReady = false;
+async function ensureTursoAuthTable() {
+  if (tursoAuthReady || !process.env.TURSO_DATABASE_URL) return;
+  const db = getTursoClient();
+  await db.execute(
+    `CREATE TABLE IF NOT EXISTS auth_users (
+      id TEXT PRIMARY KEY,
+      username TEXT UNIQUE NOT NULL,
+      email TEXT DEFAULT '',
+      password_hash TEXT NOT NULL,
+      xp INTEGER DEFAULT 0,
+      streak INTEGER DEFAULT 1,
+      last_visit_date TEXT DEFAULT '',
+      missions_json TEXT DEFAULT '[]',
+      state TEXT DEFAULT 'Nigeria',
+      town TEXT DEFAULT 'Nigeria',
+      lat REAL,
+      lng REAL,
+      updated_at INTEGER NOT NULL
+    )`
+  );
+  tursoAuthReady = true;
+}
+
+export async function findUserByUsernameAsync(usernameKey: string): Promise<StoredUser | null> {
+  if (process.env.TURSO_DATABASE_URL) {
+    try {
+      await ensureTursoAuthTable();
+      const db = getTursoClient();
+      const res = await db.execute({
+        sql: "SELECT * FROM auth_users WHERE lower(username) = ? OR lower(email) = ? LIMIT 1",
+        args: [usernameKey.toLowerCase(), usernameKey.toLowerCase()],
+      });
+      const row = res.rows[0] as unknown as DbUserRow | undefined;
+      if (row) {
+        return {
+          id: String(row.id),
+          username: String(row.username),
+          email: row.email ? String(row.email) : undefined,
+          passwordHash: String(row.password_hash),
+          xp: Number(row.xp ?? 0),
+          streak: Number(row.streak ?? 1),
+          lastVisitDate: String(row.last_visit_date || ""),
+          missionsDone: JSON.parse(String(row.missions_json || "[]")) as string[],
+          state: String(row.state || "Nigeria"),
+          town: String(row.town || "Nigeria"),
+          lat: row.lat != null ? Number(row.lat) : undefined,
+          lng: row.lng != null ? Number(row.lng) : undefined,
+          updatedAt: Number(row.updated_at ?? Date.now()),
+        };
+      }
+    } catch {
+      // fall back to local SQLite
+    }
+  }
+  return findUserByUsername(usernameKey);
+}
+
+export async function upsertUserAsync(u: StoredUser): Promise<void> {
+  try {
+    upsertUser(u);
+  } catch {
+    // ignore local sqlite errors on read-only serverless fs
+  }
+  if (process.env.TURSO_DATABASE_URL) {
+    try {
+      await ensureTursoAuthTable();
+      const db = getTursoClient();
+      await db.execute({
+        sql: `INSERT INTO auth_users (id, username, email, password_hash, xp, streak, last_visit_date, missions_json, state, town, lat, lng, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(username) DO UPDATE SET
+                email = excluded.email,
+                password_hash = excluded.password_hash,
+                xp = excluded.xp,
+                streak = excluded.streak,
+                last_visit_date = excluded.last_visit_date,
+                missions_json = excluded.missions_json,
+                state = excluded.state,
+                town = excluded.town,
+                lat = excluded.lat,
+                lng = excluded.lng,
+                updated_at = excluded.updated_at`,
+        args: [
+          u.id,
+          u.username,
+          u.email ?? "",
+          u.passwordHash,
+          u.xp,
+          u.streak,
+          u.lastVisitDate,
+          JSON.stringify(u.missionsDone),
+          u.state,
+          u.town,
+          u.lat ?? null,
+          u.lng ?? null,
+          u.updatedAt,
+        ],
+      });
+    } catch {
+      // ignore if Turso temporarily unavailable
+    }
+  }
 }

@@ -1,12 +1,12 @@
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
 import {
-  findUserByUsername,
+  findUserByUsernameAsync,
   sanitizeUser,
   SESSION_COOKIE,
   signSessionToken,
   StoredUser,
-  upsertUser,
+  upsertUserAsync,
   verifySessionToken,
 } from "@/lib/auth-store";
 
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   if (!verified) {
     return NextResponse.json({ user: null });
   }
-  const user = findUserByUsername(verified.username);
+  const user = await findUserByUsernameAsync(verified.username);
   if (user) {
     return NextResponse.json({ user: sanitizeUser(user) });
   }
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
       if (!verified) {
         return NextResponse.json({ error: "Not signed in" }, { status: 401 });
       }
-      let existing = findUserByUsername(verified.username);
+      let existing = await findUserByUsernameAsync(verified.username);
       if (!existing) {
         existing = {
           id: verified.sub,
@@ -94,7 +94,7 @@ export async function POST(req: NextRequest) {
       if (typeof body.lat === "number") existing.lat = body.lat;
       if (typeof body.lng === "number") existing.lng = body.lng;
       existing.updatedAt = Date.now();
-      upsertUser(existing);
+      await upsertUserAsync(existing);
       return NextResponse.json({ ok: true, user: sanitizeUser(existing) });
     }
 
@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
     }
 
     const formattedUser = rawUser.startsWith("@") ? rawUser : `@${rawUser}`;
-    let user = findUserByUsername(formattedUser) || findUserByUsername(rawUser);
+    let user = (await findUserByUsernameAsync(formattedUser)) || (await findUserByUsernameAsync(rawUser));
 
     if (body.action === "register") {
       if (user) {
@@ -175,7 +175,7 @@ export async function POST(req: NextRequest) {
     user.xp = Math.max(user.xp, body.xp ?? 0);
     user.streak = Math.max(user.streak, body.streak ?? 1);
     user.updatedAt = Date.now();
-    upsertUser(user);
+    await upsertUserAsync(user);
 
     const token = await signSessionToken({ sub: user.id, username: user.username });
     const res = NextResponse.json({ ok: true, user: sanitizeUser(user) });
