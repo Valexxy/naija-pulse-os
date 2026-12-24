@@ -167,12 +167,17 @@ Return ONLY valid JSON (no markdown fences) with this exact schema:
         } catch {}
       }
 
+      const isMedical = /\b(sick|ill|fever|pain|headache|malaria|typhoid|cough|cold|dizzy|vomit|hospital|clinic|doctor|pharmacy|unwell)\b/i.test(q);
+      const safeFallback = isMedical
+        ? `Sorry you're feeling unwell in ${city}, ${state}. Please rest, stay hydrated with clean water, and visit a licensed doctor, clinic, or 24/7 pharmacy near you for proper medical evaluation (or dial 112 in an emergency). Check the SOS & Business Directory below for 24/7 hospitals & pharmacies in ${city}.`
+        : `Got it, ${bossName}. In ${city}, ${state} (${clock} WAT, ${body.tempC ?? "--"}°C, $1=₦${body.usdNgn ?? "--"}), you have ${
+            taskList.filter((t) => !t.done).length
+          } pending tasks. Tell me what to schedule, remember, or research for you.`;
+
       const reply =
         parsed?.reply ||
         (rawAi && !rawAi.trim().startsWith("{") ? rawAi : null) ||
-        `Got it, ${bossName}. In ${city}, ${state} (${clock} WAT, ${body.tempC ?? "--"}°C, $1=₦${body.usdNgn ?? "--"}), you have ${
-          taskList.filter((t) => !t.done).length
-        } pending tasks. Tell me what to schedule, remember, or research for you.`;
+        safeFallback;
 
       return NextResponse.json({
         ok: true,
@@ -285,7 +290,11 @@ Return ONLY valid JSON (no markdown fences) with this exact schema:
     }
 
     return NextResponse.json({ ok: false, error: "Unknown action" }, { status: 400 });
-  } catch {
-    return NextResponse.json({ ok: false, error: "AI Brain error" }, { status: 500 });
+  } catch (err) {
+    console.error("[/api/ai-brain error]", err);
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : "AI Brain error" },
+      { status: 500 }
+    );
   }
 }
