@@ -1,10 +1,5 @@
 import type { NextConfig } from "next";
-import withBundleAnalyzer from "@next/bundle-analyzer";
 import withSerwistInit from "@serwist/next";
-
-const withAnalyzer = withBundleAnalyzer({
-  enabled: process.env.ANALYZE === "true",
-});
 
 const withSerwist = withSerwistInit({
   swSrc: "src/app/sw.ts",
@@ -30,4 +25,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withSerwist(withAnalyzer(nextConfig));
+export default withSerwist(nextConfig);
