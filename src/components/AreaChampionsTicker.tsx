@@ -29,7 +29,7 @@ export function AreaChampionsTicker() {
       }
     };
     void load();
-    const id = setInterval(() => void load(), 30000);
+    const id = setInterval(() => void load(), 120000);
     return () => {
       active = false;
       clearInterval(id);
