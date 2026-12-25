@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { CheckCircle2, XCircle, AlertTriangle, HelpCircle, ThumbsUp, ThumbsDown } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, HelpCircle, ThumbsUp, ThumbsDown, RotateCcw, Send } from "lucide-react";
 import { useGeo, useAuth } from "@/contexts";
 import { GroundTruthGameModal } from "./GroundTruthGameModal";
 import { awardServerXp } from "@/lib/xp-engine";
@@ -50,6 +50,10 @@ export function GroundTruthBoard() {
   const [voted, setVoted] = useState<Set<string>>(new Set());
   const [voting, setVoting] = useState<string | null>(null);
   const [xpNotice, setXpNotice] = useState<string>("");
+  const [newText, setNewText] = useState("");
+  const [newCategory, setNewCategory] = useState<Claim["category"]>("road");
+  const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const getDeviceId = (): string => {
     if (typeof window === "undefined") return "np-server";
@@ -62,48 +66,94 @@ export function GroundTruthBoard() {
   };
 
   const state = locationIntel?.state;
-  useEffect(() => {
-    if (!locationIntel?.lat || !locationIntel?.lng) return;
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const params = new URLSearchParams();
-        if (town) params.set("town", town);
-        if (state) params.set("state", state);
-        params.set("lat", String(locationIntel.lat));
-        params.set("lng", String(locationIntel.lng));
-        const res = await fetch(`/api/ground-truth/claims?${params.toString()}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (!cancelled) setClaims(data.claims ?? []);
-        }
-      } catch {
-        /* offline */
+
+  const loadClaims = async (manual = false) => {
+    if (manual) setRefreshing(true);
+    try {
+      const params = new URLSearchParams();
+      if (town) params.set("town", town);
+      if (state) params.set("state", state);
+      params.set("lat", String(locationIntel?.lat ?? 6.1241));
+      params.set("lng", String(locationIntel?.lng ?? 6.7748));
+      const res = await fetch(`/api/ground-truth/claims?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        setClaims(data.claims ?? []);
       }
-    };
-    load();
-    const t = setInterval(load, 60_000); // Gen Z refresh: 60s
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-    };
+    } catch {
+      /* offline */
+    } finally {
+      if (manual) setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadClaims(false);
+    const t = setInterval(() => void loadClaims(false), 60_000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [town, state, locationIntel?.lat, locationIntel?.lng]);
 
-  const vote = async (claimId: string, v: "confirm" | "deny") => {
-    if (voted.has(claimId) || voting) return;
-    setVoting(claimId);
+  const submitClaim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const txt = newText.trim();
+    if (txt.length < 4 || submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/ground-truth/claims", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: txt,
+          category: newCategory,
+          town: town || "Nigeria",
+          state: state || town || "Nigeria",
+          lat: locationIntel?.lat ?? 6.1241,
+          lng: locationIntel?.lng ?? 6.7748,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; claim?: Claim };
+      if (data.ok && data.claim) {
+        setClaims((prev) => [data.claim!, ...prev]);
+        setNewText("");
+        if (user) {
+          const xpRes = await awardServerXp(`gt_post:${data.claim.id}`, 15, { state, town });
+          if (xpRes.user) setUser(xpRes.user);
+          setXpNotice("+15 XP for reporting Ground Truth!");
+        } else {
+          setXpNotice("Ground Truth posted! Sign in at top to earn +15 XP.");
+        }
+      }
+    } catch {
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const vote = async (claim: Claim, v: "confirm" | "deny") => {
+    if (voted.has(claim.id) || voting) return;
+    setVoting(claim.id);
     try {
       const res = await fetch("/api/ground-truth/vote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ claimId, vote: v, deviceId: getDeviceId(), townLabel: town }),
+        body: JSON.stringify({
+          claimId: claim.id,
+          vote: v,
+          deviceId: getDeviceId(),
+          townLabel: claim.town || town,
+          claimText: claim.text,
+          category: claim.category,
+          confirmations: claim.confirmations,
+          denials: claim.denials,
+        }),
       });
       const data = await res.json();
-      if (data.ok) {
-        setClaims((cs) => cs.map((c) => (c.id === claimId ? data.claim : c)));
-        setVoted((s) => new Set(s).add(claimId));
+      if (data.ok && data.claim) {
+        setClaims((cs) => cs.map((c) => (c.id === claim.id ? { ...c, ...data.claim } : c)));
+        setVoted((s) => new Set(s).add(claim.id));
         if (user) {
-          const xpRes = await awardServerXp(`claim:${claimId}`, 10, { state, town });
+          const xpRes = await awardServerXp(`claim:${claim.id}`, 10, { state, town });
           if (xpRes.user) {
             setUser(xpRes.user);
             if ((xpRes.awarded ?? 0) > 0) setXpNotice(`+${xpRes.awarded} XP saved!`);
@@ -111,6 +161,8 @@ export function GroundTruthBoard() {
         } else {
           setXpNotice("Sign in at top to earn +10 XP per truth vote");
         }
+      } else if (data.error) {
+        setXpNotice(data.error);
       }
     } catch {
       /* ignore */
@@ -126,7 +178,7 @@ export function GroundTruthBoard() {
           <AlertTriangle className="mr-1.5 inline h-4 w-4" />
           Ground Truth Board
         </h3>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <GroundTruthGameModal
             intel={locationIntel}
             username={user?.username}
@@ -134,6 +186,15 @@ export function GroundTruthBoard() {
               if (xpEarned > 0) setXpNotice(`+${xpEarned} XP added to your account!`);
             }}
           />
+          <button
+            type="button"
+            onClick={() => void loadClaims(true)}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-1 font-mono text-[9px] font-bold text-amber-200 hover:bg-amber-500/20"
+          >
+            <RotateCcw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
+            {refreshing ? "SYNC" : "REFRESH"}
+          </button>
           <span className="text-[8px] text-slate-400">
             {town ? `${town} · ` : "All · "}trust-weighted
           </span>
@@ -147,9 +208,38 @@ export function GroundTruthBoard() {
       )}
 
       <p className="mt-1.5 text-[9px] leading-relaxed text-slate-400">
-        Real ground reports from members on the spot. Confirm what's true,
-        dispute what's not — every voice is a rotating alias, one vote per hour.
+        Real ground reports from members on the spot. Confirm what&apos;s true,
+        dispute what&apos;s not — every voice is a rotating alias, one vote per hour.
       </p>
+
+      {/* Post Live Ground Truth Claim */}
+      <form onSubmit={(e) => void submitClaim(e)} className="mt-2.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+        <select
+          value={newCategory}
+          onChange={(e) => setNewCategory(e.target.value as Claim["category"])}
+          className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-amber-200"
+        >
+          <option value="road">🛣️ Road</option>
+          <option value="shop-status">🏪 NEPA/Shop</option>
+          <option value="price">💰 Fuel/Price</option>
+          <option value="safety">🚨 Safety</option>
+          <option value="event">📣 Event</option>
+        </select>
+        <input
+          type="text"
+          value={newText}
+          onChange={(e) => setNewText(e.target.value)}
+          placeholder={`Report live truth in ${town || "your area"}...`}
+          className="min-w-[140px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+        />
+        <button
+          type="submit"
+          disabled={submitting || newText.trim().length < 4}
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1.5 font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-45"
+        >
+          <Send className="h-3 w-3" /> {submitting ? "..." : "REPORT"}
+        </button>
+      </form>
 
       <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
         {claims.length === 0 && (
@@ -206,14 +296,14 @@ export function GroundTruthBoard() {
               <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-white/5">
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => vote(c.id, "confirm")}
+                    onClick={() => vote(c, "confirm")}
                     disabled={voted.has(c.id) || voting !== null}
                     className="flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 font-mono text-[10px] font-bold uppercase text-emerald-300 transition hover:bg-emerald-500/25 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <ThumbsUp className="h-3 w-3" /> True
                   </button>
                   <button
-                    onClick={() => vote(c.id, "deny")}
+                    onClick={() => vote(c, "deny")}
                     disabled={voted.has(c.id) || voting !== null}
                     className="flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/15 px-3 py-1 font-mono text-[10px] font-bold uppercase text-rose-300 transition hover:bg-rose-500/25 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
                   >

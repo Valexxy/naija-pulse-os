@@ -17,38 +17,38 @@ export function GenZQuickDock() {
     >
       <button
         type="button"
-        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        onClick={() => scrollTo("#sec-pa")}
         className="inline-flex shrink-0 items-center gap-1 rounded-full bg-fuchsia-500/20 px-2.5 py-1 font-mono text-[10px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/35 transition"
       >
         <Sparkles className="h-3 w-3" /> AI PA
       </button>
       <button
         type="button"
-        onClick={() => scrollTo('[data-section="map"], .maplibregl-map')}
+        onClick={() => scrollTo("#sec-globe")}
         className="inline-flex shrink-0 items-center gap-1 rounded-full bg-cyan-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/30 transition"
       >
         <Compass className="h-3 w-3" /> 3D Map
       </button>
       <button
         type="button"
-        onClick={() => scrollTo('[data-section="emergency"], #sos-emergency')}
-        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-rose-200 hover:bg-rose-500/30 transition"
+        onClick={() => scrollTo("#sec-media")}
+        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/30 transition"
       >
-        <ShieldAlert className="h-3 w-3" /> 24/7 SOS
+        <Music className="h-3 w-3" /> Music/TV
       </button>
       <button
         type="button"
-        onClick={() => scrollTo('[data-section="xp-arena"]')}
+        onClick={() => scrollTo("#sec-arena")}
         className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-amber-200 hover:bg-amber-500/30 transition"
       >
         <Gamepad2 className="h-3 w-3" /> Arcade
       </button>
       <button
         type="button"
-        onClick={() => scrollTo('[data-section="media-hub"]')}
-        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/30 transition"
+        onClick={() => scrollTo("#sec-sos")}
+        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-rose-200 hover:bg-rose-500/30 transition"
       >
-        <Music className="h-3 w-3" /> Music/TV
+        <ShieldAlert className="h-3 w-3" /> 24/7 SOS
       </button>
       <Link
         href="/dashboard"

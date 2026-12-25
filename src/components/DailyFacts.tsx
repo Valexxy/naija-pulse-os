@@ -12,6 +12,7 @@ interface StateZone {
   zone: string;
   title: string;
   detail: string;
+  imageUrl?: string;
 }
 
 interface DailyFact {
@@ -115,17 +116,29 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
             exit={{ opacity: 0.35, y: -6 }}
             transition={{ duration: 0.35 }}
           >
-            <div className="relative overflow-hidden border-b border-white/10 bg-slate-950 bg-[radial-gradient(ellipse_at_top_right,_rgba(34,211,238,0.26),_transparent_55%),radial-gradient(ellipse_at_bottom_left,_rgba(168,85,247,0.22),_transparent_55%)] px-4 py-5">
+            <div className="relative h-48 sm:h-56 overflow-hidden border-b border-white/10 bg-slate-950 bg-[radial-gradient(ellipse_at_top_right,_rgba(34,211,238,0.26),_transparent_55%),radial-gradient(ellipse_at_bottom_left,_rgba(168,85,247,0.22),_transparent_55%)] px-4 py-4 flex flex-col justify-end">
+              {(activeZone.imageUrl || fact.imageUrl) && (
+                <img
+                  key={activeZone.imageUrl || fact.imageUrl}
+                  src={activeZone.imageUrl || fact.imageUrl}
+                  alt={`${activeZone.zone}, ${fact.state}`}
+                  className="absolute inset-0 h-full w-full object-cover opacity-75 transition-opacity duration-500"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = "none";
+                  }}
+                />
+              )}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/55 to-transparent" />
               <div className="relative z-10">
                 <div className="mb-1.5 flex items-center gap-2">
-                  <span className="rounded bg-cyan-500/30 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-cyan-100 backdrop-blur-sm">
+                  <span className="rounded bg-cyan-500/35 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-cyan-100 backdrop-blur-sm">
                     📍 {activeZone.zone}
                   </span>
-                  <span className="rounded bg-emerald-500/25 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-100 backdrop-blur-sm">
+                  <span className="rounded bg-emerald-500/30 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-100 backdrop-blur-sm">
                     {fact.state}
                   </span>
                 </div>
-                <h4 className="font-mono text-lg font-extrabold text-white drop-shadow">
+                <h4 className="font-mono text-base sm:text-lg font-extrabold text-white drop-shadow">
                   {activeZone.title}
                 </h4>
               </div>
