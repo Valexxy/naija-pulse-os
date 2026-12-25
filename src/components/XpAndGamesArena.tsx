@@ -18,28 +18,35 @@ interface LeaderboardEntry {
   state: string;
 }
 
-const DAILY_TRIVIA = [
+interface DynamicTrivia {
+  id: string;
+  q: string;
+  options: string[];
+  answer: number;
+  fact?: string;
+  tag?: string;
+}
+
+const FALLBACK_TRIVIA: DynamicTrivia[] = [
   {
+    id: "tr-fallback-1",
     q: "Which Nigerian city hosts the famous Onitsha Main Market, one of West Africa's largest commercial hubs?",
     options: ["Awka", "Onitsha", "Nnewi", "Enugu"],
     answer: 1,
+    fact: "Onitsha Main Market is one of West Africa's largest commercial hubs.",
+    tag: "ANAMBRA · COMMERCE",
   },
   {
+    id: "tr-fallback-2",
     q: "What is the standard time zone across all 36 Nigerian states and FCT Abuja?",
     options: ["GMT +0", "WAT (UTC +1)", "CAT (UTC +2)", "EAT (UTC +3)"],
     answer: 1,
-  },
-  {
-    q: "How many Local Government Areas (LGAs) are in Nigeria in total?",
-    options: ["540", "774", "360", "612"],
-    answer: 1,
-  },
-  {
-    q: "Which Nigerian toll-free emergency number works on every SIM nationwide?",
-    options: ["911", "112", "999", "119"],
-    answer: 1,
+    fact: "Nigeria operates on West Africa Time (WAT, UTC+1).",
+    tag: "NIGERIA · TIME",
   },
 ];
+
+const SEEN_TRIVIA_KEY = "np_seen_trivia_ids_v1";
 
 export function XpAndGamesArena() {
   const { locationIntel } = useGeo();
@@ -52,11 +59,55 @@ export function XpAndGamesArena() {
 
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [authNotice, setAuthNotice] = useState<string>("");
+  const [triviaList, setTriviaList] = useState<DynamicTrivia[]>(FALLBACK_TRIVIA);
+  const [triviaIdx, setTriviaIdx] = useState(0);
   const [quizChoice, setQuizChoice] = useState<number | null>(null);
-  const [quizAwarded, setQuizAwarded] = useState(false);
+  const [loadingTrivia, setLoadingTrivia] = useState(false);
 
-  const dayIdx = new Date().getUTCDate() % DAILY_TRIVIA.length;
-  const trivia = DAILY_TRIVIA[dayIdx];
+  const trivia = triviaList[triviaIdx % triviaList.length] || FALLBACK_TRIVIA[0];
+
+  const fetchDynamicTrivia = async () => {
+    setLoadingTrivia(true);
+    try {
+      const seen: string[] = JSON.parse(localStorage.getItem(SEEN_TRIVIA_KEY) || "[]");
+      const lat = locationIntel?.lat ?? 6.1241;
+      const lng = locationIntel?.lng ?? 6.7748;
+      const qs = new URLSearchParams({
+        lat: String(lat),
+        lng: String(lng),
+        town,
+        state,
+        excludeIds: seen.slice(-40).join(","),
+      });
+      const res = await fetch(`/api/arcade-questions?${qs.toString()}`);
+      if (res.ok) {
+        const d = (await res.json()) as {
+          ok?: boolean;
+          trivia?: Array<{ id: string; q: string; options: string[]; answerIdx: number; fact?: string; tag?: string }>;
+        };
+        if (d.ok && Array.isArray(d.trivia) && d.trivia.length > 0) {
+          setTriviaList(
+            d.trivia.map((t) => ({
+              id: t.id,
+              q: t.q,
+              options: t.options,
+              answer: t.answerIdx,
+              fact: t.fact,
+              tag: t.tag,
+            }))
+          );
+          setTriviaIdx(0);
+          setQuizChoice(null);
+        }
+      }
+    } catch {}
+    setLoadingTrivia(false);
+  };
+
+  useEffect(() => {
+    void fetchDynamicTrivia();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [town, state, locationIntel?.lat, locationIntel?.lng]);
 
   const loadLeaderboard = async () => {
     try {
@@ -109,21 +160,35 @@ export function XpAndGamesArena() {
   const handleTriviaPick = async (idx: number) => {
     if (quizChoice !== null) return;
     setQuizChoice(idx);
+    try {
+      const seen: string[] = JSON.parse(localStorage.getItem(SEEN_TRIVIA_KEY) || "[]");
+      if (!seen.includes(trivia.id)) {
+        localStorage.setItem(SEEN_TRIVIA_KEY, JSON.stringify([...seen, trivia.id].slice(-60)));
+      }
+    } catch {}
     const correct = idx === trivia.answer;
     if (correct) {
       try {
         confetti({ particleCount: 45, spread: 70, origin: { y: 0.72 } });
       } catch {}
     }
-    if (user && !quizAwarded) {
-      const res = await awardServerXp(`trivia:${watClock.dateKey}`, correct ? 35 : 10, { state, town });
+    if (user) {
+      const res = await awardServerXp(`trivia:${trivia.id}`, correct ? 35 : 10, { state, town });
       if (res.user) {
         setUser(res.user);
-        setQuizAwarded(true);
         void loadLeaderboard();
       }
     } else if (!user) {
       setAuthNotice("Sign in at top to bank your +35 XP trivia reward!");
+    }
+  };
+
+  const nextTrivia = () => {
+    setQuizChoice(null);
+    if (triviaIdx + 1 >= triviaList.length) {
+      void fetchDynamicTrivia();
+    } else {
+      setTriviaIdx((i) => i + 1);
     }
   };
 
@@ -271,14 +336,14 @@ export function XpAndGamesArena() {
           </div>
         </div>
 
-        {/* 2. Daily Naija Pulse Trivia Game (+35 XP) */}
-        <div className="rounded-xl border border-fuchsia-500/30 bg-slate-950/85 p-3 lg:col-span-4 space-y-2">
-          <div className="flex items-center justify-between font-mono text-[10px] font-bold text-fuchsia-300 uppercase">
-            <span className="inline-flex items-center gap-1">
-              <Sparkles className="h-3.5 w-3.5" />
-              DAILY NAIJA TRIVIA
+        {/* 2. Coordinate-Aware Naija Pulse Trivia Game (+35 XP) */}
+        <div className="min-w-0 rounded-xl border border-fuchsia-500/30 bg-slate-950/85 p-3 lg:col-span-4 space-y-2">
+          <div className="flex items-center justify-between gap-1 font-mono text-[10px] font-bold text-fuchsia-300 uppercase">
+            <span className="inline-flex items-center gap-1 truncate">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              {trivia.tag || "NAIJA TRIVIA"}
             </span>
-            <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[8px] text-fuchsia-200">+35 XP</span>
+            <span className="shrink-0 rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[8px] text-fuchsia-200">+35 XP</span>
           </div>
           <p className="text-[11px] font-semibold text-white leading-snug">{trivia.q}</p>
           <div className="grid grid-cols-2 gap-1.5 font-mono text-[9px]">
@@ -292,7 +357,7 @@ export function XpAndGamesArena() {
               }
               return (
                 <button
-                  key={opt}
+                  key={`${trivia.id}-${opt}-${idx}`}
                   type="button"
                   disabled={quizChoice !== null}
                   onClick={() => void handleTriviaPick(idx)}
@@ -304,11 +369,21 @@ export function XpAndGamesArena() {
             })}
           </div>
           {quizChoice !== null && (
-            <p className="font-mono text-[9px] text-cyan-300">
-              {quizChoice === trivia.answer
-                ? "🔥 Sharp! Correct answer (+35 XP)!"
-                : `💡 Answer: ${trivia.options[trivia.answer]} (+10 XP participation)`}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <p className="font-mono text-[9px] text-cyan-300 flex-1">
+                {quizChoice === trivia.answer
+                  ? `🔥 Sharp! ${trivia.fact || "Correct (+35 XP)!"}`
+                  : `💡 ${trivia.options[trivia.answer]} — ${trivia.fact || "+10 XP"}`}
+              </p>
+              <button
+                type="button"
+                disabled={loadingTrivia}
+                onClick={nextTrivia}
+                className="shrink-0 rounded-lg bg-fuchsia-500/25 border border-fuchsia-400/40 px-2.5 py-1 font-mono text-[9px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/40"
+              >
+                {loadingTrivia ? "LOADING..." : "NEXT →"}
+              </button>
+            </div>
           )}
         </div>
 
