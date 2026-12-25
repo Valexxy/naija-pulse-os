@@ -57,6 +57,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
   const [dateFilter, setDateFilter] = useState<"ALL" | "TODAY" | "YESTERDAY" | "BACKDATE">("ALL");
   const [regionScope, setRegionScope] = useState<"NIGERIA" | "INTERNATIONAL">("NIGERIA");
   const [intlNews, setIntlNews] = useState<NewsIntelItem[]>([]);
+  const [topicNews, setTopicNews] = useState<Record<string, NewsIntelItem[]>>({});
   const [expanded, setExpanded] = useState(false);
   const [sectionCollapsed, setSectionCollapsed] = useState(false);
   const [openArticleIds, setOpenArticleIds] = useState<Record<string, boolean>>({});
@@ -67,6 +68,31 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
       if (res.ok) {
         const d = await res.json();
         setIntlNews(d.news ?? []);
+      }
+    } catch {}
+  }, []);
+
+  const loadTopic = useCallback(async (topic: string, scopeVal: "NIGERIA" | "INTERNATIONAL") => {
+    if (topic === "ALL") return;
+    try {
+      const qMap: Record<string, string> = {
+        BREAKING: "breaking news",
+        BUSINESS: "business economy",
+        TECH: "technology AI startup",
+        SPORTS: "football sports",
+        GIST: "entertainment celebrity gist",
+        HUSTLE: "jobs remote work startups",
+        HEALTH: "health medical",
+        FX: "naira dollar exchange rate CBN",
+        WAVE: "afrobeats music viral trending",
+      };
+      const q = qMap[topic] || topic;
+      const res = await fetch(`/api/news?q=${encodeURIComponent(q)}&scope=${scopeVal === "INTERNATIONAL" ? "intl" : "nigeria"}`);
+      if (res.ok) {
+        const d = await res.json();
+        if (Array.isArray(d.news) && d.news.length > 0) {
+          setTopicNews((prev) => ({ ...prev, [`${scopeVal}:${topic}`]: d.news }));
+        }
       }
     } catch {}
   }, []);
@@ -115,37 +141,50 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
 
   const now = Date.now();
   const basePool = regionScope === "INTERNATIONAL" && intlNews.length > 0 ? intlNews : news;
-  // Today-first ordering: today's items first, then newest published
-  // FILTER: only keep items that have a real imageUrl (no Picsum fallback)
-  const hasIntlImages = regionScope === "INTERNATIONAL" && basePool.some((n) => n.imageUrl && !imgFailed.has(n.id));
-  const rankedNews = [...basePool]
-    .filter((n) => (regionScope === "INTERNATIONAL" && !hasIntlImages ? !imgFailed.has(n.id) : n.imageUrl && !imgFailed.has(n.id)))
-    .filter((n) => {
-      if (niche === "ALL") return true;
-      if (n.category === niche) return true;
-      const text = `${n.title} ${n.pidginSummary} ${n.source}`.toLowerCase();
-      const kwMap: Record<string, RegExp> = {
-        BREAKING: /breaking|urgent|alert|president|senate|fg|governor|election|war|summit/,
-        BUSINESS: /bank|market|economy|trade|oil|naira|bn|stock|invest|commercial|gdp|inflation/,
-        TECH: /tech|ai|software|startup|cyber|digital|app|google|apple|crypto|blockchain/,
-        SPORTS: /football|afcon|super eagles|premier league|fifa|goal|match|coach|sport|olympic/,
-        HEALTH: /health|hospital|who|medical|vaccine|disease|clinic|doctor/,
-      };
-      return kwMap[niche]?.test(text) ?? false;
-    })
-    .filter((n) => {
-      if (dateFilter === "ALL") return true;
-      const ageHrs = (now - new Date(n.publishedAt).getTime()) / 3600000;
-      if (dateFilter === "TODAY") return ageHrs <= 24;
-      if (dateFilter === "YESTERDAY") return ageHrs > 24 && ageHrs <= 48;
-      return ageHrs > 48;
-    })
-    .sort((a, b) => {
+  const topicKey = `${regionScope}:${niche}`;
+  const topicPool = niche !== "ALL" && topicNews[topicKey]?.length ? [...basePool, ...topicNews[topicKey]] : basePool;
+
+  const matchesNiche = (n: NewsIntelItem) => {
+    if (niche === "ALL") return true;
+    if ((n.category || "").toUpperCase() === niche) return true;
+    const text = `${n.title} ${n.pidginSummary} ${n.source}`.toLowerCase();
+    const kwMap: Record<string, RegExp> = {
+      BREAKING: /breaking|urgent|alert|president|senate|fg|governor|election|war|summit|tinubu|police/,
+      BUSINESS: /bank|market|economy|trade|oil|naira|bn|stock|invest|commercial|gdp|inflation|cbn|dangote/,
+      TECH: /tech|ai|software|startup|cyber|digital|app|google|apple|crypto|blockchain|fintech|paystack|opay/,
+      SPORTS: /football|afcon|super eagles|premier league|fifa|goal|match|coach|sport|olympic|osimhen|arsenal|chelsea/,
+      GIST: /gist|viral|tiktok|instagram|bbnaija|nollywood|wizkid|burna|davido|celebrity|drama|trending/,
+      HUSTLE: /job|remote|hustle|freelance|grant|scholarship|internship|career|business|side hustle|nysc/,
+      HEALTH: /health|hospital|who|medical|vaccine|disease|clinic|doctor|wellness|nafdac/,
+      FX: /naira|dollar|usd|ngn|fx|exchange|cbn|forex|rate|aboki|crypto|usdt|btc/,
+      WAVE: /music|afrobeats|song|album|concert|festival|detty|club|vibe|dj|radio|wave/,
+    };
+    return kwMap[niche]?.test(text) ?? false;
+  };
+
+  const matchesDate = (n: NewsIntelItem) => {
+    if (dateFilter === "ALL") return true;
+    const ageHrs = (now - new Date(n.publishedAt).getTime()) / 3600000;
+    if (dateFilter === "TODAY") return ageHrs <= 24;
+    if (dateFilter === "YESTERDAY") return ageHrs > 24 && ageHrs <= 48;
+    return ageHrs > 48;
+  };
+
+  const sortNews = (arr: NewsIntelItem[]) =>
+    [...arr].sort((a, b) => {
       const at = now - new Date(a.publishedAt).getTime() <= 24 * 60 * 60 * 1000 ? 1 : 0;
       const bt = now - new Date(b.publishedAt).getTime() <= 24 * 60 * 60 * 1000 ? 1 : 0;
       if (at !== bt) return bt - at;
       return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
     });
+
+  const withImages = sortNews(
+    topicPool.filter((n) => n.imageUrl && !imgFailed.has(n.id) && matchesNiche(n) && matchesDate(n))
+  );
+  const withoutImageRequirement = sortNews(
+    topicPool.filter((n) => !imgFailed.has(n.id) && matchesNiche(n) && matchesDate(n))
+  );
+  const rankedNews = withImages.length >= 2 ? withImages : withoutImageRequirement.length > 0 ? withoutImageRequirement : sortNews(topicPool).slice(0, 4);
   const todayCount = basePool.filter((n) => now - new Date(n.publishedAt).getTime() <= 24 * 60 * 60 * 1000).length;
   const items = expanded ? rankedNews : rankedNews.slice(0, 4);
 
@@ -217,9 +256,14 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
             <button
               key={c}
               type="button"
-              onClick={() => setNiche(c)}
+              onClick={() => {
+                setNiche(c);
+                if (c !== "ALL" && !topicNews[`${regionScope}:${c}`]) {
+                  void loadTopic(c, regionScope);
+                }
+              }}
               className={`rounded-lg px-2 py-1 font-bold ${
-                niche === c ? "bg-cyan-500/25 text-cyan-200" : "text-slate-400 hover:text-white"
+                niche === c ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/40" : "text-slate-400 hover:text-white"
               }`}
             >
               {c}

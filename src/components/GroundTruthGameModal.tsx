@@ -81,10 +81,8 @@ export function GroundTruthGameModal({
     } catch {}
   }, []);
 
-  if (!open || !question) return null;
-
   const handlePick = async (opt: { id: string; label: string; crowdKind: string }) => {
-    if (answeredLabel) return;
+    if (!question || answeredLabel) return;
     if (!user) {
       setAuthWarn(true);
       return;

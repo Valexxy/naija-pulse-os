@@ -225,6 +225,8 @@ export function LiveNigeriaMap({
   const [storyStatus, setStoryStatus] = useState<string>("");
   const [searchQ, setSearchQ] = useState("");
   const [selectedPin, setSelectedPin] = useState<SelectedPin | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [mapRetryKey, setMapRetryKey] = useState(0);
   const [trafficStats, setTrafficStats] = useState({ holdUpPct: 18, avgSpeedKmh: 42, roads: 0 });
   const [trafficRoads, setTrafficRoads] = useState<TrafficRoad[]>([]);
   const [telemetry, setTelemetry] = useState<TelemetryLayersPayload>({ kpIndex: 2.3, solarStatus: "QUIET · GPS STABLE" });
@@ -396,6 +398,21 @@ export function LiveNigeriaMap({
           features,
         });
       }
+      if (map.getSource("route-endpoints-source")) {
+        const epFeatures: GeoJSON.Feature[] = [];
+        if (primaryCoords && primaryCoords.length >= 2) {
+          const start = primaryCoords[0];
+          const end = primaryCoords[primaryCoords.length - 1];
+          epFeatures.push(
+            { type: "Feature", properties: { kind: "start", color: "#22d3ee" }, geometry: { type: "Point", coordinates: start } },
+            { type: "Feature", properties: { kind: "end", color: "#f43f5e" }, geometry: { type: "Point", coordinates: end } }
+          );
+        }
+        (map.getSource("route-endpoints-source") as maplibregl.GeoJSONSource).setData({
+          type: "FeatureCollection",
+          features: epFeatures,
+        });
+      }
       const allCoords = [...(primaryCoords ?? []), ...(bypassCoords ?? [])].filter(
         (c) => Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1])
       );
@@ -514,7 +531,10 @@ export function LiveNigeriaMap({
       if (map.getLayer("subsea-stations-layer")) map.setLayoutProperty("subsea-stations-layer", "visibility", showCables ? "visible" : "none");
       if (map.getLayer("satellites-layer")) map.setLayoutProperty("satellites-layer", "visibility", showSats ? "visible" : "none");
       if (map.getLayer("satellites-footprint-layer")) map.setLayoutProperty("satellites-footprint-layer", "visibility", showSats ? "visible" : "none");
-      if (map.getLayer("buildings-3d-layer")) map.setLayoutProperty("buildings-3d-layer", "visibility", show3D ? "visible" : "none");
+      if (map.getLayer("buildings-3d-layer")) {
+        map.setLayoutProperty("buildings-3d-layer", "visibility", show3D ? "visible" : "none");
+      }
+      map.easeTo({ pitch: show3D ? 50 : 0, duration: 450 });
       if (map.getLayer("cell-5g-heat-layer")) map.setLayoutProperty("cell-5g-heat-layer", "visibility", show5G ? "visible" : "none");
       if (map.getLayer("vibes-heat-layer")) map.setLayoutProperty("vibes-heat-layer", "visibility", showVibes ? "visible" : "none");
       if (map.getLayer("hazards-layer")) map.setLayoutProperty("hazards-layer", "visibility", showHazards ? "visible" : "none");
@@ -548,6 +568,8 @@ export function LiveNigeriaMap({
 
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
+    let disposed = false;
+    setMapError(null);
 
     // Turbopack inlines the ESM bundle; map tile rendering falls back to main thread
     // when no worker URL is available (prevents "Worker failed to load" 404s).
@@ -674,7 +696,21 @@ export function LiveNigeriaMap({
       console.error(`[map:${label}]`, e?.error ?? e ?? e);
     };
     map.on("error", (e: any) => handleMapError(e, "map"));
-    map.on("error", (e: any) => handleMapError(e, "load"));
+    const canvasEl = map.getCanvas();
+    const onContextLost = (ev: Event) => {
+      if (disposed) return;
+      ev.preventDefault();
+      setMapError("3D WebGL context paused — tap Reload Map to restore.");
+    };
+    const onContextRestored = () => {
+      if (disposed) return;
+      setMapError(null);
+      try {
+        map.resize();
+      } catch {}
+    };
+    canvasEl?.addEventListener("webglcontextlost", onContextLost);
+    canvasEl?.addEventListener("webglcontextrestored", onContextRestored);
 
     // Restore console after MapLibre's initial worker error (if any) is done
     setTimeout(() => {
@@ -730,6 +766,88 @@ export function LiveNigeriaMap({
       addCyberLayer("cyber-grid-layer", ["==", ["get", "weight"], "minor"], 0.55, 0.14);
       } catch (e) {
         console.error("[map:cyber-grid] failed to add grid layers:", e);
+      }
+
+      // Real 3D Extruded Buildings via OpenFreeMap (resilient: wrapped in try/catch so raster map never fails)
+      try {
+        if (!map.getSource("openfreemap-3d")) {
+          map.addSource("openfreemap-3d", {
+            type: "vector",
+            url: "https://tiles.openfreemap.org/planet",
+          });
+        }
+        if (!map.getLayer("nigeria-vector-roads")) {
+          map.addLayer({
+            id: "nigeria-vector-roads",
+            type: "line",
+            source: "openfreemap-3d",
+            "source-layer": "transportation",
+            minzoom: 8,
+            paint: {
+              "line-color": [
+                "match",
+                ["get", "class"],
+                "motorway", "#22d3ee",
+                "trunk", "#38bdf8",
+                "primary", "#0ea5e9",
+                "secondary", "#1e40af",
+                "#334155",
+              ],
+              "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.7, 13, 1.8, 17, 3.8],
+              "line-opacity": 0.65,
+            },
+          });
+        }
+        if (!map.getLayer("nigeria-vector-street-labels")) {
+          map.addLayer({
+            id: "nigeria-vector-street-labels",
+            type: "symbol",
+            source: "openfreemap-3d",
+            "source-layer": "transportation_name",
+            minzoom: 13,
+            layout: {
+              "symbol-placement": "line",
+              "text-field": ["coalesce", ["get", "name:en"], ["get", "name"], ""],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 13, 10, 17, 13],
+              "text-max-angle": 30,
+            },
+            paint: {
+              "text-color": "#cbd5e1",
+              "text-halo-color": "#020617",
+              "text-halo-width": 1.4,
+            },
+          });
+        }
+        if (!map.getLayer("buildings-3d-layer")) {
+          map.addLayer({
+            id: "buildings-3d-layer",
+            type: "fill-extrusion",
+            source: "openfreemap-3d",
+            "source-layer": "building",
+            minzoom: 13,
+            layout: {
+              visibility: show3D ? "visible" : "none",
+            },
+            paint: {
+              "fill-extrusion-color": [
+                "interpolate",
+                ["linear"],
+                ["coalesce", ["get", "render_height"], 10],
+                0,
+                "#0f172a",
+                25,
+                "#1e3a5f",
+                60,
+                "#0891b2",
+              ],
+              "fill-extrusion-height": ["coalesce", ["get", "render_height"], 10],
+              "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+              "fill-extrusion-opacity": 0.78,
+            },
+          });
+        }
+      } catch (e) {
+        console.warn("[map:3d-buildings] optional 3D vector layer skipped:", e);
       }
 
       const globalLinks = [
@@ -805,6 +923,19 @@ export function LiveNigeriaMap({
         source: "active-route-source",
         filter: ["==", ["get", "kind"], "primary"],
         paint: { "line-color": "#10b981", "line-width": 5.5, "line-opacity": 0.95 },
+      });
+      map.addSource("route-endpoints-source", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "route-endpoints-ring",
+        type: "circle",
+        source: "route-endpoints-source",
+        paint: { "circle-radius": 12, "circle-color": "rgba(16,185,129,0.2)", "circle-stroke-width": 2, "circle-stroke-color": ["get", "color"] },
+      });
+      map.addLayer({
+        id: "route-endpoints-core",
+        type: "circle",
+        source: "route-endpoints-source",
+        paint: { "circle-radius": 5.5, "circle-color": ["get", "color"], "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" },
       });
 
       // #2 Submarine Cables & Landing Stations
@@ -1168,6 +1299,9 @@ export function LiveNigeriaMap({
     mapRef.current = map;
 
     return () => {
+      disposed = true;
+      canvasEl?.removeEventListener("webglcontextlost", onContextLost);
+      canvasEl?.removeEventListener("webglcontextrestored", onContextRestored);
       clearInterval(vehicleTimer);
       clearInterval(animTimer);
       liveFlightMarkersRef.current.forEach((fl) => fl.marker.remove());
@@ -1175,7 +1309,7 @@ export function LiveNigeriaMap({
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [mapRetryKey]);
 
   // Reactive sync of live aircraft markers whenever `flights` updates (never destroys the map!)
   useEffect(() => {
@@ -1358,9 +1492,24 @@ export function LiveNigeriaMap({
       {/* CLEAN UNOBSTRUCTED MAP CANVAS */}
       <div className="relative h-[460px] w-full overflow-hidden rounded-2xl border border-cyan-500/35 bg-[#030b1c] shadow-[0_0_40px_rgba(6,182,212,0.18)]">
         <div ref={mapContainerRef} className="h-full w-full" />
+        {mapError && (
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-4 text-center backdrop-blur-md">
+            <p className="font-mono text-xs text-amber-300">{mapError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setMapError(null);
+                setMapRetryKey((k) => k + 1);
+              }}
+              className="rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-3 py-1.5 font-mono text-xs font-bold text-cyan-200 hover:bg-cyan-500/30"
+            >
+              RELOAD 3D MAP
+            </button>
+          </div>
+        )}
 
         {/* TOP-LEFT COMPACT SEARCH BAR (offset right of visible zoom controls) */}
-        <div className="pointer-events-auto absolute left-12 top-2.5 z-20 flex w-[210px] flex-col gap-1 sm:w-[260px]">
+        <div className="pointer-events-auto absolute left-12 top-2.5 z-20 flex w-[calc(100%-3.5rem)] max-w-[260px] flex-col gap-1">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cyan-300" />
             <input
@@ -1445,7 +1594,7 @@ export function LiveNigeriaMap({
 
         {/* SELECTED PIN / HOLD-UP INSPECTOR & REAL-TIME RE-ROUTING */}
         {selectedPin && (
-          <div className="pointer-events-auto absolute left-3 bottom-24 z-20 w-[265px] rounded-xl border border-cyan-400/45 bg-slate-950/92 p-2.5 font-mono text-[9px] text-white shadow-2xl backdrop-blur-xl sm:w-[300px]">
+          <div className="pointer-events-auto absolute left-3 bottom-24 z-20 w-[min(265px,calc(100vw-2.5rem))] rounded-xl border border-cyan-400/45 bg-slate-950/92 p-2.5 font-mono text-[9px] text-white shadow-2xl backdrop-blur-xl sm:w-[300px]">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="truncate text-[10px] font-bold text-cyan-200">{selectedPin.title}</div>
@@ -1577,10 +1726,10 @@ export function LiveNigeriaMap({
         </div>
       </div>
 
-      {/* CLEAN BENTO TELEMETRY & LIVE AGENT CHAT GRID BELOW THE MAP */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      {/* CLEAN BENTO TELEMETRY GRID BELOW THE MAP */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
         {/* 1. LIVE AIRSPACE */}
-        <div className="rounded-2xl border border-amber-400/30 bg-slate-950/90 p-3 shadow-xl">
+        <div className="min-w-0 rounded-2xl border border-amber-400/30 bg-slate-950/90 p-3 shadow-xl">
           <div className="flex items-center justify-between border-b border-white/10 pb-1.5 font-mono text-[10px] font-bold text-white">
             <span>✈ Live Airspace</span>
             <div className="flex items-center gap-1">
@@ -1619,7 +1768,7 @@ export function LiveNigeriaMap({
         </div>
 
         {/* 2. MARITIME SHIPS */}
-        <div className="rounded-2xl border border-cyan-400/30 bg-slate-950/90 p-3 shadow-xl">
+        <div className="min-w-0 rounded-2xl border border-cyan-400/30 bg-slate-950/90 p-3 shadow-xl">
           <div className="flex items-center justify-between border-b border-white/10 pb-1.5 font-mono text-[10px] font-bold text-white">
             <span>🚢 Maritime Ships</span>
             <div className="flex items-center gap-1">
@@ -1663,40 +1812,6 @@ export function LiveNigeriaMap({
             ))}
           </div>
         </div>
-
-        {/* 3. SOLAR WEATHER (GPS STABILITY) + PINPOINT / BUILDING INSPECTOR */}
-        <div className="flex flex-col justify-between gap-2 rounded-2xl border border-fuchsia-400/30 bg-slate-950/90 p-3 font-mono shadow-xl">
-          <div className="flex items-center justify-between border-b border-white/10 pb-1.5 text-[10px]">
-            <span className="font-bold text-fuchsia-300" title="Higher Kp = more space weather; weak Kp (0–2) keeps your GPS/satellite lock stable">
-              ☀ SOLAR WX {telemetry.kpIndex ?? 2.3} (GPS STABLE)
-            </span>
-            <span className="text-[8px] text-slate-400">low sun interference → your GPS lock is accurate</span>
-          {selectedPin ? (
-            <div className="space-y-1.5">
-              <div className="flex items-start justify-between gap-1">
-                <div className="min-w-0">
-                  <div className="truncate text-[10px] font-bold text-white">{selectedPin.title}</div>
-                  <div className="truncate text-[8px] text-cyan-300">{selectedPin.subtitle}</div>
-                </div>
-                <button type="button" onClick={() => setSelectedPin(null)} className="text-slate-400 hover:text-white">
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-1">
-                {selectedPin.metrics.map(([k, v]) => (
-                  <div key={k} className="rounded-lg bg-white/5 px-1.5 py-1">
-                    <div className="text-[7px] text-slate-400">{k}</div>
-                    <div className="truncate text-[8px] font-bold text-amber-200">{v}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="py-2 text-[9px] text-slate-400">
-              📍 Active Area: <strong className="text-white">{city}, {state}</strong> — click any building, plane, ship, or agent beacon on the map to inspect full details.
-            </div>
-          )}
-        </div>
       </div>
 
       {/* LIVE TRAFFIC TRACKER + ROUTE & BYPASS ENGINE */}
@@ -1713,7 +1828,6 @@ export function LiveNigeriaMap({
         onDrawRoute={drawRouteOnMap}
         onRefresh={() => void fetchTrafficFor(touchedPoint?.lat ?? 6.124, touchedPoint?.lng ?? 6.775)}
       />
-    </div>
     </div>
   );
 }

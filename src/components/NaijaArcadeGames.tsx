@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { Flame, Shield, Trophy, Zap, RotateCcw, Crown } from "lucide-react";
+import { useGeo } from "@/contexts";
 
 interface NaijaArcadeGamesProps {
   town?: string;
@@ -39,20 +40,24 @@ interface ZoneNode {
   isChokepoint?: boolean;
 }
 
-const INITIAL_ZONES = (town: string): ZoneNode[] => [
-  { id: 0, name: town || "Atani", owner: "YOU", power: 4, isChokepoint: true },
-  { id: 1, name: "Okpoko", owner: "NEUTRAL", power: 2 },
-  { id: 2, name: "Upper Iweka", owner: "RIVAL", power: 4, isChokepoint: true },
-  { id: 3, name: "Fegge", owner: "NEUTRAL", power: 3 },
+const INITIAL_ZONES = (town: string, stateName: string): ZoneNode[] => [
+  { id: 0, name: town || "Home Base", owner: "YOU", power: 4, isChokepoint: true },
+  { id: 1, name: `${town} North`, owner: "NEUTRAL", power: 2 },
+  { id: 2, name: `${stateName} Express`, owner: "RIVAL", power: 4, isChokepoint: true },
+  { id: 3, name: "Tech Hub", owner: "NEUTRAL", power: 3 },
   { id: 4, name: "Main Market", owner: "RIVAL", power: 5, isChokepoint: true },
-  { id: 5, name: "Head Bridge", owner: "NEUTRAL", power: 3 },
-  { id: 6, name: "Ogbaru", owner: "YOU", power: 3 },
-  { id: 7, name: "Owerri Rd", owner: "NEUTRAL", power: 2 },
-  { id: 8, name: "Awka Gate", owner: "RIVAL", power: 3 },
+  { id: 5, name: "Transit Gate", owner: "NEUTRAL", power: 3 },
+  { id: 6, name: `${town} South`, owner: "YOU", power: 3 },
+  { id: 7, name: "Civic Center", owner: "NEUTRAL", power: 2 },
+  { id: 8, name: `${stateName} Plaza`, owner: "RIVAL", power: 3 },
 ];
 
+const SEEN_GIST_KEY = "np_seen_gist_ids_v1";
+
 export function NaijaArcadeGames({ town = "Atani", stateName = "Anambra", onAwardXp }: NaijaArcadeGamesProps) {
+  const { locationIntel } = useGeo();
   const [activeGame, setActiveGame] = useState<"GIST" | "COMMANDER">("GIST");
+  const [gistPool, setGistPool] = useState<GistClaim[]>(GIST_POOL);
 
   // --- GIST HUNTER STATE ---
   const [gistPlaying, setGistPlaying] = useState(false);
@@ -62,6 +67,45 @@ export function NaijaArcadeGames({ town = "Atani", stateName = "Anambra", onAwar
   const [gistStreak, setGistStreak] = useState(0);
   const [gistFeedback, setGistFeedback] = useState<string | null>(null);
   const [gistDone, setGistDone] = useState(false);
+
+  const loadFreshGist = useCallback(async () => {
+    try {
+      const seen: string[] = JSON.parse(localStorage.getItem(SEEN_GIST_KEY) || "[]");
+      const lat = locationIntel?.lat ?? 6.1241;
+      const lng = locationIntel?.lng ?? 6.7748;
+      const t = locationIntel?.town || locationIntel?.city || town;
+      const st = (locationIntel?.state || stateName).replace(/\s+state$/i, "").trim();
+      const qs = new URLSearchParams({
+        lat: String(lat),
+        lng: String(lng),
+        town: t,
+        state: st,
+        excludeIds: seen.slice(-40).join(","),
+      });
+      const res = await fetch(`/api/arcade-questions?${qs.toString()}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        ok?: boolean;
+        gist?: Array<{ id: string; claim: string; isTrue: boolean; region: string; explain: string }>;
+      };
+      if (data.ok && Array.isArray(data.gist) && data.gist.length > 0) {
+        setGistPool(
+          data.gist.map((g) => ({
+            id: g.id,
+            text: g.claim,
+            isTrue: g.isTrue,
+            tag: g.region,
+            explanation: g.explain,
+          }))
+        );
+        setGistIdx(0);
+      }
+    } catch {}
+  }, [locationIntel?.lat, locationIntel?.lng, locationIntel?.town, locationIntel?.city, locationIntel?.state, town, stateName]);
+
+  useEffect(() => {
+    void loadFreshGist();
+  }, [loadFreshGist]);
 
   const finishGist = useCallback(async (finalScore: number) => {
     setGistPlaying(false);
@@ -86,15 +130,23 @@ export function NaijaArcadeGames({ town = "Atani", stateName = "Anambra", onAwar
     setGistScore(0);
     setGistStreak(0);
     setGistTime(30);
-    setGistIdx(Math.floor(Math.random() * GIST_POOL.length));
+    setGistIdx(0);
     setGistFeedback(null);
     setGistDone(false);
     setGistPlaying(true);
+    void loadFreshGist();
   };
 
   const answerGist = (choice: boolean) => {
     if (!gistPlaying) return;
-    const current = GIST_POOL[gistIdx % GIST_POOL.length];
+    const pool = gistPool.length > 0 ? gistPool : GIST_POOL;
+    const current = pool[gistIdx % pool.length];
+    try {
+      const seen: string[] = JSON.parse(localStorage.getItem(SEEN_GIST_KEY) || "[]");
+      if (!seen.includes(current.id)) {
+        localStorage.setItem(SEEN_GIST_KEY, JSON.stringify([...seen, current.id].slice(-60)));
+      }
+    } catch {}
     if (choice === current.isTrue) {
       const nextStreak = gistStreak + 1;
       const mult = nextStreak >= 5 ? 3 : nextStreak >= 3 ? 2 : 1;
@@ -105,17 +157,23 @@ export function NaijaArcadeGames({ town = "Atani", stateName = "Anambra", onAwar
       setGistStreak(0);
       setGistFeedback(`❌ Cap! ${current.explanation}`);
     }
-    setGistIdx((i) => (i + 1) % GIST_POOL.length);
+    const nextIdx = gistIdx + 1;
+    if (nextIdx >= pool.length) {
+      void loadFreshGist();
+      setGistIdx(0);
+    } else {
+      setGistIdx(nextIdx);
+    }
   };
 
   // --- AREA COMMANDER STATE ---
-  const [zones, setZones] = useState<ZoneNode[]>(() => INITIAL_ZONES(town));
+  const [zones, setZones] = useState<ZoneNode[]>(() => INITIAL_ZONES(town, stateName));
   const [turnsLeft, setTurnsLeft] = useState(8);
   const [cmdLog, setCmdLog] = useState<string>(`Command ${town} & capture 5+ zones to become Chairman of LGA!`);
   const [cmdFinished, setCmdFinished] = useState(false);
 
   const resetCommander = () => {
-    setZones(INITIAL_ZONES(town));
+    setZones(INITIAL_ZONES(town, stateName));
     setTurnsLeft(8);
     setCmdFinished(false);
     setCmdLog(`New battle in ${stateName}! Capture 5+ zones in 8 turns.`);
@@ -172,7 +230,8 @@ export function NaijaArcadeGames({ town = "Atani", stateName = "Anambra", onAwar
   };
 
   const ownedZones = zones.filter((z) => z.owner === "YOU").length;
-  const currentClaim = GIST_POOL[gistIdx % GIST_POOL.length];
+  const activePool = gistPool.length > 0 ? gistPool : GIST_POOL;
+  const currentClaim = activePool[gistIdx % activePool.length];
 
   return (
     <div className="rounded-xl border border-emerald-500/25 bg-slate-950/85 p-3.5 space-y-3">

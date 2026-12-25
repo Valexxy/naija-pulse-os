@@ -25,7 +25,6 @@ import {
 } from "@/lib/types";
 import { AuthModal } from "./AuthModal";
 import { AreaChampionsTicker } from "./AreaChampionsTicker";
-import { GenZOpenApisHub } from "./GenZOpenApisHub";
 import { GenZQuickDock } from "./GenZQuickDock";
 import { PwaInstallBanner } from "./PwaInstallBanner";
 import { CommodityPriceTracker } from "./CommodityPriceTracker";
@@ -39,6 +38,9 @@ import confetti from "canvas-confetti";
 import { DailyFacts } from "./DailyFacts";
 import { EmergencyAndMemoryHub } from "./EmergencyAndMemoryHub";
 import { GroundTruthBoard } from "./GroundTruthBoard";
+import { XpAndGamesArena } from "./XpAndGamesArena";
+import { SectionRoadmap } from "./SectionRoadmap";
+import { TownGistAndGlowHub } from "./TownGistAndGlowHub";
 import { NearestServiceCentres } from "./NearestServiceCentres";
 import { PresencePulse } from "./PresencePulse";
 import { ProminentPlaces } from "./ProminentPlaces";
@@ -329,14 +331,19 @@ export function NaijaPulseDashboard({
             </div>
           </div>
 
-          <nav className="hidden xl:flex items-center gap-3 font-mono text-[10px] font-bold uppercase text-slate-400">
-            <a href="#sec-local" className="hover:text-emerald-300 transition">{lang === "PIDGIN" ? "Area" : "Local"}</a>
-            <a href="#sec-globe" className="hover:text-cyan-300 transition">{lang === "PIDGIN" ? "Map" : "Globe"}</a>
-            <a href="#sec-news" className="hover:text-amber-300 transition">{lang === "PIDGIN" ? "Tori" : "News"}</a>
-            <a href="#sec-market-places" className="hover:text-emerald-300 transition">Market</a>
-            <a href="#sec-wisdom" className="hover:text-violet-300 transition">{lang === "PIDGIN" ? "Sense" : "Wisdom"}</a>
-            <a href="#sec-media" className="hover:text-pink-300 transition">{lang === "PIDGIN" ? "Gbedu" : "Media"}</a>
-            <a href="#sec-swarm" className="hover:text-cyan-300 transition">Swarm</a>
+          <nav
+            aria-label="Primary Section Navigation"
+            className="order-3 flex w-full items-center gap-2 overflow-x-auto border-t border-white/10 pt-2 font-mono text-[10px] font-bold uppercase text-slate-300 scrollbar-none xl:order-none xl:w-auto xl:border-0 xl:pt-0 xl:gap-3"
+          >
+            <a href="#sec-pa" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-cyan-300 transition">{lang === "PIDGIN" ? "AI PA" : "AI PA"}</a>
+            <a href="#sec-globe" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-emerald-300 transition">{lang === "PIDGIN" ? "3D Map" : "3D Map"}</a>
+            <a href="#sec-media" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-pink-300 transition">{lang === "PIDGIN" ? "Gbedu" : "Music/TV"}</a>
+            <a href="#sec-gists" className="shrink-0 rounded-lg bg-pink-500/15 px-2 py-1 text-pink-200 hover:bg-pink-500/30 transition">Gists &amp; Glow</a>
+            <a href="#sec-arena" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-amber-300 transition">Arcade</a>
+            <a href="#sec-news" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-fuchsia-300 transition">{lang === "PIDGIN" ? "Scouts" : "Online & News"}</a>
+            <a href="#sec-market-places" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-emerald-300 transition">Market</a>
+            <a href="#sec-local" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-cyan-300 transition">{lang === "PIDGIN" ? "Area" : "Area Intel"}</a>
+            <a href="#sec-sos" className="shrink-0 rounded-lg bg-rose-500/15 px-2 py-1 text-rose-200 hover:bg-rose-500/30 transition">24/7 SOS</a>
           </nav>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -417,45 +424,27 @@ export function NaijaPulseDashboard({
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6">
+      <main className="mx-auto w-full max-w-7xl min-w-0 space-y-6">
         <PwaInstallBanner />
         <AreaChampionsTicker />
-        {/* 1. AGENTIC AI PA GREETING + SMART DAY PLANNER */}
-        <AgenticPaGreetingAndPlanner
-          lagosClock={lagosClock}
-          lang={lang}
-          usdNgn={liveSnap.fx.usdNgn}
-          flightsCount={liveSnap.flights.length}
-          newsCount={filteredNews.length}
-          cityFallback={{ ...activeCity, name: locationIntel?.town || "Detecting..." }}
-        />
 
-        <EmergencyNumbersTopBar />
-
-        <DeviceIntelAndDailyHub
-          locationLabel={geoLabel}
-          hasLocation={Boolean(locationIntel)}
-          intel={locationIntel}
-        />
-
-        <section id="sec-local">
-          <LocalFirstIntelCard
-            intel={locationIntel}
-            loading={intelLoading}
-            sourceLabel={intelSourceLabel}
+        {/* 1. AGENTIC AI PA DIGITAL TWIN + SMART DAY PLANNER */}
+        <section id="sec-pa" className="min-w-0">
+          <AgenticPaGreetingAndPlanner
+            lagosClock={lagosClock}
             lang={lang}
-            onGpsDetect={handleDetectGps}
-            onSearchPlace={(q) => void fetchLocationIntel({ q }, `SEARCH: ${q.toUpperCase()}`, true)}
-            onSelectState={(st) => void fetchLocationIntel({ state: st }, `STATE: ${st.toUpperCase()}`, true)}
-            onPinCoords={(pLat, pLng, label) => void fetchLocationIntel({ lat: pLat, lng: pLng }, label, true)}
-            onOpenPhoneBeam={() => setBeamOpen(true)}
-            onResetLocation={handleDetectGps}
-            onOpenReader={setReaderTarget}
+            usdNgn={liveSnap.fx.usdNgn}
+            flightsCount={liveSnap.flights.length}
+            newsCount={filteredNews.length}
+            cityFallback={{ ...activeCity, name: locationIntel?.town || "Detecting..." }}
           />
         </section>
 
-        {/* 2. GLOBE, TELEMETRY & OPEN-SOURCE SWARM MESH */}
-        <section id="sec-globe" className="space-y-3.5">
+        {/* 1B. INTERACTIVE SYSTEM ROADMAP */}
+        <SectionRoadmap lang={lang} />
+
+        {/* 2. REAL-TIME 3D MAP, TRAFFIC & OPEN-SOURCE SWARM MESH */}
+        <section id="sec-globe" data-section="map" className="space-y-3.5 min-w-0">
           <GlobeStage
             cities={liveSnap.cities}
             flights={liveSnap.flights}
@@ -486,24 +475,66 @@ export function NaijaPulseDashboard({
           </div>
         </section>
 
-        {/* 3. NEWS & MULTI-SOURCE GROUND TRUTH */}
-        <section id="sec-news" className="space-y-3.5">
+        {/* 3. CULTURE, MUSIC, LIVE TV, MOVIES & SPORTS (GEN-Z PRIORITY) */}
+        <div className="flex items-center gap-2 pt-1">
+          <span className="text-base leading-none">🎵</span>
+          <h2 className="font-mono text-[11px] font-extrabold uppercase tracking-[0.25em] text-pink-300">
+            {lang === "PIDGIN" ? "Gbedu & Vibe" : "Culture & Vibe"}
+          </h2>
+          <div className="h-px flex-1 bg-gradient-to-r from-pink-400/40 to-transparent" />
+          <span className="text-[8px] text-slate-500">
+            {lang === "PIDGIN" ? "radio · TV · film · ball" : "radio · TV · movies · sports"}
+          </span>
+        </div>
+        <section id="sec-media" data-section="media-hub" className="space-y-4 min-w-0">
+          <TownGistAndGlowHub onOpenReader={setReaderTarget} />
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+            <div className="min-w-0 lg:col-span-6">
+              <GenZMusicSection
+                radioStations={mediaData?.radioStations ?? []}
+                topSongs={mediaData?.topSongs ?? []}
+                activeState={locationIntel?.state || "Lagos"}
+                activeTown={locationIntel?.town || locationIntel?.city || "Lagos"}
+                onOpenReader={setReaderTarget}
+              />
+            </div>
+            <div className="min-w-0 lg:col-span-6">
+              <GenZVideoSection
+                tvChannels={mediaData?.tvChannels ?? []}
+                nollywoodFeed={mediaData?.everyday?.entertainment ?? []}
+                activeState={locationIntel?.state || "Lagos"}
+                activeTown={locationIntel?.town || locationIntel?.city || "Lagos"}
+                onOpenReader={setReaderTarget}
+              />
+            </div>
+          </div>
+          <GenZEntertainmentHub onOpenReader={setReaderTarget} />
+          <GenZSportsSection onOpenReader={setReaderTarget} />
+        </section>
+
+        {/* 4. UNIFIED XP ARENA, MISSIONS, GAMES & LEADERBOARD */}
+        <section id="sec-arena" data-section="xp-arena" className="min-w-0">
+          <XpAndGamesArena />
+        </section>
+
+        {/* 5. ONLINE SCOUTS, DEVICE FEEDS, NEWS & GROUND TRUTH */}
+        <section id="sec-news" className="space-y-3.5 min-w-0">
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+            <div className="min-w-0 lg:col-span-6">
+              <PresencePulse />
+            </div>
+            <div className="min-w-0 lg:col-span-6">
+              <GroundTruthBoard />
+            </div>
+          </div>
           <NewsWatchRadar
             news={filteredNews}
             social={rotatedSocial}
             onOpenReader={setReaderTarget}
           />
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-            <div className="lg:col-span-6">
-              <GroundTruthBoard />
-            </div>
-            <div className="lg:col-span-6">
-              <PresencePulse />
-            </div>
-          </div>
         </section>
 
-        {/* 4. MONEY & MARKET */}
+        {/* 6. MONEY, MARKET, PROMINENT PLACES & LOCAL AREA INTEL */}
         <div className="flex items-center gap-2 pt-1">
           <span className="text-base leading-none">💸</span>
           <h2 className="font-mono text-[11px] font-extrabold uppercase tracking-[0.25em] text-emerald-300">
@@ -515,7 +546,7 @@ export function NaijaPulseDashboard({
           </span>
         </div>
         <section id="sec-market-places" className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-          <div className="lg:col-span-5">
+          <div className="min-w-0 lg:col-span-5">
             <CommodityPriceTracker
               initialLocation={
                 locationIntel?.lat != null && locationIntel?.lng != null
@@ -532,17 +563,32 @@ export function NaijaPulseDashboard({
               onPriceSelected={() => {}}
             />
           </div>
-          <div className="lg:col-span-7">
+          <div className="min-w-0 lg:col-span-7">
             <NearestServiceCentres radiusKm={50} />
           </div>
         </section>
 
-        {/* 5. PROMINENT PLACES */}
         <section className="grid grid-cols-1 gap-3.5">
           <ProminentPlaces />
         </section>
 
-        {/* 6. WISDOM & GIST */}
+        <section id="sec-local" className="min-w-0">
+          <LocalFirstIntelCard
+            intel={locationIntel}
+            loading={intelLoading}
+            sourceLabel={intelSourceLabel}
+            lang={lang}
+            onGpsDetect={handleDetectGps}
+            onSearchPlace={(q) => void fetchLocationIntel({ q }, `SEARCH: ${q.toUpperCase()}`, true)}
+            onSelectState={(st) => void fetchLocationIntel({ state: st }, `STATE: ${st.toUpperCase()}`, true)}
+            onPinCoords={(pLat, pLng, label) => void fetchLocationIntel({ lat: pLat, lng: pLng }, label, true)}
+            onOpenPhoneBeam={() => setBeamOpen(true)}
+            onResetLocation={handleDetectGps}
+            onOpenReader={setReaderTarget}
+          />
+        </section>
+
+        {/* 7. WISDOM & GIST */}
         <div className="flex items-center gap-2 pt-1">
           <span className="text-base leading-none">🧠</span>
           <h2 className="font-mono text-[11px] font-extrabold uppercase tracking-[0.25em] text-violet-300">
@@ -554,52 +600,24 @@ export function NaijaPulseDashboard({
           </span>
         </div>
         <section id="sec-wisdom" className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-          <div className="lg:col-span-6">
+          <div className="min-w-0 lg:col-span-6">
             <ProverbRefresh />
           </div>
-          <div className="lg:col-span-6">
+          <div className="min-w-0 lg:col-span-6">
             <DailyFacts />
           </div>
         </section>
 
-        {/* 7. CULTURE, MUSIC, VIDEO & SPORTS */}
-        <div className="flex items-center gap-2 pt-1">
-          <span className="text-base leading-none">🎵</span>
-          <h2 className="font-mono text-[11px] font-extrabold uppercase tracking-[0.25em] text-pink-300">
-            {lang === "PIDGIN" ? "Gbedu & Vibe" : "Culture & Vibe"}
-          </h2>
-          <div className="h-px flex-1 bg-gradient-to-r from-pink-400/40 to-transparent" />
-          <span className="text-[8px] text-slate-500">
-            {lang === "PIDGIN" ? "radio · TV · film · ball" : "radio · TV · movies · sports"}
-          </span>
-        </div>
-        <section id="sec-media" className="space-y-4">
-          <GenZOpenApisHub />
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-            <div className="lg:col-span-6">
-              <GenZMusicSection
-                radioStations={mediaData?.radioStations ?? []}
-                topSongs={mediaData?.topSongs ?? []}
-                activeState={locationIntel?.state || "Lagos"}
-                activeTown={locationIntel?.town || locationIntel?.city || "Lagos"}
-                onOpenReader={setReaderTarget}
-              />
-            </div>
-            <div className="lg:col-span-6">
-              <GenZVideoSection
-                tvChannels={mediaData?.tvChannels ?? []}
-                nollywoodFeed={mediaData?.everyday?.entertainment ?? []}
-                activeState={locationIntel?.state || "Lagos"}
-                activeTown={locationIntel?.town || locationIntel?.city || "Lagos"}
-                onOpenReader={setReaderTarget}
-              />
-            </div>
-          </div>
-          <GenZEntertainmentHub onOpenReader={setReaderTarget} />
-          <GenZSportsSection onOpenReader={setReaderTarget} />
+        {/* 8. 24/7 SOS EMERGENCY, DEVICE HUB & OPPORTUNITIES */}
+        <section id="sec-sos" data-section="emergency" className="space-y-4 min-w-0">
+          <EmergencyNumbersTopBar />
+          <DeviceIntelAndDailyHub
+            locationLabel={geoLabel}
+            hasLocation={Boolean(locationIntel)}
+            intel={locationIntel}
+          />
         </section>
 
-        {/* 8. VIRAL, OPPORTUNITIES, DEVICE INTEL & SWARM */}
         <ViralIntelligenceHub onOpenReader={setReaderTarget} />
 
         <RemoteAndOpportunitiesHub
