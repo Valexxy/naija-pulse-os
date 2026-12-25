@@ -10,6 +10,7 @@ const withSerwist = withSerwistInit({
 const nextConfig: NextConfig = {
   compress: true,
   poweredByHeader: false,
+  devIndicators: false,
   serverExternalPackages: ["node:sqlite"],
   experimental: {
     optimizePackageImports: ["lucide-react", "motion", "canvas-confetti"],

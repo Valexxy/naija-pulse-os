@@ -1,5 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { callGroq, verifyGroundTruthWithAi } from "@/lib/agentic-ai";
+
+const PaActionSchema = z.object({
+  type: z.string(),
+  title: z.string().optional(),
+  time: z.string().optional(),
+  category: z.string().optional(),
+  notifyBeforeMin: z.number().optional(),
+  fact: z.string().optional(),
+  query: z.string().optional(),
+  destination: z.string().optional(),
+});
 
 export const dynamic = "force-dynamic";
 
@@ -179,12 +191,35 @@ Return ONLY valid JSON (no markdown fences) with this exact schema:
         (rawAi && !rawAi.trim().startsWith("{") ? rawAi : null) ||
         safeFallback;
 
+      const rawActions = Array.isArray(parsed?.actions) ? parsed.actions : [];
+      const validatedActions = rawActions
+        .map((a) => PaActionSchema.safeParse(a))
+        .filter((r) => r.success)
+        .map((r) => r.data);
+
       return NextResponse.json({
         ok: true,
         engine: rawAi ? "Muse-Class PA (Llama-3.3-70B + Memory + Tools)" : "Pulse PA Fallback",
         thought: parsed?.thought || null,
         reply,
-        actions: Array.isArray(parsed?.actions) ? parsed.actions : [],
+        actions: validatedActions,
+      });
+    }
+
+    if (body.action === "brief") {
+      const city = body.city || "Nigeria";
+      const state = body.state || "Nigeria";
+      const clock = body.lagosClock || "12:00";
+      const briefSys =
+        "You are Naija Pulse Brief Engine. Write a sharp, 2-sentence Gen-Z executive Nigerian area briefing covering weather/AQI, FX, and hustle focus.";
+      const briefUser = `Location: ${city}, ${state}. Time: ${clock} WAT. Temp: ${body.tempC ?? "--"}°C. AQI: ${body.usAqi ?? "--"}. USD/NGN: ₦${body.usdNgn ?? "--"}.`;
+      const briefOut =
+        (await callGroq(briefSys, briefUser, { maxTokens: 160, temperature: 0.3 })) ||
+        `${city}, ${state} live at ${clock} WAT: ${body.tempC ?? "--"}°C (AQI ${body.usAqi ?? "--"}), USD/NGN at ₦${body.usdNgn ?? "--"}. Stay sharp and check 24/7 ground truth before moving.`;
+      return NextResponse.json({
+        ok: true,
+        engine: "Naija Pulse Brief Engine (Llama-3.3-70B)",
+        brief: briefOut,
       });
     }
 
