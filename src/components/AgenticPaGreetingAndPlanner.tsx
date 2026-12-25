@@ -336,7 +336,45 @@ export function AgenticPaGreetingAndPlanner({
       return;
     }
 
+    const needsTools = /\b(remind|schedule|remember|add task|route|directions|bypass|weather alert)\b/i.test(q);
+
     try {
+      if (!needsTools) {
+        const streamRes = await fetch("/api/pa-stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            input: q,
+            bossName,
+            city: town,
+            state,
+            lagosClock,
+            tempC: locationIntel?.weather?.temperatureC ?? cityFallback.temperatureC ?? 30,
+            usAqi: locationIntel?.airQuality?.usAqi ?? null,
+            usdNgn,
+            memories,
+            history: paHistory,
+          }),
+        });
+        if (streamRes.ok && streamRes.body) {
+          const reader = streamRes.body.getReader();
+          const decoder = new TextDecoder();
+          let streamed = "";
+          setPaThought(`Digital Twin streaming live for ${town}, ${state}...`);
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            streamed += decoder.decode(value, { stream: true });
+            setPaReply(streamed);
+          }
+          if (streamed.trim()) {
+            persistHistory([...paHistory, { role: "user", text: q }, { role: "pa", text: streamed.trim() }]);
+            setPaBusy(false);
+            return;
+          }
+        }
+      }
+
       const res = await fetch("/api/ai-brain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

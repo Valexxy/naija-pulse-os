@@ -25,6 +25,8 @@ import {
 } from "@/lib/types";
 import { AuthModal } from "./AuthModal";
 import { AreaChampionsTicker } from "./AreaChampionsTicker";
+import { GenZOpenApisHub } from "./GenZOpenApisHub";
+import { GenZQuickDock } from "./GenZQuickDock";
 import { PwaInstallBanner } from "./PwaInstallBanner";
 import { CommodityPriceTracker } from "./CommodityPriceTracker";
 import { ProverbRefresh } from "./ProverbRefresh";
@@ -52,6 +54,7 @@ import { ViralIntelligenceHub } from "./ViralIntelligenceHub";
 import { NewsWatchRadar } from "./NewsWatchRadar";
 import { SwarmToastStack } from "./SwarmToastStack";
 import { SwarmTopologyFlow } from "./SwarmTopologyFlow";
+import { ActivityHeatmap, MomentumSparkChart, SwarmHealthRings } from "./TelemetryCharts";
 import { GenZMusicSection } from "./GenZMusicSection";
 import { GenZVideoSection } from "./GenZVideoSection";
 import { GenZEntertainmentHub } from "./GenZEntertainmentHub";
@@ -192,7 +195,7 @@ export function NaijaPulseDashboard({
   const [authOpen, setAuthOpen] = useState(false);
   const [lagosClock, setLagosClock] = useState("--:--:--");
 
-  const { tickers } = useBinanceStream();
+  const { tickers, history, status: wssStatus } = useBinanceStream();
 
   const activeCity = useMemo(
     () =>
@@ -238,6 +241,57 @@ export function NaijaPulseDashboard({
 
   const [gpsScanning, setGpsScanning] = useState(false);
 
+  const atmosphere = useMemo(() => {
+    const hour = parseInt(lagosClock.slice(0, 2) || "12", 10);
+    const temp = locationIntel?.weather?.temperatureC ?? null;
+    const aqi = locationIntel?.airQuality?.usAqi ?? null;
+    const peakRain = Math.max(
+      0,
+      ...(locationIntel?.weather?.rainRadar ?? []).map((r) => r.prob ?? 0)
+    );
+
+    if (peakRain >= 55) {
+      return {
+        label: `STORM RADAR · ${peakRain}% RAIN`,
+        bg: "bg-[radial-gradient(ellipse_at_top,_rgba(56,189,248,0.16),_transparent_60%),linear-gradient(to_bottom,_#020617,_#081326)]",
+        pillCls: "border-sky-400/50 bg-sky-500/15 text-sky-200",
+      };
+    }
+    if (aqi !== null && aqi > 150) {
+      return {
+        label: `HARMATTAN HAZE · AQI ${aqi}`,
+        bg: "bg-[radial-gradient(ellipse_at_top,_rgba(245,158,11,0.14),_transparent_60%),linear-gradient(to_bottom,_#090705,_#0f0b08)]",
+        pillCls: "border-amber-400/50 bg-amber-500/15 text-amber-200",
+      };
+    }
+    if (hour >= 5 && hour < 12) {
+      return {
+        label: `DAWN / SOLAR RISE${temp !== null ? ` · ${temp}°C` : ""}`,
+        bg: "bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.14),_transparent_60%),linear-gradient(to_bottom,_#020617,_#041318)]",
+        pillCls: "border-emerald-400/50 bg-emerald-500/15 text-emerald-200",
+      };
+    }
+    if (hour >= 12 && hour < 17) {
+      return {
+        label: temp !== null && temp >= 34 ? `HIGH HEAT OPS · ${temp}°C` : `DAYLIGHT OPS${temp !== null ? ` · ${temp}°C` : ""}`,
+        bg: "bg-[radial-gradient(ellipse_at_top,_rgba(34,211,238,0.14),_transparent_60%),linear-gradient(to_bottom,_#020617,_#071420)]",
+        pillCls: "border-cyan-400/50 bg-cyan-500/15 text-cyan-200",
+      };
+    }
+    if (hour >= 17 && hour < 20) {
+      return {
+        label: `GOLDEN HOUR DUSK${temp !== null ? ` · ${temp}°C` : ""}`,
+        bg: "bg-[radial-gradient(ellipse_at_top,_rgba(168,85,247,0.16),_transparent_60%),linear-gradient(to_bottom,_#070412,_#0b0718)]",
+        pillCls: "border-fuchsia-400/50 bg-fuchsia-500/15 text-fuchsia-200",
+      };
+    }
+    return {
+      label: `NIGHT STEALTH OPS${temp !== null ? ` · ${temp}°C` : ""}`,
+      bg: "bg-[radial-gradient(ellipse_at_top,_rgba(99,102,241,0.14),_transparent_60%),linear-gradient(to_bottom,_#02040a,_#050711)]",
+      pillCls: "border-indigo-400/50 bg-indigo-500/15 text-indigo-200",
+    };
+  }, [lagosClock, locationIntel]);
+
   const handleDetectGps = () => {
     setGpsScanning(true);
     requestDeviceLocation(() => {
@@ -247,9 +301,9 @@ export function NaijaPulseDashboard({
   };
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden px-3 py-3 sm:px-5 sm:py-4">
+    <div className={`min-h-screen w-full overflow-x-hidden px-3 py-3 sm:px-5 sm:py-4 transition-colors duration-700 ${atmosphere.bg}`}>
       {/* Header */}
-      <header className="sticky top-0 z-30 mb-4 rounded-2xl border border-slate-800/80 bg-slate-950/90 px-4 py-3 backdrop-blur-md">
+      <header className="sticky top-0 z-30 mb-4 rounded-2xl border border-white/10 bg-slate-950/65 px-4 py-3 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
@@ -262,6 +316,9 @@ export function NaijaPulseDashboard({
                 </span>
                 <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-300">
                   {sseConnected ? "LIVE" : "SYNC"}
+                </span>
+                <span className={`hidden md:inline-flex rounded-full border px-2 py-0.5 font-mono text-[9px] font-bold ${atmosphere.pillCls}`}>
+                  {atmosphere.label}
                 </span>
               </div>
               <div className="flex items-center gap-2 font-mono text-[10px] text-slate-400">
@@ -282,11 +339,11 @@ export function NaijaPulseDashboard({
             <a href="#sec-swarm" className="hover:text-cyan-300 transition">Swarm</a>
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={handleDetectGps}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
                 gpsScanning || geoLoading
                   ? "border-cyan-400/70 bg-cyan-500/25 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.45)] animate-pulse"
                   : "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
@@ -294,16 +351,17 @@ export function NaijaPulseDashboard({
               title="Scan & Lock Live GPS Location"
             >
               <Crosshair className={`h-3.5 w-3.5 ${gpsScanning || geoLoading ? "animate-spin text-cyan-300" : "animate-pulse text-emerald-400"}`} />
-              <span className="hidden sm:inline">{gpsScanning || geoLoading ? "SCANNING..." : "GPS"}</span>
+              <span>{gpsScanning || geoLoading ? "SCANNING" : "GPS"}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setLang(lang === "EN" ? "PIDGIN" : "EN")}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] font-bold text-slate-200 hover:border-amber-400/50 transition"
+              title="Switch English / Naija Pidgin"
             >
               <Languages className="h-3.5 w-3.5 text-amber-400" />
-              {lang}
+              <span>{lang}</span>
             </button>
 
             <button
@@ -314,21 +372,23 @@ export function NaijaPulseDashboard({
                   ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_16px_rgba(16,185,129,0.35)]"
                   : "border-fuchsia-400/60 bg-gradient-to-r from-fuchsia-500/25 to-cyan-500/25 text-fuchsia-200 hover:scale-105 animate-pulse"
               }`}
-              title="Enable real-time Web Push & electrifying pop-up alerts"
+              title="Enable real-time Web Push & pop-up alerts"
             >
               <Bell className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{isSubscribed ? "PUSH LIVE" : "NOTIFY ME"}</span>
+              <span>{isSubscribed ? "PUSH ON" : "ALERTS"}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setNotifOpen(true)}
-              className="relative rounded-xl border border-slate-700 bg-slate-900 p-2 text-slate-300 hover:border-cyan-400/50 transition"
-              aria-label="Notifications"
+              className="relative inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] font-bold text-slate-200 hover:border-cyan-400/50 transition"
+              aria-label="Alert Inbox"
+              title="View Alert Feed"
             >
-              {alertsEnabled ? <Bell className="h-4 w-4 text-cyan-300" /> : <BellOff className="h-4 w-4" />}
+              {alertsEnabled ? <Activity className="h-3.5 w-3.5 text-cyan-300" /> : <BellOff className="h-3.5 w-3.5" />}
+              <span>FEED</span>
               {notifItems.length > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-bold text-white">
+                <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
                   {notifItems.length}
                 </span>
               )}
@@ -337,10 +397,12 @@ export function NaijaPulseDashboard({
             <button
               type="button"
               onClick={() => setToolsOpen(true)}
-              className="rounded-xl border border-slate-700 bg-slate-900 p-2 text-slate-300 hover:border-emerald-400/50 transition"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] font-bold text-slate-200 hover:border-emerald-400/50 transition"
               aria-label="Smart Tools"
+              title="Open AI & Utility Tools"
             >
-              <Wrench className="h-4 w-4 text-emerald-300" />
+              <Wrench className="h-3.5 w-3.5 text-emerald-300" />
+              <span>TOOLS</span>
             </button>
 
             <button
@@ -349,7 +411,7 @@ export function NaijaPulseDashboard({
               className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] font-bold text-slate-200 hover:border-violet-400/50 transition"
             >
               <LogIn className="h-3.5 w-3.5 text-violet-300" />
-              <span className="hidden sm:inline">{headerUser ? headerUser.username : "Sign In"}</span>
+              <span>{headerUser ? headerUser.username : "Sign In"}</span>
             </button>
           </div>
         </div>
@@ -410,12 +472,17 @@ export function NaijaPulseDashboard({
             }}
             onSelectFlight={setSelectedFlight}
           />
-          <div id="sec-swarm">
+          <div id="sec-swarm" className="space-y-4">
             <SwarmTopologyFlow
               activeAgent={activeAgent}
               activeEdgeId={activeEdgeId}
               eventCount={eventCount}
             />
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+              <MomentumSparkChart history={history} wssStatus={wssStatus} />
+              <SwarmHealthRings feedStatuses={liveSnap.feedStatuses} eventCount={eventCount} />
+              <ActivityHeatmap heatmap={liveSnap.heatmap} />
+            </div>
           </div>
         </section>
 
@@ -507,6 +574,7 @@ export function NaijaPulseDashboard({
           </span>
         </div>
         <section id="sec-media" className="space-y-4">
+          <GenZOpenApisHub />
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
             <div className="lg:col-span-6">
               <GenZMusicSection
@@ -608,6 +676,7 @@ export function NaijaPulseDashboard({
           setHeaderUser(null);
         }}
       />
+      <GenZQuickDock />
     </div>
   );
 }

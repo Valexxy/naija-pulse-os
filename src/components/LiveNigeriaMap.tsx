@@ -598,7 +598,7 @@ export function LiveNigeriaMap({
           },
         },
         layers: [
-          // Mode 1: CYBER GRID (Dark-toned OpenStreetMap tactical street grid — 0 API keys)
+          // Mode 1: CYBER GRID (Pitch-dark obsidian Tesla-style OpenStreetMap tactical grid)
           {
             id: "osm-cyber-layer",
             type: "raster",
@@ -607,9 +607,10 @@ export function LiveNigeriaMap({
             maxzoom: 22,
             paint: {
               "raster-brightness-min": 0.0,
-              "raster-brightness-max": 0.22,
-              "raster-saturation": -0.9,
-              "raster-contrast": 0.75,
+              "raster-brightness-max": 0.14,
+              "raster-saturation": -0.92,
+              "raster-contrast": 0.85,
+              "raster-opacity": 0.85,
             },
             layout: { visibility: "visible" },
           },
@@ -634,9 +635,9 @@ export function LiveNigeriaMap({
         ],
       },
       center: touchedPoint ? [touchedPoint.lng, touchedPoint.lat] : [6.7748, 6.1241],
-      zoom: touchedPoint ? 14.5 : 13.0,
-      pitch: 25,
-      bearing: 0,
+      zoom: touchedPoint ? 15.2 : 13.5,
+      pitch: 48,
+      bearing: -12,
       minZoom: 1.5,
       maxZoom: 21,
       scrollZoom: true,
@@ -1577,7 +1578,7 @@ export function LiveNigeriaMap({
       </div>
 
       {/* CLEAN BENTO TELEMETRY & LIVE AGENT CHAT GRID BELOW THE MAP */}
-      <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {/* 1. LIVE AIRSPACE */}
         <div className="rounded-2xl border border-amber-400/30 bg-slate-950/90 p-3 shadow-xl">
           <div className="flex items-center justify-between border-b border-white/10 pb-1.5 font-mono text-[10px] font-bold text-white">

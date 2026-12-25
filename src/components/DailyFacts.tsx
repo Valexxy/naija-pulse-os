@@ -115,18 +115,9 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
             exit={{ opacity: 0.35, y: -6 }}
             transition={{ duration: 0.35 }}
           >
-            <div className="relative h-48 overflow-hidden bg-slate-900">
-              <img
-                src={fact.imageUrl || "/icon.svg"}
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = "/icon.svg";
-                }}
-                alt={`${fact.state} - ${activeZone.zone}`}
-                className="h-full w-full object-cover transition-transform duration-1000 hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/50 to-transparent" />
-              <div className="absolute bottom-3 left-4 right-4">
-                <div className="mb-1 flex items-center gap-2">
+            <div className="relative overflow-hidden border-b border-white/10 bg-slate-950 bg-[radial-gradient(ellipse_at_top_right,_rgba(34,211,238,0.26),_transparent_55%),radial-gradient(ellipse_at_bottom_left,_rgba(168,85,247,0.22),_transparent_55%)] px-4 py-5">
+              <div className="relative z-10">
+                <div className="mb-1.5 flex items-center gap-2">
                   <span className="rounded bg-cyan-500/30 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-cyan-100 backdrop-blur-sm">
                     📍 {activeZone.zone}
                   </span>
