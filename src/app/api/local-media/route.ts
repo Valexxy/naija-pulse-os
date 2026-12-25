@@ -411,6 +411,113 @@ export async function GET(req: NextRequest) {
     }
   } catch {}
 
+  // Append curated Nigerian Football, Sports & Gen-Z TV + Radio favorites (deduplicated)
+  const existingTv = new Set(tvStations.map((t) => t.name.toLowerCase()));
+  const footballTvExtras: LocalTvStation[] = [
+    {
+      name: "Afrosport TV · Live Nigerian & African Sports",
+      logo: "",
+      group: "⚽ Live Football & Sports",
+      url: "",
+      externalUrl: "https://afrosport.tv/",
+      scope: "NAIJA",
+      country: "NG",
+      state,
+      town,
+      isLocalState: true,
+    },
+    {
+      name: "NFF TV · Super Eagles & NPFL Live",
+      logo: "",
+      group: "⚽ Nigerian Football",
+      url: "",
+      externalUrl: "https://www.youtube.com/@thenffofficial/live",
+      scope: "NAIJA",
+      country: "NG",
+      state,
+      town,
+      isLocalState: true,
+    },
+    {
+      name: "CAF TV · AFCON & African Football",
+      logo: "",
+      group: "⚽ African Football",
+      url: "",
+      externalUrl: "https://www.youtube.com/@CAF_Online/live",
+      scope: "NAIJA",
+      country: "NG",
+      state,
+      town,
+      isLocalState: true,
+    },
+    {
+      name: "FIFA+ · Free Live Football Matches",
+      logo: "",
+      group: "⚽ Global Football",
+      url: "",
+      externalUrl: "https://www.plus.fifa.com/",
+      scope: "NAIJA",
+      country: "NG",
+      state,
+      town,
+      isLocalState: true,
+    },
+    {
+      name: "Arise News Live · Politics & Business",
+      logo: "",
+      group: "📺 Nigerian 24/7 News",
+      url: "",
+      externalUrl: "https://www.youtube.com/@AriseNewsChannel/live",
+      scope: "NAIJA",
+      country: "NG",
+      state,
+      town,
+      isLocalState: true,
+    },
+  ];
+  for (const tv of footballTvExtras) {
+    if (!existingTv.has(tv.name.toLowerCase())) {
+      tvStations.push(tv);
+      existingTv.add(tv.name.toLowerCase());
+    }
+  }
+
+  const existingRadio = new Set(radioStations.map((r) => r.name.toLowerCase()));
+  const footballRadioExtras: LocalRadioStation[] = [
+    {
+      id: "ng-brila-fm",
+      name: "Sports Radio 88.9 Brila FM (Live Football)",
+      url: "https://brila.net/",
+      tags: "football,sports,epl,npfl,nigeria",
+      state,
+      town,
+      bitrate: 128,
+      scope: "NAIJA",
+      country: "NG",
+      verified: true,
+      source: "Brila Sports",
+    },
+    {
+      id: "ng-wazobia-fm",
+      name: "Wazobia FM (Football Republik & Pidgin Gist)",
+      url: "https://wazobiafm.com/",
+      tags: "football,pidgin,afrobeats,gist",
+      state,
+      town,
+      bitrate: 128,
+      scope: "NAIJA",
+      country: "NG",
+      verified: true,
+      source: "Wazobia FM",
+    },
+  ];
+  for (const rad of footballRadioExtras) {
+    if (!existingRadio.has(rad.name.toLowerCase())) {
+      radioStations.push(rad);
+      existingRadio.add(rad.name.toLowerCase());
+    }
+  }
+
   const payload = {
     town,
     state,

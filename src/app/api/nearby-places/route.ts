@@ -119,20 +119,30 @@ function normalizePlaceKind(name: string, rawKind: string): string {
   return rawKind;
 }
 
+const nearbyCache = new Map<string, { ts: number; payload: Record<string, unknown> }>();
+const NEARBY_CACHE_TTL = 5 * 60 * 1000;
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const lat = parseFloat(searchParams.get("lat") ?? "6.5244");
   const lng = parseFloat(searchParams.get("lng") ?? "3.3792");
   const category = (searchParams.get("category") ?? "all").toLowerCase();
-  const radiusM = Math.max(1000, Math.min(20000, parseInt(searchParams.get("radiusM") ?? "6000", 10) || 6000));
+  const only247 = searchParams.get("only247") === "1";
+  const emergencyOnly = searchParams.get("emergency") === "1";
+  const requestedRadius = parseInt(searchParams.get("radiusM") ?? "6000", 10) || 6000;
+  const radiusM = Math.max(only247 || emergencyOnly ? 6000 : 1000, Math.min(20000, requestedRadius));
   const withAi = searchParams.get("ai") === "1";
   const streetHint = (searchParams.get("street") ?? "").trim();
+
+  const cacheKey = `${lat.toFixed(3)}:${lng.toFixed(3)}:${category}:${radiusM}:${only247 ? 1 : 0}:${emergencyOnly ? 1 : 0}:${withAi ? 1 : 0}`;
+  const cached = nearbyCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < NEARBY_CACHE_TTL) {
+    return NextResponse.json({ ...cached.payload, fromCache: true });
+  }
 
   const geoKey = process.env.GEOAPIFY_API_KEY;
   const geoCats = GEOAPIFY_CATS[category] ?? GEOAPIFY_CATS.all;
   const osmFilter = OVERPASS_CATS[category] ?? OVERPASS_CATS.all;
-  const only247 = searchParams.get("only247") === "1";
-  const emergencyOnly = searchParams.get("emergency") === "1";
 
   const geoUrl = geoKey
     ? `https://api.geoapify.com/v2/places?categories=${geoCats}&filter=circle:${lng},${lat},${radiusM}&bias=proximity:${lng},${lat}&limit=45&apiKey=${geoKey}`
@@ -343,17 +353,20 @@ export async function GET(req: NextRequest) {
       `Near ${streetContext || "your location"}: found ${places.length} verified places within ${(radiusM / 1000).toFixed(1)} km — closest is ${places[0].name} (${places[0].kind}, ${places[0].distM}m away).`;
   }
 
+  const payload = {
+    count: places.length,
+    streetContext,
+    category,
+    radiusM,
+    only247: only247 || emergencyOnly,
+    places,
+    aiSummary,
+    ...(searchParams.get("debug") === "1" ? { sourceUrls: { osm: osmMirrorUrls, wiki: wikiMirrorUrls } } : {}),
+  };
+  nearbyCache.set(cacheKey, { ts: Date.now(), payload });
+
   return NextResponse.json(
-    {
-      count: places.length,
-      streetContext,
-      category,
-      radiusM,
-      only247: only247 || emergencyOnly,
-      places,
-      aiSummary,
-      ...(searchParams.get("debug") === "1" ? { sourceUrls: { osm: osmMirrorUrls, wiki: wikiMirrorUrls } } : {}),
-    },
+    payload,
     { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } }
   );
 }

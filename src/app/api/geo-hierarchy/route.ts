@@ -155,7 +155,7 @@ export async function GET(req: NextRequest) {
         const nm = el.tags?.name?.trim();
         const elLat = el.lat ?? el.center?.lat;
         const elLng = el.lon ?? el.center?.lon;
-        if (!nm || elLat === undefined || elLng === undefined) continue;
+        if (!nm || nm.length < 3 || /^(no\.?\s*)?\d+[a-z]?$/i.test(nm) || elLat === undefined || elLng === undefined) continue;
         const key = nm.toLowerCase();
         if (areasMap.has(key)) continue;
         const kind = el.tags?.place
@@ -289,6 +289,7 @@ export async function GET(req: NextRequest) {
 
   const towns = Array.from(townsMap.values()).sort((a, b) => a.name.localeCompare(b.name));
   const areas = Array.from(areasMap.values())
+    .filter((a) => a.name.trim().length >= 3 && !/^(no\.?\s*)?\d+[a-z]?$/i.test(a.name.trim()))
     .sort((a, b) => a.distM - b.distM)
     .slice(0, 80);
 

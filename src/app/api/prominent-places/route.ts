@@ -497,31 +497,34 @@ export async function GET(req: NextRequest) {
       `AI Pulse (${timeVibe}): Active spot around ${town}, ${state} right now — check live traffic & nearby businesses before heading out.`,
   }));
 
-  // Ensure every place without a realImageUrl gets a matching Wikipedia PageImage by its exact title
-  places = (
-    await Promise.all(
-      places.slice(0, limit).map(async (pl) => {
-        if (pl.realImageUrl) return pl;
-        try {
-          const exactTitle = pl.name.split("—")[0].split("(")[0].trim();
-          const searchRes = await fetch(
-            `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(exactTitle)}&prop=pageimages&piprop=thumbnail&pithumbsize=800&format=json`,
-            { signal: AbortSignal.timeout(3000), next: { revalidate: 3600 } }
-          );
-          if (searchRes.ok) {
-            const sj = (await searchRes.json()) as {
-              query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
-            };
-            const thumb = Object.values(sj.query?.pages ?? {})[0]?.thumbnail?.source;
-            if (thumb) return { ...pl, realImageUrl: thumb };
+  // Remove fake picsum.photos completely — use only real Wikipedia / Wikimedia Commons photos and deduplicate URLs
+  const usedImages = new Set<string>();
+  places = await Promise.all(
+    places.slice(0, limit).map(async (pl) => {
+      if (pl.realImageUrl && !usedImages.has(pl.realImageUrl)) {
+        usedImages.add(pl.realImageUrl);
+        return pl;
+      }
+      try {
+        const exactTitle = pl.name.split("—")[0].split("(")[0].trim();
+        const searchRes = await fetch(
+          `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(exactTitle)}&prop=pageimages&piprop=thumbnail&pithumbsize=800&format=json`,
+          { signal: AbortSignal.timeout(3000), next: { revalidate: 3600 } }
+        );
+        if (searchRes.ok) {
+          const sj = (await searchRes.json()) as {
+            query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
+          };
+          const thumb = Object.values(sj.query?.pages ?? {})[0]?.thumbnail?.source;
+          if (thumb && !usedImages.has(thumb)) {
+            usedImages.add(thumb);
+            return { ...pl, realImageUrl: thumb };
           }
-        } catch {}
-        return {
-          ...pl,
-          realImageUrl: `https://picsum.photos/seed/${encodeURIComponent(`${pl.imageSeed || pl.id}-${dayOfYear}`)}/800/500`,
-        };
-      })
-    )
+        }
+      } catch {}
+      // No fake picsum fallback — return place without image so UI shows clean icon/card instead of repeated/fake photos
+      return { ...pl, realImageUrl: undefined };
+    })
   );
 
   if (category !== "all") {
