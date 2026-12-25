@@ -132,7 +132,7 @@ const GENZ_VIBE_HOTSPOTS = [
 ];
 
 export async function GET() {
-  const [rainRes, noaaRes, usgsRes] = await Promise.allSettled([
+  const [rainRes, noaaRes, usgsRes, gdeltRes, eonetRes] = await Promise.allSettled([
     fetch("https://api.rainviewer.com/public/weather-maps.json", {
       signal: AbortSignal.timeout(4500),
       cache: "no-store",
@@ -142,6 +142,14 @@ export async function GET() {
       cache: "no-store",
     }),
     fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson", {
+      signal: AbortSignal.timeout(4500),
+      cache: "no-store",
+    }),
+    fetch("https://api.gdeltproject.org/api/v2/geo/geo?query=Nigeria%20(traffic%20OR%20road%20OR%20market%20OR%20flood%20OR%20festival)&format=GeoJSON", {
+      signal: AbortSignal.timeout(4500),
+      cache: "no-store",
+    }),
+    fetch("https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=12", {
       signal: AbortSignal.timeout(4500),
       cache: "no-store",
     }),
@@ -195,6 +203,51 @@ export async function GET() {
         lng: f.geometry?.coordinates?.[0] ?? 0,
         lat: f.geometry?.coordinates?.[1] ?? 0,
       }));
+    } catch {}
+  }
+
+  if (gdeltRes.status === "fulfilled" && gdeltRes.value.ok) {
+    try {
+      const gj = (await gdeltRes.value.json()) as {
+        features?: Array<{
+          properties?: { name?: string; count?: number };
+          geometry?: { coordinates?: [number, number] };
+        }>;
+      };
+      const ngEvents = (gj.features ?? [])
+        .filter((f) => Array.isArray(f.geometry?.coordinates))
+        .slice(0, 12)
+        .map((f, idx) => ({
+          id: `gdelt-ng-${idx}`,
+          place: `GDELT Event: ${f.properties?.name || "Nigeria Street Pulse"}`,
+          mag: Math.min(6, Math.max(2, Number(f.properties?.count ?? 3))),
+          lng: Number(f.geometry!.coordinates![0]),
+          lat: Number(f.geometry!.coordinates![1]),
+        }));
+      quakes = [...ngEvents, ...quakes];
+    } catch {}
+  }
+
+  if (eonetRes.status === "fulfilled" && eonetRes.value.ok) {
+    try {
+      const ej = (await eonetRes.value.json()) as {
+        events?: Array<{
+          id?: string;
+          title?: string;
+          geometry?: Array<{ coordinates?: [number, number] }>;
+        }>;
+      };
+      const eonetItems = (ej.events ?? [])
+        .filter((e) => Array.isArray(e.geometry?.[0]?.coordinates))
+        .slice(0, 8)
+        .map((e, idx) => ({
+          id: `eonet-${e.id ?? idx}`,
+          place: `NASA EONET: ${e.title || "Natural Event"}`,
+          mag: 3.5,
+          lng: Number(e.geometry![0].coordinates![0]),
+          lat: Number(e.geometry![0].coordinates![1]),
+        }));
+      quakes = [...quakes, ...eonetItems];
     } catch {}
   }
 

@@ -16,16 +16,54 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+const NIGERIA_LANDMARKS: Array<{ keys: string[]; lat: number; lng: number; label: string }> = [
+  { keys: ["ochanja", "ochanja market"], lat: 6.1407, lng: 6.7836, label: "Ochanja Market, Onitsha" },
+  { keys: ["head bridge", "niger bridge", "onitsha bridge"], lat: 6.1322, lng: 6.7689, label: "Head Bridge (Niger Bridge), Onitsha" },
+  { keys: ["upper iweka", "iweka"], lat: 6.1369, lng: 6.7931, label: "Upper Iweka Junction, Onitsha" },
+  { keys: ["main market", "onitsha main market"], lat: 6.1508, lng: 6.7797, label: "Onitsha Main Market" },
+  { keys: ["relief market", "harbour"], lat: 6.1264, lng: 6.7845, label: "Relief Market / Harbour Layout, Ogbaru" },
+  { keys: ["atani", "ogbaru"], lat: 6.0135, lng: 6.7478, label: "Atani (Ogbaru HQ), Anambra" },
+  { keys: ["nnewi", "nkwo nnewi"], lat: 6.0199, lng: 6.9172, label: "Nkwo Nnewi Market, Anambra" },
+  { keys: ["awka", "aroma", "unizik"], lat: 6.2105, lng: 7.0721, label: "Awka (Aroma / UNIZIK), Anambra" },
+  { keys: ["asaba", "koka"], lat: 6.1982, lng: 6.7315, label: "Asaba (Koka Junction), Delta" },
+  { keys: ["ogbete", "ogbete market"], lat: 6.4375, lng: 7.4861, label: "Ogbete Main Market, Enugu" },
+  { keys: ["ariaria", "aba"], lat: 5.1189, lng: 7.3389, label: "Ariaria International Market, Aba" },
+  { keys: ["computer village", "ikeja"], lat: 6.5944, lng: 3.3389, label: "Computer Village, Ikeja, Lagos" },
+  { keys: ["oshodi", "oshodi market"], lat: 6.5569, lng: 3.3478, label: "Oshodi Transport Interchange, Lagos" },
+  { keys: ["lekki", "lekki phase 1", "admiralty"], lat: 6.4474, lng: 3.4737, label: "Lekki Phase 1, Lagos" },
+  { keys: ["vi", "victoria island"], lat: 6.4281, lng: 3.4219, label: "Victoria Island, Lagos" },
+  { keys: ["balogun", "marina", "cms"], lat: 6.4531, lng: 3.3897, label: "Balogun Market / CMS, Lagos Island" },
+  { keys: ["wuse", "wuse market", "wuse 2"], lat: 9.0672, lng: 7.4669, label: "Wuse Market, Abuja" },
+  { keys: ["garki", "area 1", "area 11"], lat: 9.0333, lng: 7.4833, label: "Garki, Abuja" },
+  { keys: ["choba", "uniport", "mile 1", "port harcourt"], lat: 4.8926, lng: 6.9125, label: "Choba / Port Harcourt, Rivers" },
+  { keys: ["sabon gari", "kano"], lat: 12.0112, lng: 8.5326, label: "Sabon Gari Market, Kano" },
+  { keys: ["bodija", "dugbe", "ibadan"], lat: 7.4352, lng: 3.9144, label: "Bodija Market, Ibadan" },
+];
+
 async function geocodeDestination(
   query: string,
   biasLat: number,
   biasLng: number
 ): Promise<{ lat: number; lng: number; label: string } | null> {
+  const norm = query.trim().toLowerCase();
+  const localHits = NIGERIA_LANDMARKS.filter((lm) =>
+    lm.keys.some((k) => norm.includes(k) || k.includes(norm))
+  ).map((lm) => ({
+    lat: lm.lat,
+    lng: lm.lng,
+    label: lm.label,
+    distKm: haversineKm(biasLat, biasLng, lm.lat, lm.lng),
+  }));
+  if (localHits.length > 0) {
+    localHits.sort((a, b) => a.distKm - b.distKm);
+    return { lat: localHits[0].lat, lng: localHits[0].lng, label: localHits[0].label };
+  }
+
   const q = /nigeria/i.test(query) ? query : `${query}, Nigeria`;
   const geoKey = process.env.GEOAPIFY_API_KEY;
-  const vb = `${(biasLng - 0.35).toFixed(4)},${(biasLat + 0.35).toFixed(4)},${(biasLng + 0.35).toFixed(4)},${(biasLat - 0.35).toFixed(4)}`;
+  const vb = `${(biasLng - 0.5).toFixed(4)},${(biasLat + 0.5).toFixed(4)},${(biasLng + 0.5).toFixed(4)},${(biasLat - 0.5).toFixed(4)}`;
 
-  const [photonRes, geoRes, nomRes] = await Promise.allSettled([
+  const [photonRes, geoRes, nomRes, omRes] = await Promise.allSettled([
     fetch(
       `https://photon.komoot.io/api?q=${encodeURIComponent(query)}&lat=${biasLat}&lon=${biasLng}&limit=5`,
       { signal: AbortSignal.timeout(4500), headers: { "User-Agent": "NaijaPulseOS/3.0" } }
@@ -41,6 +79,10 @@ async function geocodeDestination(
     fetch(
       `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=ng&viewbox=${vb}&limit=5&format=json`,
       { signal: AbortSignal.timeout(4500), headers: { "User-Agent": "NaijaPulseOS/3.0" } }
+    ),
+    fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=5&language=en&format=json`,
+      { signal: AbortSignal.timeout(4000) }
     ),
   ]);
 
@@ -109,6 +151,25 @@ async function geocodeDestination(
             lng,
             label: hit.display_name?.split(",").slice(0, 2).join(", ") || query,
             distKm: haversineKm(biasLat, biasLng, lat, lng),
+          });
+        }
+      }
+    } catch {}
+  }
+
+  if (omRes.status === "fulfilled" && omRes.value.ok) {
+    try {
+      const omj = (await omRes.value.json()) as {
+        results?: Array<{ latitude?: number; longitude?: number; name?: string; admin1?: string; country_code?: string }>;
+      };
+      for (const hit of omj.results ?? []) {
+        if (hit.country_code && hit.country_code !== "NG") continue;
+        if (hit.latitude !== undefined && hit.longitude !== undefined) {
+          candidates.push({
+            lat: hit.latitude,
+            lng: hit.longitude,
+            label: [hit.name, hit.admin1].filter(Boolean).join(", ") || query,
+            distKm: haversineKm(biasLat, biasLng, hit.latitude, hit.longitude),
           });
         }
       }
@@ -221,12 +282,17 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const [res, ...extraBypasses] = await Promise.all([
-      fetch(mainUrl, { signal: AbortSignal.timeout(3800) }),
+    const [primaryRes, mirrorRes, ...extraBypasses] = await Promise.all([
+      fetch(mainUrl, { signal: AbortSignal.timeout(5000) }).catch(() => null),
+      fetch(
+        `https://routing.openstreetmap.de/routed-car/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&alternatives=true&steps=true`,
+        { signal: AbortSignal.timeout(5000) }
+      ).catch(() => null),
       ...bypassPromises,
     ]);
+    const res = primaryRes?.ok ? primaryRes : mirrorRes;
 
-    if (res.ok) {
+    if (res && res.ok) {
       const json = (await res.json()) as { routes?: OsrmRoute[] };
       const allRoutes = json.routes ?? [];
       const route = allRoutes[0];
