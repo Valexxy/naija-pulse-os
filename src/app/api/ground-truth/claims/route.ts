@@ -210,3 +210,58 @@ export async function GET(req: Request) {
     note: `Cross-referenced across ${activeSources.join(" · ")}`,
   });
 }
+
+export async function POST(req: Request) {
+  try {
+    const body = (await req.json()) as {
+      text?: string;
+      category?: "shop-status" | "road" | "price" | "event" | "safety";
+      town?: string;
+      state?: string;
+      lat?: number;
+      lng?: number;
+    };
+    const text = (body.text || "").trim();
+    if (text.length < 4) {
+      return NextResponse.json({ ok: false, error: "Report text must be at least 4 characters" }, { status: 400 });
+    }
+    const category = body.category || "event";
+    const town = (body.town || "Nigeria").trim();
+    const state = (body.state || town).trim();
+    const lat = typeof body.lat === "number" && Number.isFinite(body.lat) ? body.lat : 6.1241;
+    const lng = typeof body.lng === "number" && Number.isFinite(body.lng) ? body.lng : 6.7748;
+    const id = `gt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const kind =
+      category === "road"
+        ? "TRAFFIC"
+        : category === "price"
+          ? "PRICE"
+          : category === "safety"
+            ? "SECURITY"
+            : category === "shop-status"
+              ? "POWER_ON"
+              : "GROUND_TRUTH";
+
+    const db = getIntelDb();
+    db.prepare(
+      "INSERT INTO ground_truth_intel (id, kind, message, town, lga, state, lat, lng, reporter_handle, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).run(id, kind, text, town, "", state, lat, lng, "@Scout", Date.now());
+
+    return NextResponse.json({
+      ok: true,
+      claim: {
+        id,
+        town,
+        text: `[${kind}] ${text}`,
+        category,
+        firstSeenMinsAgo: 1,
+        confirmations: 1,
+        denials: 0,
+        confidence: 0.9,
+        status: "likely" as const,
+      },
+    });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Failed to save Ground Truth report" }, { status: 500 });
+  }
+}

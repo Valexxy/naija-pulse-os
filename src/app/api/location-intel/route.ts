@@ -616,14 +616,23 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const gnRes = await fetch(
-      `https://news.google.com/rss/search?q=${encodeURIComponent(
-        `${localQuery} ${gnDateFilter}`
-      )}&hl=en-NG&gl=NG&ceid=NG:en`,
-      { signal: AbortSignal.timeout(4500) }
+    const cleanState = state.replace(/\s+state$/i, "").trim();
+    const todayStateQuery = cleanState && cleanState.toLowerCase() !== "nigeria" ? `${cleanState} Nigeria when:12h` : `Nigeria breaking news when:6h`;
+    const urls = [
+      `https://news.google.com/rss/search?q=${encodeURIComponent(`${localQuery} ${gnDateFilter}`)}&hl=en-NG&gl=NG&ceid=NG:en`,
+      ...(newsDaysAgo === null || newsDaysAgo === 0
+        ? [`https://news.google.com/rss/search?q=${encodeURIComponent(todayStateQuery)}&hl=en-NG&gl=NG&ceid=NG:en`]
+        : []),
+    ];
+    const gnResponses = await Promise.allSettled(
+      urls.map((u) => fetch(u, { signal: AbortSignal.timeout(4500), cache: "no-store" }))
     );
-    if (gnRes.ok) {
-      const xml = await gnRes.text();
+    const seenTitles = new Set<string>();
+    const PAYWALL_SOURCES = /africa report|financial times|bloomberg|wall street journal|economist|nytimes/i;
+
+    for (const r of gnResponses) {
+      if (r.status !== "fulfilled" || !r.value.ok) continue;
+      const xml = await r.value.text();
       const parsed = xmlParser.parse(xml) as {
         rss?: {
           channel?: {
@@ -638,8 +647,7 @@ export async function GET(req: NextRequest) {
       };
       const items = parsed?.rss?.channel?.item ?? [];
       const arr = Array.isArray(items) ? items : [items];
-      const PAYWALL_SOURCES = /africa report|financial times|bloomberg|wall street journal|economist|nytimes/i;
-      arr.slice(0, 45).forEach((it) => {
+      arr.slice(0, 35).forEach((it) => {
         const rawSrc =
           typeof it.source === "string"
             ? it.source
@@ -650,6 +658,9 @@ export async function GET(req: NextRequest) {
         if (rawSrc && t.endsWith(` - ${rawSrc}`)) {
           t = t.slice(0, -(` - ${rawSrc}`).length).trim();
         }
+        const key = t.toLowerCase().slice(0, 60);
+        if (seenTitles.has(key)) return;
+        seenTitles.add(key);
         const ti = formatTimeInfo(it.pubDate);
         localNews.push({
           title: t,
@@ -660,9 +671,9 @@ export async function GET(req: NextRequest) {
           ts: ti.ts,
         });
       });
-      // Strictly newest first!
-      localNews.sort((a, b) => b.ts - a.ts);
     }
+    // Strictly newest first!
+    localNews.sort((a, b) => b.ts - a.ts);
   } catch {
     // ignore
   }

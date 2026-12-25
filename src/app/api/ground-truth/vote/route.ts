@@ -17,6 +17,10 @@ export async function POST(req: Request) {
       vote?: "confirm" | "deny";
       deviceId?: string;
       townLabel?: string;
+      claimText?: string;
+      category?: "shop-status" | "road" | "price" | "event" | "safety";
+      confirmations?: number;
+      denials?: number;
     };
 
     if (!body.claimId || (body.vote !== "confirm" && body.vote !== "deny")) {
@@ -26,7 +30,13 @@ export async function POST(req: Request) {
     const deviceId = body.deviceId || "np-anon-voter";
     const alias = makePseudonym(deviceId, currentHourBucket());
     ensurePresence(alias, body.townLabel || "Unknown", 6.52, 3.38); // default Lagos center; coords only used server-side
-    const result = voteClaim(body.claimId, alias, body.vote);
+    const result = voteClaim(body.claimId, alias, body.vote, {
+      town: body.townLabel,
+      text: body.claimText,
+      category: body.category,
+      confirmations: body.confirmations,
+      denials: body.denials,
+    });
 
     if (!result.ok && result.error === "Claim not found") {
       return NextResponse.json(result, { status: 404 });
