@@ -1,21 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import confetti from "canvas-confetti";
 import {
   AlarmClock,
   BellRing,
-  Bot,
   CalendarClock,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  Mic,
+  MicOff,
   Plus,
   Send,
   Sparkles,
   Trash2,
   Volume2,
   Wand2,
+  X,
 } from "lucide-react";
 import { useAuth, useGeo, useNotifications } from "@/contexts";
 import { awardServerXp } from "@/lib/xp-engine";
@@ -80,7 +84,8 @@ export function AgenticPaGreetingAndPlanner({
 
   const town = locationIntel?.town || locationIntel?.city || cityFallback.name;
   const state = (locationIntel?.state || "Nigeria").replace(/\s+state$/i, "").trim();
-  const bossName = user ? `@${user.username}` : "Boss";
+  const cleanHandle = user?.username ? user.username.replace(/^@+/, "") : "";
+  const bossName = cleanHandle ? `@${cleanHandle}` : "Boss";
 
   // Agentic PA Command Bar + Persistent Memory & History
   const [paInput, setPaInput] = useState("");
@@ -90,6 +95,10 @@ export function AgenticPaGreetingAndPlanner({
   const [memories, setMemories] = useState<string[]>([]);
   const [paHistory, setPaHistory] = useState<Array<{ role: "user" | "pa"; text: string }>>([]);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [chatOpen, setChatOpen] = useState(true);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   // Day Planner
   const [plannerOpen, setPlannerOpen] = useState(true);
@@ -99,6 +108,22 @@ export function AgenticPaGreetingAndPlanner({
   const [newCat, setNewCat] = useState<PlannerTask["category"]>("Hustle");
   const [newNotifyMin, setNewNotifyMin] = useState<0 | 5 | 15>(5);
   const [aiPlanning, setAiPlanning] = useState(false);
+  const [nextHoliday, setNextHoliday] = useState<{ name: string; date: string; daysLeft: number } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/genz-feeds")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.ok && data.nextHoliday) {
+          setNextHoliday(data.nextHoliday);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -296,12 +321,61 @@ export function AgenticPaGreetingAndPlanner({
     }
   };
 
-  const runPaCommand = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = paInput.trim();
+  const speakText = (text: string) => {
+    try {
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text.replace(/[*#`_]/g, ""));
+      u.rate = 1.04;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  };
+
+  const copyText = (text: string, idx: number) => {
+    try {
+      navigator.clipboard?.writeText(text);
+      setCopiedIdx(idx);
+      setTimeout(() => setCopiedIdx(null), 1500);
+    } catch {}
+  };
+
+  const startVoiceInput = () => {
+    if (typeof window === "undefined") return;
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any }).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      pushToast("🎙️ Voice Input", "Voice recognition is not supported in this browser.", "amber");
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = "en-NG";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      setListening(true);
+      rec.onresult = (ev: any) => {
+        const transcript = String(ev?.results?.[0]?.[0]?.transcript ?? "").trim();
+        setListening(false);
+        if (transcript) {
+          void runPaCommand(undefined, transcript);
+        }
+      };
+      rec.onerror = () => setListening(false);
+      rec.onend = () => setListening(false);
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const runPaCommand = async (e?: React.FormEvent, quickPrompt?: string) => {
+    e?.preventDefault();
+    const q = (quickPrompt ?? paInput).trim();
     if (!q || paBusy) return;
     setPaBusy(true);
-    setPaInput("");
+    setChatOpen(true);
+    if (!quickPrompt) setPaInput("");
 
     // Natural-language task/reminder parser: "remind me at 14:30 to ..."
     const remindMatch = q.match(/(?:remind|schedule|plan|add)\b.*?\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b(?:.*?\bto\b)?\s*(.+)/i);
@@ -336,42 +410,109 @@ export function AgenticPaGreetingAndPlanner({
       return;
     }
 
-    const needsTools = /\b(remind|schedule|remember|add task|route|directions|bypass|weather alert)\b/i.test(q);
-
     try {
-      if (!needsTools) {
-        const streamRes = await fetch("/api/pa-stream", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            input: q,
-            bossName,
-            city: town,
-            state,
-            lagosClock,
-            tempC: locationIntel?.weather?.temperatureC ?? cityFallback.temperatureC ?? 30,
-            usAqi: locationIntel?.airQuality?.usAqi ?? null,
-            usdNgn,
-            memories,
-            history: paHistory,
-          }),
-        });
-        if (streamRes.ok && streamRes.body) {
-          const reader = streamRes.body.getReader();
-          const decoder = new TextDecoder();
-          let streamed = "";
-          setPaThought(`Digital Twin streaming live for ${town}, ${state}...`);
-          while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            streamed += decoder.decode(value, { stream: true });
-            setPaReply(streamed);
+      const streamRes = await fetch("/api/pa-stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          input: q,
+          bossName,
+          city: town,
+          state,
+          lagosClock,
+          tempC: locationIntel?.weather?.temperatureC ?? cityFallback.temperatureC ?? 30,
+          usAqi: locationIntel?.airQuality?.usAqi ?? null,
+          usdNgn,
+          memories,
+          tasks: tasks.map((t) => ({ title: t.title, time: t.time, category: t.category, done: t.done })),
+          history: paHistory,
+        }),
+      });
+
+      if (streamRes.ok && streamRes.body) {
+        const reader = streamRes.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let streamedText = "";
+        const streamedActions: Array<Record<string, unknown>> = [];
+        setPaThought(`Agentic Twin streaming live for ${town}, ${state}...`);
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            try {
+              const obj = JSON.parse(trimmed) as { t?: string; a?: Record<string, unknown> };
+              if (typeof obj.t === "string") {
+                streamedText += obj.t;
+                setPaReply(streamedText.replace(/\*\*/g, ""));
+              }
+              if (obj.a && typeof obj.a.type === "string") {
+                streamedActions.push(obj.a);
+              }
+            } catch {
+              streamedText += trimmed;
+              setPaReply(streamedText.replace(/\*\*/g, ""));
+            }
           }
-          if (streamed.trim()) {
-            persistHistory([...paHistory, { role: "user", text: q }, { role: "pa", text: streamed.trim() }]);
-            setPaBusy(false);
-            return;
+        }
+
+        if (streamedActions.length > 0) {
+          let nextTasks = [...tasks];
+          let nextMems = [...memories];
+          let tasksChanged = false;
+          let memsChanged = false;
+
+          for (const act of streamedActions) {
+            if (act.type === "schedule_task" && typeof act.title === "string") {
+              const tTime = typeof act.time === "string" ? act.time : "12:00";
+              const tCat = (typeof act.category === "string" ? act.category : "Hustle") as PlannerTask["category"];
+              const tNotify = (act.notifyBeforeMin === 0 || act.notifyBeforeMin === 15 ? act.notifyBeforeMin : 5) as 0 | 5 | 15;
+              nextTasks.push({
+                id: `pa-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                title: act.title,
+                time: tTime,
+                category: tCat,
+                notifyBeforeMin: tNotify,
+                done: false,
+              });
+              tasksChanged = true;
+              pushToast("📅 PA Scheduled", `${act.title} at ${tTime} WAT`, "emerald");
+            } else if (act.type === "complete_task" && typeof act.titleMatch === "string") {
+              const needle = act.titleMatch.toLowerCase();
+              nextTasks = nextTasks.map((t) =>
+                t.title.toLowerCase().includes(needle) ? { ...t, done: true } : t
+              );
+              tasksChanged = true;
+              pushToast("✅ PA Completed Task", `Marked "${act.titleMatch}" done`, "emerald");
+            } else if (act.type === "remember_fact" && typeof act.fact === "string") {
+              nextMems.push(act.fact);
+              memsChanged = true;
+              pushToast("🧠 PA Remembered", act.fact, "cyan");
+            } else if (act.type === "navigate_section" && typeof act.sectionId === "string") {
+              const el = document.querySelector(act.sectionId);
+              if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+              pushToast("🧭 Jumping to Section", String(act.label || act.sectionId), "cyan");
+            } else if (act.type === "auto_plan_day") {
+              await aiAutoPlanDay();
+            }
           }
+          if (tasksChanged) persistTasks(nextTasks);
+          if (memsChanged) persistMemories(nextMems);
+        }
+
+        const cleanReply = streamedText.replace(/\*\*/g, "").trim();
+        if (cleanReply || streamedActions.length > 0) {
+          const finalMsg = cleanReply || "Done! Executed your request.";
+          persistHistory([...paHistory, { role: "user", text: q }, { role: "pa", text: finalMsg }]);
+          setPaReply(null);
+          setPaBusy(false);
+          return;
         }
       }
 
@@ -464,32 +605,47 @@ export function AgenticPaGreetingAndPlanner({
 
   const nowMins = getWatNowMinutes(lagosClock);
   const doneCount = tasks.filter((t) => t.done).length;
+  const progressPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
 
   return (
-    <section className="rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-slate-950 via-emerald-950/20 to-cyan-950/25 p-4 shadow-2xl space-y-3">
-      {/* Executive PA Greeting Top Row */}
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-            <Bot className="h-4 w-4 text-cyan-400 animate-pulse" />
-            <span>{greetingHeadline}</span>
+    <section className="relative overflow-hidden rounded-3xl border border-cyan-400/30 bg-[radial-gradient(circle_at_12%_0%,rgba(6,182,212,0.14),transparent_42%),radial-gradient(circle_at_88%_100%,rgba(217,70,239,0.12),transparent_45%),linear-gradient(165deg,rgba(7,12,24,0.96)_0%,rgba(3,7,15,0.98)_100%)] p-4 sm:p-5 shadow-[0_24px_64px_-24px_rgba(6,182,212,0.45)] backdrop-blur-2xl space-y-3.5">
+      {/* Executive Digital Twin Top Row */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-start gap-3 min-w-0">
+          {/* Animated Neural Core Orb */}
+          <div className="relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-cyan-400 via-fuchsia-500 to-emerald-400 p-[2px] shadow-[0_0_24px_rgba(34,211,238,0.45)]">
+            <div className="flex h-full w-full items-center justify-center rounded-[14px] bg-slate-950">
+              <Sparkles className="h-4 w-4 text-cyan-300 animate-pulse" />
+            </div>
+            <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-slate-950 bg-emerald-400" />
           </div>
-          <p className="mt-1 font-mono text-[11px] text-slate-300">
-            {locationIntel
-              ? `📍 ${locationIntel.pinpoint ? `${locationIntel.pinpoint} · ` : ""}${town}, ${
-                  locationIntel.lga ? `${locationIntel.lga}, ` : ""
-                }${state} (${locationIntel.lat.toFixed(5)}, ${locationIntel.lng.toFixed(5)}) · ${
-                  locationIntel.weather?.temperatureC ?? "--"
-                }°C · AQI ${locationIntel.airQuality?.usAqi ?? "--"}`
-              : `📍 ${town} · ${cityFallback.temperatureC ?? 30}°C · Detecting exact street & building...`}
-          </p>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-extrabold uppercase tracking-wider text-white">
+              <span className="bg-gradient-to-r from-emerald-300 via-cyan-300 to-fuchsia-300 bg-clip-text text-transparent">
+                {greetingHeadline}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-300">
+                <span className="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-400" />
+                DIGITAL TWIN
+              </span>
+            </div>
+            <p className="mt-1 font-mono text-[11px] text-slate-300/90">
+              {locationIntel
+                ? `📍 ${locationIntel.pinpoint ? `${locationIntel.pinpoint} · ` : ""}${town}, ${
+                    locationIntel.lga ? `${locationIntel.lga}, ` : ""
+                  }${state} (${locationIntel.lat.toFixed(5)}, ${locationIntel.lng.toFixed(5)}) · ${
+                    locationIntel.weather?.temperatureC ?? "--"
+                  }°C · AQI ${locationIntel.airQuality?.usAqi ?? "--"}`
+                : `📍 ${town} · ${cityFallback.temperatureC ?? 30}°C · Detecting exact street & building...`}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
           <button
             type="button"
             onClick={speakBriefing}
-            className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-2.5 py-1 font-bold text-cyan-200 hover:bg-cyan-500/25"
+            className="inline-flex items-center gap-1 rounded-xl border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1.5 font-bold text-cyan-200 hover:bg-cyan-500/25 transition"
             title="Hear your PA morning/day briefing aloud"
           >
             <Volume2 className="h-3.5 w-3.5" /> SPEAK BRIEF
@@ -501,90 +657,127 @@ export function AgenticPaGreetingAndPlanner({
                 confetti({ particleCount: 55, spread: 80, origin: { y: 0.35 } });
               } catch {}
             }}
-            className="rounded-lg border border-fuchsia-400/50 bg-gradient-to-r from-fuchsia-500/25 via-amber-500/20 to-emerald-500/25 px-2.5 py-1 font-extrabold text-amber-200 hover:scale-105 transition"
+            className="rounded-xl border border-fuchsia-400/45 bg-gradient-to-r from-fuchsia-500/20 via-amber-500/20 to-emerald-500/20 px-2.5 py-1.5 font-extrabold text-amber-200 hover:scale-105 transition"
+            title={nextHoliday ? `Next Nigerian Holiday: ${nextHoliday.name} (${nextHoliday.date})` : "Nigerian Holiday Countdown"}
           >
-            🎄 DETTY DEC 2026 🎉
+            {nextHoliday
+              ? `🎉 ${nextHoliday.name}: ${nextHoliday.daysLeft === 0 ? "TODAY!" : `${nextHoliday.daysLeft}d left`}`
+              : "🎄 DETTY DEC 2026 🎉"}
           </button>
           <ShareCardButton
             compact
             payload={{
-              badge: "NAIJA PULSE OS · DEC 2026",
+              badge: "NAIJA PULSE OS",
               title: `Live Pulse in ${town}, ${state}`,
               subtitle: `USD/NGN ₦${usdNgn.toLocaleString()} · ${flightsCount} Flights`,
               body: `Checking live roads, NEPA, market prices & AI PA Day Planner on Naija Pulse OS.`,
               location: `${town}, ${state}`,
             }}
           />
-          <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-emerald-200">
+          <span className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-emerald-200 tabular-nums">
             💵 ₦{usdNgn.toLocaleString()}
           </span>
-          <span className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-cyan-200">
+          <span className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 text-cyan-200 tabular-nums">
             ✈ {flightsCount}
           </span>
-          <span className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-amber-200">
+          <span className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-amber-200 tabular-nums">
             📰 {newsCount}
           </span>
         </div>
       </div>
 
-      {/* Agentic AI PA Command Bar */}
-      <form onSubmit={(e) => void runPaCommand(e)} className="flex flex-col gap-2 sm:flex-row">
-        <div className="relative flex-1">
-          <Sparkles className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fuchsia-400" />
-          <input
-            type="text"
-            value={paInput}
-            onChange={(e) => setPaInput(e.target.value)}
-            placeholder={`Ask your PA anything or say "Remind me at 4pm to check Head Bridge"...`}
-            className="w-full rounded-xl border border-cyan-500/35 bg-slate-950/90 py-2 pl-9 pr-3 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-fuchsia-400 focus:outline-none"
-          />
+      {/* World-Class Command Bar + Voice Mic */}
+      <div className="space-y-2">
+        <form onSubmit={(e) => void runPaCommand(e)} className="flex flex-col gap-2 sm:flex-row">
+          <div className="relative flex-1 min-w-0">
+            <Sparkles className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fuchsia-400" />
+            <input
+              type="text"
+              value={paInput}
+              onChange={(e) => setPaInput(e.target.value)}
+              placeholder={`Ask your Digital Twin anything in English or Pidgin...`}
+              className="w-full rounded-2xl border border-white/15 bg-slate-950/90 py-2.5 pl-10 pr-11 font-mono text-xs text-white shadow-inner placeholder:text-slate-500 focus:border-cyan-400/70 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={startVoiceInput}
+              className={`absolute right-2 top-1/2 -translate-y-1/2 rounded-xl p-1.5 transition ${
+                listening
+                  ? "bg-rose-500/30 text-rose-300 animate-pulse"
+                  : "text-slate-400 hover:bg-white/10 hover:text-cyan-300"
+              }`}
+              title={listening ? "Listening..." : "Speak to your AI PA"}
+            >
+              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5 shrink-0">
+            <button
+              type="submit"
+              disabled={paBusy || !paInput.trim()}
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-emerald-400 to-teal-400 px-4 py-2.5 font-mono text-[11px] font-extrabold text-slate-950 shadow-lg shadow-cyan-500/20 hover:brightness-110 disabled:opacity-45 transition"
+            >
+              <Send className="h-3.5 w-3.5" /> {paBusy ? "THINKING..." : "ASK PA"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMemoryOpen((o) => !o)}
+              className="inline-flex items-center gap-1 rounded-2xl border border-fuchsia-400/35 bg-fuchsia-500/15 px-3 py-2.5 font-mono text-[10px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/25 transition"
+              title="View PA Long-Term Memory"
+            >
+              🧠 MEM ({memories.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setPlannerOpen((o) => !o)}
+              className="inline-flex items-center gap-1 rounded-2xl border border-amber-400/35 bg-amber-500/15 px-3 py-2.5 font-mono text-[10px] font-bold text-amber-200 hover:bg-amber-500/25 transition"
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              PLANNER ({tasks.length})
+            </button>
+          </div>
+        </form>
+
+        {/* One-Tap Smart Action Chips */}
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+          {[
+            { label: "⚡ Brief Me", prompt: `Give me a sharp live briefing for ${town}, ${state} right now covering weather, hustle & safety.` },
+            { label: "🛣️ Road Check", prompt: `What is the traffic and best clear road around ${town}, ${state} right now?` },
+            { label: "💸 Hustle Pitch", prompt: `Write me a crisp, high-converting WhatsApp/client pitch I can send today to close a deal.` },
+            { label: "🏥 Health & Safety", prompt: `I need quick, safe wellness advice and nearby clinic guidance in ${town}, ${state}.` },
+          ].map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              disabled={paBusy}
+              onClick={() => void runPaCommand(undefined, chip.prompt)}
+              className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-slate-200 hover:border-cyan-400/45 hover:bg-cyan-500/15 hover:text-cyan-200 disabled:opacity-50 transition"
+            >
+              {chip.label}
+            </button>
+          ))}
         </div>
-        <div className="flex gap-1.5">
-          <button
-            type="submit"
-            disabled={paBusy || !paInput.trim()}
-            className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 px-3 py-2 font-mono text-[10px] font-bold text-slate-950 disabled:opacity-45"
-          >
-            <Send className="h-3.5 w-3.5" /> {paBusy ? "..." : "ASK PA"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMemoryOpen((o) => !o)}
-            className="inline-flex items-center gap-1 rounded-xl border border-fuchsia-400/40 bg-fuchsia-500/15 px-2.5 py-2 font-mono text-[10px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/25"
-            title="View PA Long-Term Memory"
-          >
-            🧠 MEM ({memories.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setPlannerOpen((o) => !o)}
-            className="inline-flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 font-mono text-[10px] font-bold text-amber-200 hover:bg-amber-500/25"
-          >
-            <CalendarClock className="h-3.5 w-3.5" />
-            DAY PLANNER ({tasks.length})
-          </button>
-        </div>
-      </form>
+      </div>
 
       {paBusy && (
-        <div className="relative overflow-hidden rounded-2xl border border-fuchsia-400/60 bg-gradient-to-r from-slate-950 via-fuchsia-950/40 to-cyan-950/40 px-4 py-3 shadow-[0_0_28px_rgba(217,70,239,0.35)] space-y-2">
+        <div className="relative overflow-hidden rounded-2xl border border-fuchsia-400/50 bg-gradient-to-r from-slate-950 via-fuchsia-950/35 to-cyan-950/35 px-4 py-3 shadow-[0_0_28px_rgba(217,70,239,0.28)] space-y-2">
           <div className="flex items-center justify-between font-mono text-xs">
             <span className="flex items-center gap-2 font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-fuchsia-300 to-emerald-300 animate-pulse">
               <Sparkles className="h-4 w-4 text-fuchsia-400 animate-spin" />
-              ✨ NAIJA AI SWARM REASONING...
+              ✨ DIGITAL TWIN REASONING LIVE...
             </span>
             <span className="rounded-full bg-fuchsia-500/20 border border-fuchsia-400/40 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200 animate-pulse">
-              LIVE
+              STREAMING
             </span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900/90 p-0.5">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900/90">
             <div className="h-full w-full animate-pulse rounded-full bg-gradient-to-r from-cyan-400 via-fuchsia-500 to-emerald-400" />
           </div>
         </div>
       )}
 
       {memoryOpen && (
-        <div className="rounded-xl border border-fuchsia-400/35 bg-slate-950/90 px-3 py-2.5 font-mono text-[10px] text-fuchsia-100 space-y-1.5">
+        <div className="rounded-2xl border border-fuchsia-400/35 bg-slate-950/90 px-3.5 py-3 font-mono text-[10px] text-fuchsia-100 space-y-2">
           <div className="flex items-center justify-between">
             <span className="font-bold text-fuchsia-300">🧠 PA LONG-TERM MEMORY ({memories.length})</span>
             {memories.length > 0 && (
@@ -623,62 +816,139 @@ export function AgenticPaGreetingAndPlanner({
         </div>
       )}
 
-      {paReply && (
-        <div className="rounded-xl border border-fuchsia-400/40 bg-fuchsia-500/10 px-3 py-2 font-mono text-[11px] text-fuchsia-100 space-y-1">
-          {paThought && (
-            <div className="text-[9px] text-cyan-300/80 italic">
-              ⚡ Reasoning: {paThought}
+      {/* Multi-Turn Digital Twin Chat Thread */}
+      {chatOpen && (paHistory.length > 0 || paReply) && (
+        <div className="rounded-2xl border border-cyan-400/25 bg-slate-950/80 p-3 space-y-2.5">
+          <div className="flex items-center justify-between border-b border-white/10 pb-1.5 font-mono text-[10px]">
+            <span className="flex items-center gap-1.5 font-bold text-cyan-300">
+              <Sparkles className="h-3 w-3 text-fuchsia-400" />
+              DIGITAL TWIN CONVERSATION ({paHistory.length})
+            </span>
+            <div className="flex items-center gap-2">
+              {paHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    persistHistory([]);
+                    setPaReply(null);
+                    setPaThought(null);
+                  }}
+                  className="text-[9px] text-rose-300 hover:text-rose-200"
+                >
+                  Clear Chat
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setChatOpen(false);
+                  setPaReply(null);
+                }}
+                className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
-          )}
-          <div className="flex items-start justify-between gap-2">
-            <span className="whitespace-pre-line">🤖 {paReply}</span>
-            <button type="button" onClick={() => setPaReply(null)} className="text-slate-400 hover:text-white text-xs shrink-0">
-              ✕
-            </button>
+          </div>
+
+          <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+            {paHistory.slice(-6).map((msg, idx) => (
+              <div
+                key={`${msg.role}-${idx}`}
+                className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+              >
+                <div
+                  className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-3 py-2 font-mono text-[11px] leading-relaxed ${
+                    msg.role === "user"
+                      ? "bg-cyan-500/20 border border-cyan-400/35 text-cyan-50"
+                      : "bg-white/5 border border-fuchsia-400/25 text-slate-100"
+                  }`}
+                >
+                  <div className="whitespace-pre-line">{msg.text.replace(/\*\*/g, "")}</div>
+                  {msg.role === "pa" && (
+                    <div className="mt-1.5 flex items-center gap-2 border-t border-white/10 pt-1 text-[9px] text-slate-400">
+                      <button
+                        type="button"
+                        onClick={() => speakText(msg.text)}
+                        className="inline-flex items-center gap-1 hover:text-cyan-300"
+                      >
+                        <Volume2 className="h-3 w-3" /> Speak
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText(msg.text, idx)}
+                        className="inline-flex items-center gap-1 hover:text-emerald-300"
+                      >
+                        {copiedIdx === idx ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                        {copiedIdx === idx ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+            {paBusy && paReply && (
+              <div className="flex justify-start">
+                <div className="max-w-[92%] sm:max-w-[85%] rounded-2xl border border-fuchsia-400/40 bg-fuchsia-500/10 px-3 py-2 font-mono text-[11px] text-fuchsia-100">
+                  {paThought && <div className="mb-1 text-[9px] text-cyan-300/80 italic">⚡ {paThought}</div>}
+                  <div className="whitespace-pre-line">{paReply}</div>
+                </div>
+              </div>
+            )}
+            <div ref={chatEndRef} />
           </div>
         </div>
       )}
 
-      {/* Premium Day Planner with Off-Site & Late ("Not on Time") Alerts */}
+      {/* Upgraded Smart Day Planner */}
       {plannerOpen && (
-        <div className="rounded-2xl border border-amber-500/30 bg-slate-950/85 p-3.5 space-y-3">
+        <div className="rounded-2xl border border-amber-500/25 bg-slate-950/85 p-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase text-amber-300">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase text-amber-300">
               <AlarmClock className="h-4 w-4 text-amber-400" />
-              <span>SMART DAY PLANNER · {doneCount}/{tasks.length} COMPLETED</span>
-              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[8px] text-emerald-300">
-                🔔 NOTIFIES WHEN LATE OR OFF-SITE
+              <span>SMART DAY PLANNER · {doneCount}/{tasks.length}</span>
+              <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[8px] text-emerald-300">
+                🔔 AUTO LATE ALERTS
               </span>
             </div>
             <button
               type="button"
               disabled={aiPlanning}
               onClick={() => void aiAutoPlanDay()}
-              className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-fuchsia-500/25 to-cyan-500/25 border border-fuchsia-400/40 px-2.5 py-1 font-mono text-[9px] font-bold text-fuchsia-200 hover:opacity-90"
+              className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-fuchsia-500/25 to-cyan-500/25 border border-fuchsia-400/40 px-3 py-1.5 font-mono text-[9px] font-bold text-fuchsia-200 hover:opacity-90 transition"
             >
               <Wand2 className="h-3 w-3" /> {aiPlanning ? "PLANNING..." : "AI AUTO-PLAN MY DAY"}
             </button>
           </div>
 
-          {/* Add Task Row */}
-          <form onSubmit={addTask} className="grid grid-cols-1 gap-1.5 sm:grid-cols-12 font-mono text-[10px]">
+          {tasks.length > 0 && (
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-amber-400 via-emerald-400 to-cyan-400 transition-all duration-500"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          )}
+
+          {/* Spacious Responsive Add Task Row */}
+          <form onSubmit={addTask} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-12 font-mono text-[10px]">
             <input
               type="text"
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Add task (e.g. Deliver order, Call supplier, Beat traffic)..."
-              className="sm:col-span-5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              placeholder="Add task (e.g. Deliver order, Call client)..."
+              className="sm:col-span-2 lg:col-span-5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
             />
             <input
               type="time"
               value={newTime}
               onChange={(e) => setNewTime(e.target.value)}
-              className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-cyan-200"
+              className="lg:col-span-2 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-cyan-200"
             />
             <select
               value={newCat}
               onChange={(e) => setNewCat(e.target.value as PlannerTask["category"])}
-              className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-amber-200"
+              className="lg:col-span-2 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-amber-200"
             >
               <option value="Hustle">💼 Hustle</option>
               <option value="Transit">🚗 Transit</option>
@@ -689,38 +959,21 @@ export function AgenticPaGreetingAndPlanner({
             <select
               value={newNotifyMin}
               onChange={(e) => setNewNotifyMin(parseInt(e.target.value, 10) as 0 | 5 | 15)}
-              className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-emerald-200"
+              className="lg:col-span-2 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-emerald-200"
               title="Notify me before"
             >
-              <option value={0}>🔔 Exact time</option>
-              <option value={5}>🔔 5m before</option>
-              <option value={15}>🔔 15m before</option>
+              <option value={0}>🔔 Exact</option>
+              <option value={5}>🔔 -5m</option>
+              <option value={15}>🔔 -15m</option>
             </select>
             <button
               type="submit"
-              className="sm:col-span-1 inline-flex items-center justify-center rounded-lg bg-amber-400 px-2 py-1.5 font-bold text-slate-950 hover:bg-amber-300"
+              className="sm:col-span-2 lg:col-span-1 inline-flex items-center justify-center rounded-xl bg-amber-400 px-3 py-2 font-bold text-slate-950 hover:bg-amber-300 transition"
               title="Add to Day Planner"
             >
               <Plus className="h-4 w-4" />
             </button>
           </form>
-
-      {paBusy && (
-        <div className="relative overflow-hidden rounded-2xl border border-fuchsia-400/60 bg-gradient-to-r from-slate-950 via-fuchsia-950/40 to-cyan-950/40 px-4 py-3 shadow-[0_0_28px_rgba(217,70,239,0.35)] space-y-2">
-          <div className="flex items-center justify-between font-mono text-xs">
-            <span className="flex items-center gap-2 font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-fuchsia-300 to-emerald-300 animate-pulse">
-              <Sparkles className="h-4 w-4 text-fuchsia-400 animate-spin" />
-              ✨ NAIJA AI SWARM REASONING...
-            </span>
-            <span className="rounded-full bg-fuchsia-500/20 border border-fuchsia-400/40 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200 animate-pulse">
-              LIVE
-            </span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900/90 p-0.5">
-            <div className="h-full w-full animate-pulse rounded-full bg-gradient-to-r from-cyan-400 via-fuchsia-500 to-emerald-400" />
-          </div>
-        </div>
-      )}
 
           {/* Task List */}
           {tasks.length === 0 ? (

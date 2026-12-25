@@ -335,7 +335,7 @@ export async function GET(req: NextRequest) {
     }
   } catch {}
 
-  const zones = stateSpotlights[sLower] ?? [
+  const rawZones = stateSpotlights[sLower] ?? [
     {
       zone: town,
       title: `${town} Local Pulse & Commerce`,
@@ -349,6 +349,50 @@ export async function GET(req: NextRequest) {
       detail: `Administrative, educational, and digital commerce center of ${state} State, driving regional trade, university talent, and emerging Gen-Z startups across Nigeria.`,
     },
   ];
+
+  // Rotate zone order daily so Spotlight refreshes every day
+  const dayOfYear = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86_400_000);
+  const rotatedZones = rawZones.map((_, i) => rawZones[(i + dayOfYear) % rawZones.length]);
+
+  // Fetch exact unique Wikipedia/Wikimedia picture for EACH Spotlight zone
+  const usedZoneUrls = new Set<string>();
+  const zones = await Promise.all(
+    rotatedZones.map(async (z, idx) => {
+      let zoneImg = "";
+      try {
+        const searchQ = `${z.zone.split("/")[0].trim()} ${state} Nigeria`;
+        const wRes = await fetch(
+          `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(searchQ)}&gsrlimit=4&prop=pageimages&pithumbsize=900&format=json&origin=*`,
+          { signal: AbortSignal.timeout(2500), cache: "no-store" }
+        );
+        if (wRes.ok) {
+          const wj = (await wRes.json()) as {
+            query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
+          };
+          const pages = Object.values(wj.query?.pages ?? {});
+          for (const p of pages) {
+            const src = p.thumbnail?.source;
+            if (src && !usedZoneUrls.has(src) && !/flag|coat_of_arms|map|locator/i.test(src)) {
+              zoneImg = src;
+              usedZoneUrls.add(src);
+              break;
+            }
+          }
+        }
+      } catch {}
+      if (!zoneImg) {
+        const fallback = uniqueImg(idx);
+        if (fallback && !usedZoneUrls.has(fallback)) {
+          zoneImg = fallback;
+          usedZoneUrls.add(fallback);
+        } else {
+          zoneImg = stateImage;
+        }
+      }
+      return { ...z, imageUrl: zoneImg };
+    })
+  );
+
   const activeZone = zones[slotIdx % zones.length];
 
   const selectedProverb = pick(pack.proverbs, 0);
@@ -440,7 +484,7 @@ export async function GET(req: NextRequest) {
         state,
         zones,
         category: "culture",
-        imageUrl: stateImage,
+        imageUrl: activeZone.imageUrl || stateImage,
         lastUpdated: now.toISOString(),
       },
     },

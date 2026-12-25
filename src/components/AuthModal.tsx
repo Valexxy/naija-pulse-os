@@ -52,7 +52,7 @@ export function AuthModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: mode,
+          action: mode === "login" ? "continue" : mode,
           username: username.trim(),
           email: email.trim(),
           pin: pin.trim(),

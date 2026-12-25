@@ -302,10 +302,33 @@ export interface VoteResult {
   error?: string;
 }
 
-export function voteClaim(claimId: string, alias: string, vote: "confirm" | "deny"): VoteResult {
+export function voteClaim(
+  claimId: string,
+  alias: string,
+  vote: "confirm" | "deny",
+  defaults?: {
+    town?: string;
+    text?: string;
+    category?: "shop-status" | "road" | "price" | "event" | "safety";
+    confirmations?: number;
+    denials?: number;
+  }
+): VoteResult {
   seedClaims();
-  const claim = claims.get(claimId);
-  if (!claim) return { ok: false, error: "Claim not found" };
+  let claim = claims.get(claimId);
+  if (!claim) {
+    claim = {
+      id: claimId,
+      town: defaults?.town || "Nigeria",
+      text: defaults?.text || claimId,
+      category: defaults?.category || "event",
+      firstSeenMinsAgo: 5,
+      confirmations: typeof defaults?.confirmations === "number" ? defaults.confirmations : 1,
+      denials: typeof defaults?.denials === "number" ? defaults.denials : 0,
+    };
+    claims.set(claimId, claim);
+    claimVotes.set(claimId, new Set());
+  }
   const voters = claimVotes.get(claimId)!;
   if (voters.has(alias)) {
     return { ok: false, claim: scoreClaim(claim), error: "Already voted this hour — one voice per hour" };
