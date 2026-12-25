@@ -175,21 +175,8 @@ export function ProverbRefresh({ onRefresh }: { onRefresh?: () => void } = {}) {
                       </button>
 
                       {isOpen && (
-                        <div className="mt-2 space-y-2">
-                          <div className="flex items-start gap-2.5">
-                            {item.imageUrl && item.imageUrl !== "/icon.svg" && (
-                              <img
-                                src={item.imageUrl}
-                                alt={item.label}
-                                loading="lazy"
-                                onError={(e) => {
-                                  (e.currentTarget as HTMLImageElement).style.display = "none";
-                                }}
-                                className="h-14 w-14 shrink-0 rounded-lg border border-white/15 object-cover"
-                              />
-                            )}
-                            <p className="text-sm font-bold leading-snug text-white">{item.text}</p>
-                          </div>
+                        <div className="mt-2.5 space-y-2.5 rounded-xl border border-white/10 bg-gradient-to-br from-slate-900/80 via-slate-950/90 to-fuchsia-950/20 p-3 backdrop-blur-md shadow-[0_0_24px_rgba(168,85,247,0.12)] transition-all duration-300">
+                          <p className="text-sm font-bold leading-snug text-white tracking-tight">{item.text}</p>
 
                           <div className="grid grid-cols-1 gap-1.5 border-t border-white/10 pt-2 text-xs sm:grid-cols-2">
                             <p className="text-slate-200">

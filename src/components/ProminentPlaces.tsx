@@ -67,11 +67,16 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
   const [loading, setLoading] = useState(true);
 
   const town = locationIntel?.town || locationIntel?.city || "Onitsha";
+  const stateName = locationIntel?.state || "Anambra";
+  const lat = locationIntel?.lat ?? 6.1489;
+  const lng = locationIntel?.lng ?? 6.7874;
 
   const fetchPlaces = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/prominent-places?town=${encodeURIComponent(town)}&limit=5`);
+      const res = await fetch(
+        `/api/prominent-places?town=${encodeURIComponent(town)}&state=${encodeURIComponent(stateName)}&lat=${lat}&lng=${lng}&limit=5`
+      );
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
       setPlaces(data.places || []);
@@ -80,7 +85,7 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
     } finally {
       setLoading(false);
     }
-  }, [town]);
+  }, [town, stateName, lat, lng]);
 
   useEffect(() => {
     fetchPlaces();
@@ -247,11 +252,11 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
               }`}
             >
               <img
-                src={(active as { realImageUrl?: string }).realImageUrl || "/icon.svg"}
+                src={(p as { realImageUrl?: string }).realImageUrl || "/icon.svg"}
                 alt={p.name}
                 className="h-12 w-full rounded object-cover"
               />
-              <p className="mt-1 text-[7px] font-mono text-slate-300 truncate">{p.name}</p>
+              <p className="mt-1 text-[10px] font-mono text-slate-300 truncate">{p.name}</p>
             </button>
           ))}
         </div>
