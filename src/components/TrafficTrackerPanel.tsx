@@ -263,7 +263,7 @@ export function TrafficTrackerPanel({
   };
 
   return (
-    <div className="flex flex-col justify-between gap-2 rounded-2xl border border-rose-500/30 bg-slate-950/90 p-3 font-mono shadow-xl">
+    <div className="flex w-full min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-2xl border border-rose-500/30 bg-slate-950/90 p-3 font-mono shadow-xl">
       <div className="flex items-center justify-between border-b border-white/10 pb-1.5 text-[10px]">
         <span className="flex items-center gap-1.5 font-bold text-rose-300">
           <Car className="h-3.5 w-3.5" />
@@ -281,19 +281,18 @@ export function TrafficTrackerPanel({
       </div>
 
       <div className="space-y-2">
-        {/* Summary Stats */}
-        <div className="grid grid-cols-3 gap-1">
-          <div className="rounded-lg bg-rose-500/15 border border-rose-500/30 p-2">
-            <div className="text-[7px] text-rose-300">HOLD-UP %</div>
-            <div className="text-[14px] font-bold text-rose-200">{trafficStats.holdUpPct}%</div>
+        <div className="grid grid-cols-3 gap-1.5">
+          <div className="min-w-0 rounded-lg bg-rose-500/15 border border-rose-500/30 p-2">
+            <div className="truncate text-[7px] text-rose-300">HOLD-UP</div>
+            <div className="text-[14px] font-bold text-rose-200 tabular-nums">{trafficStats.holdUpPct}%</div>
           </div>
-          <div className="rounded-lg bg-amber-500/15 border border-amber-500/30 p-2">
-            <div className="text-[7px] text-amber-300">AVG SPEED</div>
-            <div className="text-[14px] font-bold text-amber-200">{trafficStats.avgSpeedKmh} km/h</div>
+          <div className="min-w-0 rounded-lg bg-amber-500/15 border border-amber-500/30 p-2">
+            <div className="truncate text-[7px] text-amber-300">AVG SPD</div>
+            <div className="text-[14px] font-bold text-amber-200 tabular-nums">{trafficStats.avgSpeedKmh} km/h</div>
           </div>
-          <div className="rounded-lg bg-cyan-500/15 border border-cyan-500/30 p-2">
-            <div className="text-[7px] text-cyan-300">ROADS TRACKED</div>
-            <div className="text-[14px] font-bold text-cyan-200">{trafficStats.roads}</div>
+          <div className="min-w-0 rounded-lg bg-cyan-500/15 border border-cyan-500/30 p-2">
+            <div className="truncate text-[7px] text-cyan-300">ROADS</div>
+            <div className="text-[14px] font-bold text-cyan-200 tabular-nums">{trafficStats.roads}</div>
           </div>
         </div>
 
@@ -326,32 +325,63 @@ export function TrafficTrackerPanel({
               <span className="animate-pulse text-amber-300">🔔 Watching: {watchingRoad}</span>
             )}
           </div>
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <input
               type="text"
               value={destInput}
               onChange={(e) => setDestInput(e.target.value)}
-              placeholder="Where to? e.g. Head Bridge Onitsha, Main Market..."
-              className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[9px] text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+              placeholder="Where to? e.g. Head Bridge, Main Market..."
+              className="min-w-[140px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[9px] text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
             />
-            <button
-              type="submit"
-              disabled={routeLoading}
-              className="rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-[9px] font-bold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-50"
-            >
-              {routeLoading ? "..." : "CHECK"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void toggleRoadWatch(destInput.trim() || holdUpRoads[0]?.name || "Head Bridge")}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[9px] font-bold ${
-                watchingRoad ? "bg-amber-500/30 text-amber-200" : "border border-amber-500/40 bg-amber-500/10 text-amber-300"
-              }`}
-              title="Notify me when this road is free"
-            >
-              <BellRing className="h-3 w-3" />
-              {watchingRoad ? "WATCHING" : "ALERT FREE"}
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="submit"
+                disabled={routeLoading}
+                className="shrink-0 rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-[9px] font-bold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-50"
+              >
+                {routeLoading ? "..." : "CHECK"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void toggleRoadWatch(destInput.trim() || holdUpRoads[0]?.name || "Head Bridge")}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[9px] font-bold ${
+                  watchingRoad ? "bg-amber-500/30 text-amber-200" : "border border-amber-500/40 bg-amber-500/10 text-amber-300"
+                }`}
+                title="Notify me when this road is free"
+              >
+                <BellRing className="h-3 w-3" />
+                {watchingRoad ? "WATCHING" : "ALERT FREE"}
+              </button>
+            </div>
+          </div>
+          {/* Quick Popular Landmarks */}
+          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+            {["Ochanja Market", "Head Bridge", "Upper Iweka", "Main Market", "Awka", "Nnewi"].map((lm) => (
+              <button
+                key={lm}
+                type="button"
+                disabled={routeLoading}
+                onClick={() => {
+                  setDestInput(lm);
+                  void checkRoute(undefined, lm);
+                }}
+                className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-[8px] text-slate-300 hover:border-emerald-400/50 hover:text-emerald-200 transition"
+              >
+                {lm}
+              </button>
+            ))}
+            {routeResult && !routeResult.error && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRouteResult(null);
+                  safeDrawRoute(undefined, undefined);
+                }}
+                className="ml-auto rounded-md border border-rose-500/35 bg-rose-500/15 px-1.5 py-0.5 text-[8px] font-bold text-rose-200 hover:bg-rose-500/30"
+              >
+                CLEAR ROUTE
+              </button>
+            )}
           </div>
           {roadFreeNotice && (
             <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[9px] font-bold text-emerald-200">

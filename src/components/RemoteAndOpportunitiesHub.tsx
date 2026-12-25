@@ -53,6 +53,7 @@ export function RemoteAndOpportunitiesHub({
   const [filterChip, setFilterChip] = useState<string>("ALL");
   const [query, setQuery] = useState("");
   const [opps, setOpps] = useState<OppItem[]>([]);
+  const [liveRemoteJobs, setLiveRemoteJobs] = useState<RemoteHustleItem[]>([]);
   const [tracker, setTracker] = useState<
     Record<string, { stage: TrackStage; title: string; subtitle: string; url: string; source: string }>
   >({});
@@ -133,6 +134,7 @@ export function RemoteAndOpportunitiesHub({
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (active && d?.items) setOpps(d.items);
+        if (active && Array.isArray(d?.remoteJobs)) setLiveRemoteJobs(d.remoteJobs);
       })
       .catch(() => {});
     return () => {
@@ -204,9 +206,21 @@ export function RemoteAndOpportunitiesHub({
     a.click();
   };
 
+  const mergedHustles = useMemo(() => {
+    const seen = new Set<string>();
+    const out: RemoteHustleItem[] = [];
+    for (const j of [...liveRemoteJobs, ...hustles]) {
+      const key = `${j.title.toLowerCase()}|${j.company.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(j);
+    }
+    return out;
+  }, [liveRemoteJobs, hustles]);
+
   const filteredHustles = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return hustles.filter((h) => {
+    return mergedHustles.filter((h) => {
       const hay = `${h.title} ${h.company} ${h.location} ${h.tags.join(" ")}`.toLowerCase();
       if (filterChip === "EMEA" && !/worldwide|anywhere|emea|africa|global/i.test(h.location)) {
         return false;
@@ -223,7 +237,7 @@ export function RemoteAndOpportunitiesHub({
       if (q && !hay.includes(q)) return false;
       return true;
     });
-  }, [hustles, filterChip, query]);
+  }, [mergedHustles, filterChip, query]);
 
   const filteredOpps = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -379,16 +393,10 @@ export function RemoteAndOpportunitiesHub({
                     <button
                       type="button"
                       onClick={() =>
-                        openJobModal({
-                          id: job.id,
-                          title: job.title,
-                          company: job.company,
-                          salary: job.salaryHint,
-                          location: job.location,
-                          source: job.source,
+                        onOpenReader({
+                          title: `${job.title} @ ${job.company}`,
                           url: job.url,
-                          tags: job.tags,
-                          ngSyncScore: job.ngSyncScore,
+                          source: job.source,
                         })
                       }
                       className="text-left text-xs font-bold text-white hover:text-emerald-300 line-clamp-2"
@@ -426,6 +434,26 @@ export function RemoteAndOpportunitiesHub({
                       <ShieldCheck className="h-2.5 w-2.5 text-emerald-400" />
                     )}
                     {v?.loading ? "..." : v?.label ?? "VERIFY"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openJobModal({
+                        id: job.id,
+                        title: job.title,
+                        company: job.company,
+                        salary: job.salaryHint,
+                        location: job.location,
+                        source: job.source,
+                        url: job.url,
+                        tags: job.tags,
+                        ngSyncScore: job.ngSyncScore,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded border border-fuchsia-500/40 bg-fuchsia-500/15 px-1.5 py-0.5 font-bold text-fuchsia-200 hover:bg-fuchsia-500/25"
+                  >
+                    <Sparkles className="h-2.5 w-2.5" /> AI PITCH
                   </button>
 
                   <button
@@ -480,16 +508,10 @@ export function RemoteAndOpportunitiesHub({
                     <button
                       type="button"
                       onClick={() =>
-                        openJobModal({
-                          id,
+                        onOpenReader({
                           title: o.title,
-                          company: o.source,
-                          salary: "Nigeria Opportunity",
-                          location: `${activeCity}, ${activeState}`,
-                          source: o.source,
                           url: o.link,
-                          tags: [activeState, "Nigeria"],
-                          isNigeriaOpp: true,
+                          source: o.source,
                         })
                       }
                       className="text-left text-xs font-bold text-white hover:text-cyan-200 line-clamp-3"

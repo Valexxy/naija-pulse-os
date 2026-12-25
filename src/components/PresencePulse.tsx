@@ -28,7 +28,6 @@ import { awardServerXp, getRankInfo } from "@/lib/xp-engine";
 import { EmojiReactionBar } from "./EmojiReactionBar";
 import { CommentDrawer } from "./CommentDrawer";
 import { ShareCardButton } from "./SocialShareCard";
-import { XpAndGamesArena } from "./XpAndGamesArena";
 
 interface NearbyMember {
   alias: string;
@@ -660,8 +659,112 @@ export function PresencePulse() {
         </div>
       </div>
 
-      {/* Unified 24/7 Games, Missions, Leaderboard & XP Arena */}
-      <XpAndGamesArena />
+      {/* Premium Logged-In Members Online Path: Funny Status & Live Device Feeds */}
+      <div className="rounded-2xl border border-emerald-400/30 bg-gradient-to-br from-slate-950/95 via-emerald-950/15 to-fuchsia-950/15 p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-mono text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
+            <span className="h-2 w-2 animate-ping rounded-full bg-emerald-400" />
+            <span>ONLINE MEMBERS &amp; FUNNY DEVICE FEEDS ({realOnlineCount})</span>
+          </div>
+          {user && (
+            <button
+              type="button"
+              onClick={() => {
+                const funnyOptions = [
+                  `🔋 ${myBattery?.pct ?? 50}% battery in ${town} — ${myBattery?.charging ? "NEPA finally remembered us ⚡" : "praying for light before 5% 💀"}`,
+                  `🚗 Stuck in ${town} traffic eating Gala & LaCasera — send help 😂`,
+                  `💻 ${myNetwork || "4G"} hotspot blazing in ${town} — building the next big thing 🚀`,
+                  `⛽ Scanning ${town} for who dey sell fuel without long queue 👀`,
+                ];
+                const pick = funnyOptions[Math.floor(Math.random() * funnyOptions.length)];
+                setDropText(pick);
+                void postDrop({ text: pick, tag: "VIBE" });
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/15 px-2 py-1 font-mono text-[9px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/30 transition"
+            >
+              <Sparkles className="h-3 w-3" /> POST FUNNY DEVICE VIBE
+            </button>
+          )}
+        </div>
+
+        {/* Horizontal/Responsive Live Online Member Cards */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {((data?.members ?? []).slice(0, 6)).map((m) => {
+            const cleanName = m.username ? m.username.replace(/^@+/, "") : "";
+            const handle = cleanName ? `@${cleanName}` : m.alias;
+            const bat = typeof m.batteryPct === "number" ? m.batteryPct : 64;
+            const batColor = bat <= 20 ? "bg-rose-500" : bat <= 50 ? "bg-amber-400" : "bg-emerald-400";
+            const waved = waves[m.alias];
+            const autoFunny =
+              m.statusText ||
+              (bat <= 25 && !m.charging
+                ? `🔋 ${bat}% left — sprinting for socket before NEPA blinks 💀`
+                : m.charging
+                  ? `⚡ ${bat}% & charging (${m.power || "NEPA"}) — phone dey chop current!`
+                  : `📱 On ${m.networkType || "4G"} in ${m.townLabel} — ${m.vibe || "vibing"} ✨`);
+            return (
+              <div
+                key={`online-feed-${m.alias}`}
+                className="min-w-0 rounded-xl border border-white/10 bg-slate-900/85 p-2.5 space-y-2 hover:border-cyan-400/40 transition"
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="min-w-0 flex items-center gap-1.5">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                    <span className="truncate font-mono text-[10px] font-extrabold text-white">{handle}</span>
+                    <span className="truncate font-mono text-[8px] text-cyan-300">· {m.townLabel}</span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWaves((w) => ({ ...w, [m.alias]: true }));
+                        try {
+                          confetti({ particleCount: 18, spread: 45, origin: { y: 0.7 } });
+                        } catch {}
+                      }}
+                      className={`rounded-md px-1.5 py-0.5 text-[9px] transition ${
+                        waved ? "bg-amber-400/25 text-amber-200" : "bg-white/5 text-slate-300 hover:bg-white/15"
+                      }`}
+                      title="Wave / Hype"
+                    >
+                      {waved ? "🙌" : "👋"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openDmWith(m)}
+                      className="rounded-md bg-cyan-500/20 px-1.5 py-0.5 font-mono text-[8px] font-bold text-cyan-200 hover:bg-cyan-500/35"
+                    >
+                      💬 DM
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[10px] leading-snug text-amber-100/95 bg-slate-950/75 rounded-lg px-2 py-1.5 border border-white/5">
+                  {autoFunny}
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[8px]">
+                  <span className="rounded bg-fuchsia-500/15 px-1.5 py-0.5 font-semibold text-fuchsia-200">
+                    {m.vibe || "⚡ Grinding"}
+                  </span>
+                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-200">
+                    {m.power || "NEPA ⚡"}
+                  </span>
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono font-bold text-amber-200">
+                    {m.xp ?? 65} XP
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 font-mono text-[8px] text-slate-400">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                    <div className={`h-full rounded-full ${batColor}`} style={{ width: `${bat}%` }} />
+                  </div>
+                  <span className="shrink-0 font-bold text-slate-200">
+                    🔋 {bat}%{m.charging ? " ⚡" : ""} · {m.networkType || "4G"}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
       {/* AI Ground-Truth Area Pulse Banner */}
       <motion.div
@@ -698,7 +801,7 @@ export function PresencePulse() {
           </div>
           <div className="flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-slate-950/75 px-2.5 py-1.5 font-mono text-[9px]">
             <span className="text-cyan-300 font-bold">
-              {user ? `@${user.username}` : data?.myAlias || "YOU"}
+              {user ? `@${user.username.replace(/^@+/, "")}` : data?.myAlias || "YOU"}
             </span>
             <span className="text-slate-600">·</span>
             <span className="text-amber-300">{myRank.badge}</span>
@@ -716,30 +819,6 @@ export function PresencePulse() {
               <Wifi className="h-2.5 w-2.5" /> {myNetwork}
             </span>
           </div>
-        </div>
-
-        {/* 1-Tap Ground Truth Quick-Verify Chips */}
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
-          <span className="text-[9px] font-mono font-bold uppercase text-slate-400 mr-1">
-            1-TAP GROUND TRUTH:
-          </span>
-          {[
-            { tag: "NEPA_ON" as DropTag, label: "⚡ NEPA ON Here", text: `NEPA light is ON right now in ${town}, ${activeState}!` },
-            { tag: "NEPA_OFF" as DropTag, label: "🌑 NEPA OFF", text: `No NEPA light in ${town}, ${activeState} right now.` },
-            { tag: "HOLD_UP" as DropTag, label: "🚗 Hold-up Alert", text: `Heavy hold-up spotted around ${town}, ${activeState}.` },
-            { tag: "ROAD_CLEAR" as DropTag, label: "🟢 Road Clear", text: `Roads are flowing free around ${town}, ${activeState}.` },
-            { tag: "FUEL" as DropTag, label: "⛽ Fuel Queue", text: `Fuel station queue update in ${town}, ${activeState}.` },
-          ].map((q) => (
-            <button
-              key={q.tag}
-              type="button"
-              disabled={dropPosting}
-              onClick={() => void postDrop({ text: q.text, tag: q.tag })}
-              className="rounded-lg border border-white/15 bg-slate-900/80 px-2 py-1 font-mono text-[9px] font-bold text-slate-200 hover:border-cyan-400/60 hover:bg-cyan-500/20 hover:text-white transition active:scale-95"
-            >
-              {q.label}
-            </button>
-          ))}
         </div>
       </motion.div>
 
@@ -1047,149 +1126,6 @@ export function PresencePulse() {
           </div>
         </div>
       )}
-
-      {/* Real Online Explorers Grid (ZERO Fake Bots) */}
-      <div>
-        <div className="mb-1.5 flex items-center justify-between">
-          <span className="font-mono text-[9px] font-semibold uppercase tracking-wider text-slate-400">
-            {scope === "state"
-              ? `🟢 Real Explorers Online in ${activeState}`
-              : scope === "local"
-              ? `📍 Real Explorers Near ${town}`
-              : stateFilter === "ALL"
-              ? "🇳🇬 Real Explorers Online Across Nigeria"
-              : `📍 Real Explorers in ${stateFilter}`}
-          </span>
-          <span className="font-mono text-[8px] text-cyan-400">
-            {data?.members.length ?? 0} other real online · tap 👋 or 💬
-          </span>
-        </div>
-
-        {!data?.members?.length ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-center space-y-2">
-            <div className="text-xs font-bold text-cyan-200">
-              You are live here right now ({user ? `@${user.username}` : data?.myAlias || "Active Scout"})!
-            </div>
-            <p className="text-[10px] text-slate-400">
-              No fake bots — only real people currently connected appear here. Invite friends or drop a status above to start the wave!
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {data.members.slice(0, 12).map((m) => {
-              const handle = m.username ? `@${m.username}` : m.alias;
-              const avatar = pickSeeded(m.alias, AVATAR_EMOJIS);
-              const bat = m.batteryPct ?? 72;
-              const batColor =
-                bat <= 20 ? "bg-rose-500" : bat <= 50 ? "bg-amber-400" : "bg-emerald-400";
-              const waved = waves[m.alias];
-              const hasDrop = activeDropsByHandle.get((m.username || m.alias).toLowerCase());
-              return (
-                <motion.div
-                  key={m.alias}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  whileHover={{ scale: 1.015 }}
-                  className="group relative rounded-xl border border-slate-700/70 bg-gradient-to-br from-slate-900/95 via-slate-900/80 to-sky-950/30 p-2.5 shadow-lg transition hover:border-cyan-400/50"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => hasDrop && setViewerDrop(hasDrop)}
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg ${
-                          hasDrop
-                            ? "bg-gradient-to-tr from-fuchsia-500 via-amber-400 to-cyan-400 p-[2px] animate-pulse"
-                            : "border border-cyan-500/40 bg-slate-800/90"
-                        }`}
-                        title={hasDrop ? "Tap to view their live drop" : undefined}
-                      >
-                        <span className="flex h-full w-full items-center justify-center rounded-full bg-slate-900">
-                          {avatar}
-                        </span>
-                      </button>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
-                          <span className="truncate font-mono text-[10px] font-bold text-white">
-                            {handle}
-                          </span>
-                          <span className="rounded bg-emerald-500/20 px-1 py-0.2 font-mono text-[7px] font-bold text-emerald-300">
-                            REAL
-                          </span>
-                        </div>
-                        <div className="truncate text-[8px] text-cyan-300">
-                          📍 {m.stateLabel || m.townLabel}
-                          {m.networkType ? ` · ${m.networkType}` : ""}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setWaves((w) => ({ ...w, [m.alias]: true }));
-                          try {
-                            confetti({ particleCount: 16, spread: 40, origin: { y: 0.7 } });
-                          } catch {}
-                        }}
-                        className={`rounded-lg px-1.5 py-1 text-[9px] transition ${
-                          waved ? "bg-amber-400/25 text-amber-200" : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
-                        }`}
-                        title="Send a live wave"
-                      >
-                        {waved ? "🙌" : "👋"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openDmWith(m)}
-                        className="rounded-lg bg-cyan-500/20 px-1.5 py-1 text-[9px] text-cyan-200 hover:bg-cyan-500/35"
-                        title="Chat 1:1"
-                      >
-                        💬
-                      </button>
-                    </div>
-                  </div>
-
-                  {m.statusText && (
-                    <div className="mt-1.5 truncate rounded bg-slate-950/70 px-2 py-1 text-[9px] text-slate-200 border border-white/5">
-                      “{m.statusText}”
-                    </div>
-                  )}
-
-                  {/* Gen-Z Telemetry Row: Vibe, Power & XP */}
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[8px]">
-                    <span className="rounded-md bg-fuchsia-500/15 px-1.5 py-0.5 font-semibold text-fuchsia-200">
-                      {m.vibe || "⚡ Grinding"}
-                    </span>
-                    <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-200">
-                      {m.power || "NEPA ⚡"}
-                    </span>
-                    <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono font-bold text-amber-200">
-                      {m.xp ?? 65} XP
-                    </span>
-                  </div>
-
-                  {/* Live Battery Meter */}
-                  <div className="mt-2 flex items-center gap-1.5">
-                    {m.charging ? (
-                      <BatteryCharging className="h-3 w-3 shrink-0 text-emerald-400" />
-                    ) : (
-                      <BatteryMedium className="h-3 w-3 shrink-0 text-slate-400" />
-                    )}
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
-                      <div className={`h-full rounded-full ${batColor}`} style={{ width: `${bat}%` }} />
-                    </div>
-                    <span className="font-mono text-[8px] font-bold text-slate-200">
-                      {bat}%{m.charging ? " ⚡" : ""}
-                    </span>
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
-        )}
-      </div>
 
       {/* Live Cross-State & 1:1 DM Chat Drawer */}
       {chatOpen && (
