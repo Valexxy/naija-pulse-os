@@ -20,12 +20,15 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  Wifi,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReaderTarget } from "./InAppReaderModal";
+import { LiveMirrorModal } from "./LiveMirrorModal";
 import { scanDeviceMediaFolder } from "@/lib/device-media-scan";
 import { activateLockScreenMedia, setLockScreenPlaybackState } from "@/lib/media-session-lock";
+import { pulseBus } from "@/lib/pulse-event-bus";
 
 export interface RadioStationItem {
   id: string;
@@ -133,6 +136,9 @@ export function GenZMusicSection({
   const [activePlaylist, setActivePlaylist] = useState<DynamicPlaylist | null>(null);
   const [playlistTracks, setPlaylistTracks] = useState<DynamicTrack[]>([]);
   const [loadingMusic, setLoadingMusic] = useState(false);
+  const [loadingMoreMusic, setLoadingMoreMusic] = useState(false);
+  const [musicOffset, setMusicOffset] = useState(0);
+  const [totalCatalog, setTotalCatalog] = useState(10500);
   const [showAllMusic, setShowAllMusic] = useState(false);
 
   const [activeRadio, setActiveRadio] = useState<RadioStationItem | null>(null);
@@ -142,6 +148,7 @@ export function GenZMusicSection({
   const [radioMuted, setRadioMuted] = useState(false);
   const [radioPaused, setRadioPaused] = useState(false);
   const [audioVolume, setAudioVolume] = useState(1);
+  const [mirrorOpen, setMirrorOpen] = useState(false);
 
   const [playingTrack, setPlayingTrack] = useState<DynamicTrack | null>(null);
   const [fullYoutubeId, setFullYoutubeId] = useState<string | null>(null);
@@ -204,14 +211,16 @@ export function GenZMusicSection({
   useEffect(() => {
     setLoadingMusic(true);
     setActivePlaylist(null);
+    setMusicOffset(0);
     const mode = view === "NEW_SONGS" ? "new" : "charts";
     fetch(
       `/api/music?country=${encodeURIComponent(country)}&genre=${encodeURIComponent(
         genre
-      )}&mode=${mode}&q=${encodeURIComponent(activeSearch)}`
+      )}&mode=${mode}&limit=50&offset=0&q=${encodeURIComponent(activeSearch)}`
     )
       .then((r) => r.json())
-      .then((d: { tracks?: DynamicTrack[]; playlists?: DynamicPlaylist[] }) => {
+      .then((d: { tracks?: DynamicTrack[]; playlists?: DynamicPlaylist[]; totalCatalog?: number }) => {
+        if (typeof d.totalCatalog === "number") setTotalCatalog(d.totalCatalog);
         const fetched = d.tracks ?? [];
         if (fetched.length > 0) {
           setTracks(fetched);
@@ -235,6 +244,35 @@ export function GenZMusicSection({
       .catch(() => {})
       .finally(() => setLoadingMusic(false));
   }, [country, genre, view, activeSearch]);
+
+  const loadMoreSongs = async () => {
+    if (loadingMoreMusic) return;
+    setLoadingMoreMusic(true);
+    const nextOffset = musicOffset + 50;
+    const mode = view === "NEW_SONGS" ? "new" : "charts";
+    try {
+      const res = await fetch(
+        `/api/music?country=${encodeURIComponent(country)}&genre=${encodeURIComponent(
+          genre
+        )}&mode=${mode}&limit=50&offset=${nextOffset}&q=${encodeURIComponent(activeSearch)}`
+      );
+      if (res.ok) {
+        const d = (await res.json()) as { tracks?: DynamicTrack[] };
+        const more = d.tracks ?? [];
+        if (more.length > 0) {
+          setMusicOffset(nextOffset);
+          setTracks((prev) => {
+            const seen = new Set(prev.map((t) => `${t.title.toLowerCase()}-${t.artist.toLowerCase()}`));
+            const uniqueNew = more.filter((t) => !seen.has(`${t.title.toLowerCase()}-${t.artist.toLowerCase()}`));
+            return [...prev, ...uniqueNew];
+          });
+          setShowAllMusic(true);
+        }
+      }
+    } finally {
+      setLoadingMoreMusic(false);
+    }
+  };
 
   const openPlaylist = async (pl: DynamicPlaylist) => {
     setActivePlaylist(pl);
@@ -470,6 +508,89 @@ export function GenZMusicSection({
     toggleTrack(displayTracks[nextIdx]);
   };
 
+  // Broadcast active Music/Radio state to PersistentMediaBar + Lock-Screen MediaSession
+  useEffect(() => {
+    if (playingTrack) {
+      pulseBus.emit("media:playback-state", {
+        active: true,
+        kind: "music",
+        title: playingTrack.title,
+        subtitle: `${playingTrack.artist} · ${playingTrack.source}`,
+        isPaused: !trackPlaying,
+        artwork: playingTrack.cover,
+      });
+      setLockScreenPlaybackState(trackPlaying ? "playing" : "paused");
+    } else if (activeRadio) {
+      pulseBus.emit("media:playback-state", {
+        active: true,
+        kind: "radio",
+        title: activeRadio.name,
+        subtitle: `${activeRadio.country} · ${activeRadio.state} · ${radioPaused ? "Paused" : radioState}`,
+        isPaused: radioPaused,
+      });
+      setLockScreenPlaybackState(radioPaused ? "paused" : "playing");
+    }
+  }, [playingTrack, trackPlaying, activeRadio, radioPaused, radioState]);
+
+  // Handle controls from PersistentMediaBar
+  useEffect(() => {
+    const handler = ({ kind, action }: { kind: "tv" | "radio" | "music"; action: string }) => {
+      if (kind === "music" && playingTrack) {
+        if (action === "toggle") toggleTrack(playingTrack);
+        if (action === "next") skipTrack(1);
+        if (action === "prev") skipTrack(-1);
+        if (action === "close") {
+          if (audioRef.current) {
+            audioRef.current.pause();
+            audioRef.current.removeAttribute("src");
+            audioRef.current.load();
+          }
+          setPlayingTrack(null);
+          setTrackPlaying(false);
+          pulseBus.emit("media:playback-state", { active: false, kind: "music", title: "", subtitle: "", isPaused: true });
+        }
+      } else if (kind === "radio" && activeRadio) {
+        if (action === "toggle") {
+          const el = audioRef.current;
+          if (el) {
+            if (el.paused) {
+              el.play().catch(() => {});
+              setRadioPaused(false);
+            } else {
+              el.pause();
+              setRadioPaused(true);
+            }
+          }
+        }
+        if (action === "next" && filteredRadio.length > 0) {
+          const idx = filteredRadio.findIndex((r) => r.id === activeRadio.id);
+          const next = filteredRadio[(idx + 1) % filteredRadio.length];
+          if (next) {
+            setRadioPaused(false);
+            toggleRadio(next);
+          }
+        }
+        if (action === "prev" && filteredRadio.length > 0) {
+          const idx = filteredRadio.findIndex((r) => r.id === activeRadio.id);
+          const prev = filteredRadio[(idx - 1 + filteredRadio.length) % filteredRadio.length];
+          if (prev) {
+            setRadioPaused(false);
+            toggleRadio(prev);
+          }
+        }
+        if (action === "close") {
+          setRadioPaused(false);
+          toggleRadio(activeRadio);
+          pulseBus.emit("media:playback-state", { active: false, kind: "radio", title: "", subtitle: "", isPaused: true });
+        }
+      }
+    };
+    pulseBus.on("media:control", handler);
+    return () => {
+      pulseBus.off("media:control", handler);
+    };
+  });
+
   return (
     <div className="bento-card flex flex-col rounded-2xl p-4">
       {fullYoutubeId && playingTrack && (
@@ -508,6 +629,7 @@ export function GenZMusicSection({
 
       <audio
         ref={audioRef}
+        crossOrigin="anonymous"
         loop={trackLoop}
         muted={trackMuted}
         onLoadedMetadata={() => setTrackDuration(audioRef.current?.duration || 0)}
@@ -592,6 +714,14 @@ export function GenZMusicSection({
               />
               <button
                 type="button"
+                onClick={() => setMirrorOpen(true)}
+                className="rounded-lg border border-cyan-500/45 bg-cyan-500/20 p-1.5 text-cyan-200 hover:bg-cyan-500/35"
+                title="Mirror song to another device over local hotspot"
+              >
+                <Wifi className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   if (audioRef.current) {
                     audioRef.current.pause();
@@ -635,8 +765,11 @@ export function GenZMusicSection({
             <span className="font-mono text-xs font-bold tracking-wider text-fuchsia-300 uppercase">
               GLOBAL & NAIJA MUSIC + FM
             </span>
-            <span className="rounded bg-fuchsia-500/15 px-1.5 py-0.5 font-mono text-[8px] text-fuchsia-200">
-              ENGINE: AUDIUS + DEEZER + VERIFIED FM
+            <span
+              suppressHydrationWarning
+              className="rounded bg-fuchsia-500/15 px-1.5 py-0.5 font-mono text-[8px] text-fuchsia-200"
+            >
+              {new Intl.NumberFormat("en-US").format(totalCatalog)}+ SONGS · AUDIUS + DEEZER + FM
             </span>
           </div>
           <p className="text-[10px] text-slate-400">
@@ -978,15 +1111,25 @@ export function GenZMusicSection({
             })}
           </div>
           {displayTracks.length > 6 && (
-            <button
-              type="button"
-              onClick={() => setShowAllMusic((s) => !s)}
-              className="w-full rounded-xl border border-slate-800 bg-slate-950/90 py-1.5 font-mono text-[10px] font-bold text-fuchsia-300 transition hover:border-fuchsia-400/50"
-            >
-              {showAllMusic
-                ? "COLLAPSE TO TOP 6 TRACKS ▲"
-                : `SHOW ALL ${displayTracks.length} TRACKS ▼`}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAllMusic((s) => !s)}
+                className="flex-1 rounded-xl border border-slate-800 bg-slate-950/90 py-1.5 font-mono text-[10px] font-bold text-fuchsia-300 transition hover:border-fuchsia-400/50"
+              >
+                {showAllMusic
+                  ? "COLLAPSE TO TOP 6 TRACKS ▲"
+                  : `SHOW ALL ${displayTracks.length} LOADED TRACKS ▼`}
+              </button>
+              <button
+                type="button"
+                disabled={loadingMoreMusic}
+                onClick={() => void loadMoreSongs()}
+                className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 font-mono text-[10px] font-bold text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-50"
+              >
+                {loadingMoreMusic ? "LOADING..." : "+ LOAD MORE NEW SONGS"}
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -1306,6 +1449,14 @@ export function GenZMusicSection({
                   />
                   <button
                     type="button"
+                    onClick={() => setMirrorOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-500/45 bg-fuchsia-500/20 px-2 py-1 font-mono text-[9px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/35"
+                    title="Mirror live radio to another device over local hotspot"
+                  >
+                    <Wifi className="h-3 w-3" /> MIRROR
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       setRadioPaused(false);
                       toggleRadio(activeRadio);
@@ -1411,6 +1562,13 @@ export function GenZMusicSection({
           )}
         </div>
       )}
+      <LiveMirrorModal
+        open={mirrorOpen}
+        onClose={() => setMirrorOpen(false)}
+        mediaRef={audioRef}
+        mediaTitle={playingTrack ? `${playingTrack.title} — ${playingTrack.artist}` : activeRadio?.name || "Audio Stream"}
+        mediaKind={playingTrack ? "music" : "radio"}
+      />
     </div>
   );
 }

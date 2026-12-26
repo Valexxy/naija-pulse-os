@@ -2,12 +2,14 @@
 
 import Hls from "hls.js";
 import { get as idbGet, set as idbSet } from "idb-keyval";
-import { AlertCircle, Circle, Download, ExternalLink, Film, Globe, Loader2, Maximize2, Pause, Play, RotateCcw, RotateCw, Search, SkipForward, Square, Trash2, Trophy, Tv, Upload, Volume2, VolumeX, X } from "lucide-react";
+import { AlertCircle, Circle, Download, ExternalLink, Film, Globe, Loader2, Maximize2, Pause, Play, RotateCcw, RotateCw, Search, SkipForward, Square, Trash2, Trophy, Tv, Upload, Volume2, VolumeX, Wifi, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ReaderTarget } from "./InAppReaderModal";
+import { LiveMirrorModal } from "./LiveMirrorModal";
 import { scanDeviceMediaFolder } from "@/lib/device-media-scan";
-import { activateLockScreenMedia, setLockScreenPlaybackState } from "@/lib/media-session-lock";
+import { activateLockScreenMedia, releaseScreenWakeLock, requestScreenWakeLock, setLockScreenPlaybackState } from "@/lib/media-session-lock";
+import { pulseBus } from "@/lib/pulse-event-bus";
 
 export interface TvChannelItem {
   name: string;
@@ -201,6 +203,7 @@ export function GenZVideoSection({
   const [isPaused, setIsPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState(1);
+  const [mirrorOpen, setMirrorOpen] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
   const [offlineClips, setOfflineClips] = useState<
@@ -528,7 +531,16 @@ export function GenZVideoSection({
                   video.pause();
                   setLockScreenPlaybackState("paused");
                 },
+                onNext: nextTvChannel,
+                onStop: closeTv,
+                onSeekBackward: () => {
+                  if (Number.isFinite(video.currentTime)) video.currentTime = Math.max(0, video.currentTime - 10);
+                },
+                onSeekForward: () => {
+                  if (Number.isFinite(video.currentTime)) video.currentTime += 10;
+                },
               });
+              void requestScreenWakeLock();
               onNotify?.("TV STREAM LIVE", `Now watching ${activeTv.name} · Lock-screen audio ready`, "cyan");
             })
             .catch(() => setTvState("LIVE"));
@@ -541,6 +553,14 @@ export function GenZVideoSection({
             } else {
               setTvState("ERROR");
               setOfflineUrls((prev) => ({ ...prev, [activeTv.url]: true }));
+              pulseBus.emit("ai:intelligence-trigger", {
+                ruleId: `tv-offline-${activeTv.name}`,
+                title: `📺 ${activeTv.name} Stream Offline`,
+                body: `${activeTv.name} is currently offline. Tap to switch to the next working station.`,
+                accent: "rose",
+                actionLabel: "⏭️ Next Channel",
+                onAction: nextTvChannel,
+              });
             }
           }
         });
@@ -556,6 +576,14 @@ export function GenZVideoSection({
             } else {
               setTvState("ERROR");
               setOfflineUrls((prev) => ({ ...prev, [activeTv.url]: true }));
+              pulseBus.emit("ai:intelligence-trigger", {
+                ruleId: `tv-offline-${activeTv.name}`,
+                title: `📺 ${activeTv.name} Stream Offline`,
+                body: `${activeTv.name} is currently offline. Tap to switch to the next working station.`,
+                accent: "rose",
+                actionLabel: "⏭️ Next Channel",
+                onAction: nextTvChannel,
+              });
             }
           });
       }
@@ -568,8 +596,83 @@ export function GenZVideoSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTv]);
 
+  // Cross-Engine Trigger: tune TV directly when a match notification or AI trigger asks for a channel
+  useEffect(() => {
+    const handler = ({ channelName, matchName }: { channelName?: string; matchName?: string }) => {
+      setScope("SPORTS");
+      const q = (channelName || "").toLowerCase();
+      const target =
+        effectiveTv.find((c) => q && c.name.toLowerCase().includes(q) && !offlineUrls[c.url]) ||
+        effectiveTv.find((c) => /sport|football|fifa|caf|espn|afrosport/i.test(`${c.name} ${c.group}`) && !offlineUrls[c.url]);
+      if (target) {
+        setActiveTv(target);
+        toast.success(`Tuning ${target.name}${matchName ? ` for ${matchName}` : ""}...`);
+      } else {
+        setShowFootballPlatforms(true);
+      }
+    };
+    pulseBus.on("tv:tune-channel", handler);
+    return () => {
+      pulseBus.off("tv:tune-channel", handler);
+    };
+  }, [effectiveTv, offlineUrls]);
+
+  // Open Official Football Broadcasters Guide when a rights-restricted match notification is clicked
+  useEffect(() => {
+    const handler = ({ matchName, league }: { matchName?: string; league?: string }) => {
+      setScope("SPORTS");
+      setShowFootballPlatforms(true);
+      if (matchName) {
+        toast.info(`Official Broadcasters for ${matchName} (${league || "Football"})`);
+      }
+    };
+    pulseBus.on("tv:open-football-guide", handler);
+    return () => {
+      pulseBus.off("tv:open-football-guide", handler);
+    };
+  }, []);
+
+  // Broadcast TV state to PersistentMediaBar + manage Wake Lock
+  useEffect(() => {
+    if (activeTv) {
+      pulseBus.emit("media:playback-state", {
+        active: true,
+        kind: "tv",
+        title: activeTv.name,
+        subtitle: `${activeTv.country} · ${isPaused ? "Paused" : tvState}`,
+        isPaused,
+        artwork: activeTv.logo,
+      });
+      if (!isPaused) void requestScreenWakeLock();
+      else void releaseScreenWakeLock();
+    } else {
+      pulseBus.emit("media:playback-state", {
+        active: false,
+        kind: "tv",
+        title: "",
+        subtitle: "",
+        isPaused: true,
+      });
+      void releaseScreenWakeLock();
+    }
+  }, [activeTv, isPaused, tvState]);
+
+  // Respond to controls from PersistentMediaBar
+  useEffect(() => {
+    const handler = ({ kind, action }: { kind: "tv" | "radio" | "music"; action: string }) => {
+      if (kind !== "tv") return;
+      if (action === "toggle") togglePausePlay();
+      if (action === "next") nextTvChannel();
+      if (action === "close") closeTv();
+    };
+    pulseBus.on("media:control", handler);
+    return () => {
+      pulseBus.off("media:control", handler);
+    };
+  });
+
   return (
-    <div className="bento-card flex h-[470px] flex-col rounded-2xl p-4">
+    <div className="bento-card space-y-2.5 rounded-2xl p-4">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
@@ -578,7 +681,7 @@ export function GenZVideoSection({
               Live TV &amp; Offline DVR Cinema
             </span>
             <span className="rounded-full border border-cyan-500/25 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] text-cyan-200">
-              Media Chrome · HLS.js
+              Native Cinema · HLS.js
             </span>
           </div>
           <p className="font-sans text-xs text-zinc-400">
@@ -697,11 +800,85 @@ export function GenZVideoSection({
         </div>
       </div>
 
-      {/* 16:9 Cinema TV Display (Native Controls + Always-Visible Cinema Control Bar) */}
-      <div className="relative overflow-hidden rounded-2xl border border-cyan-500/35 bg-black shadow-2xl">
+      {/* 16:9 Cinema TV Display (Top Quick Bar + Native Video + Full Bottom Control Deck) */}
+      <div className="relative rounded-2xl border border-cyan-500/40 bg-black shadow-2xl">
         {activeTv ? (
           <>
-            <div className="relative aspect-video max-h-64 sm:max-h-80 w-full bg-black">
+            {/* Always-Visible Top Control Strip (Never Clipped on Any Screen) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-2xl border-b border-white/10 bg-slate-950/95 px-3 py-2 font-mono text-[10px]">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className={`h-2 w-2 shrink-0 rounded-full ${tvState === "LIVE" ? "bg-emerald-400 animate-pulse" : tvState === "ERROR" ? "bg-rose-400" : "bg-amber-400"}`} />
+                <span className="truncate font-bold text-cyan-200">
+                  {activeTv.name} ({activeTv.country})
+                </span>
+                <span className="hidden sm:inline rounded bg-white/10 px-1.5 py-0.5 text-[9px] text-slate-300">
+                  {isPaused ? "PAUSED" : tvState}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={togglePausePlay}
+                  className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-2.5 py-1 font-bold text-cyan-100 hover:bg-cyan-500/35"
+                >
+                  {isPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                  {isPaused ? "PLAY" : "PAUSE"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeTv.country === "OFFLINE" || activeTv.url.startsWith("blob:") || /\.mp4(\?|$)/i.test(activeTv.url)) {
+                      const a = document.createElement("a");
+                      a.href = activeTv.url;
+                      a.download = `${activeTv.name.replace(/[^a-z0-9]/gi, "_")}.mp4`;
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      toast.success(`Downloading ${activeTv.name}...`);
+                    } else if (isRecording) {
+                      stopDvrRecording();
+                    } else {
+                      startDvrRecording();
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-bold transition ${
+                    isRecording
+                      ? "border-rose-400 bg-rose-500/30 text-rose-100 animate-pulse"
+                      : "border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/35"
+                  }`}
+                  title="Download clip or record live stream offline"
+                >
+                  <Download className="h-3 w-3" />
+                  {isRecording ? `STOP (${recSeconds}s)` : "DOWNLOAD"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMirrorOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/50 bg-fuchsia-500/20 px-2.5 py-1 font-bold text-fuchsia-100 hover:bg-fuchsia-500/35"
+                  title="Mirror Live TV to another device over local hotspot (no internet needed)"
+                >
+                  <Wifi className="h-3 w-3" /> MIRROR
+                </button>
+                <button
+                  type="button"
+                  onClick={nextTvChannel}
+                  className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-slate-900 px-2.5 py-1 font-bold text-cyan-200 hover:bg-slate-800"
+                  title="Next TV channel"
+                >
+                  <SkipForward className="h-3 w-3" /> NEXT
+                </button>
+                <button
+                  type="button"
+                  onClick={closeTv}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-500/20 px-2.5 py-1 font-bold text-rose-200 hover:bg-rose-500/35"
+                  title="Close TV"
+                >
+                  <X className="h-3 w-3" /> CLOSE
+                </button>
+              </div>
+            </div>
+
+            <div className="relative min-h-[220px] sm:min-h-[280px] aspect-video w-full overflow-hidden bg-black">
               <video
                 ref={videoRef}
                 controls
@@ -716,41 +893,107 @@ export function GenZVideoSection({
                 className="h-full w-full object-contain"
               />
               {tvState === "BUFFERING" && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/65 font-mono text-xs text-cyan-300">
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  TUNING {activeTv.name.toUpperCase()}...
+                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/70 px-3 text-center font-mono text-xs text-cyan-300">
+                  <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" />
+                  <span className="truncate">TUNING {activeTv.name.toUpperCase()}...</span>
                 </div>
               )}
               {tvState === "ERROR" && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-3 text-center space-y-2">
-                  <AlertCircle className="h-5 w-5 text-rose-400" />
-                  <p className="font-mono text-[11px] text-rose-200">
-                    {activeTv.name} stream offline — switch or close below.
+                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center overflow-y-auto bg-slate-950/95 p-4 text-center space-y-2.5 backdrop-blur-sm">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-rose-500/40 bg-rose-500/15">
+                    <AlertCircle className="h-5 w-5 text-rose-400" />
+                  </div>
+                  <p className="font-sans text-xs font-medium text-rose-100 max-w-xs">
+                    {activeTv.name} stream is currently offline. Switch to the next station or close.
                   </p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
                     <button
                       type="button"
                       onClick={nextTvChannel}
-                      className="inline-flex items-center gap-1 rounded-lg bg-cyan-500 px-3 py-1 font-mono text-[10px] font-bold text-slate-950 hover:bg-cyan-400"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 py-2 font-mono text-[11px] font-bold text-slate-950 shadow-lg hover:bg-cyan-300"
                     >
-                      <SkipForward className="h-3 w-3" /> NEXT CHANNEL
+                      <SkipForward className="h-3.5 w-3.5" /> NEXT CHANNEL
                     </button>
                     <button
                       type="button"
                       onClick={closeTv}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-400/50 bg-rose-500/20 px-3 py-1 font-mono text-[10px] font-bold text-rose-200 hover:bg-rose-500/35"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/60 bg-rose-500/20 px-3.5 py-2 font-mono text-[11px] font-bold text-rose-100 hover:bg-rose-500/35"
                     >
-                      <X className="h-3 w-3" /> CLOSE TV
+                      <X className="h-3.5 w-3.5" /> CLOSE TV
                     </button>
                   </div>
                 </div>
               )}
             </div>
-            <div className="flex flex-col gap-2 bg-slate-950 px-3 py-2 font-mono text-[10px]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-cyan-300 truncate">
-                  📺 {activeTv.name} ({activeTv.country}) · {isPaused ? "PAUSED" : tvState}
-                </span>
+            <div className="flex flex-col gap-2 rounded-b-2xl border-t border-white/10 bg-slate-950 px-3 py-2.5 font-mono text-[10px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = videoRef.current;
+                      if (v && Number.isFinite(v.currentTime)) {
+                        v.currentTime = Math.max(0, v.currentTime - 10);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 hover:bg-slate-800"
+                    title="Seek back 10s"
+                  >
+                    <RotateCcw className="h-3 w-3" /> -10s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={togglePausePlay}
+                    className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/45 bg-cyan-500/15 px-2.5 py-1 font-bold text-cyan-200 hover:bg-cyan-500/25"
+                  >
+                    {isPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                    {isPaused ? "PLAY" : "PAUSE"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = videoRef.current;
+                      if (v && Number.isFinite(v.currentTime)) {
+                        v.currentTime = v.currentTime + 10;
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 hover:bg-slate-800"
+                    title="Seek forward 10s"
+                  >
+                    <RotateCw className="h-3 w-3" /> +10s
+                  </button>
+                  {activeTv.country !== "OFFLINE" && (
+                    <button
+                      type="button"
+                      onClick={isRecording ? stopDvrRecording : startDvrRecording}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-bold transition ${
+                        isRecording
+                          ? "border-rose-400 bg-rose-500/25 text-rose-200 animate-pulse"
+                          : "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                      }`}
+                    >
+                      {isRecording ? <Square className="h-2.5 w-2.5 fill-current" /> : <Circle className="h-2.5 w-2.5 fill-rose-500 text-rose-500" />}
+                      {isRecording ? `SAVE (${recSeconds}s)` : "REC DVR"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => videoRef.current?.requestPictureInPicture?.().catch(() => {})}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-cyan-300 hover:text-white"
+                    title="Pop out mini floating video"
+                  >
+                    PIP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => videoRef.current?.requestFullscreen?.()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 hover:text-white"
+                  >
+                    <Maximize2 className="h-3 w-3" />
+                    FULL
+                  </button>
+                </div>
+
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
@@ -760,7 +1003,7 @@ export function GenZVideoSection({
                       v.muted = !v.muted;
                       setIsMuted(v.muted);
                     }}
-                    className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 p-1 text-slate-200 hover:text-white"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-200 hover:text-white"
                     title={isMuted ? "Unmute" : "Mute"}
                   >
                     {isMuted || volume === 0 ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5 text-cyan-300" />}
@@ -782,90 +1025,9 @@ export function GenZVideoSection({
                       setIsMuted(val === 0);
                     }}
                     aria-label="TV volume"
-                    className="h-1.5 w-14 sm:w-20 cursor-pointer accent-cyan-400"
+                    className="h-1.5 w-16 sm:w-20 cursor-pointer accent-cyan-400"
                   />
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const v = videoRef.current;
-                    if (v && Number.isFinite(v.currentTime)) {
-                      v.currentTime = Math.max(0, v.currentTime - 10);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 hover:bg-slate-800"
-                  title="Seek back 10s"
-                >
-                  <RotateCcw className="h-3 w-3" /> -10s
-                </button>
-                <button
-                  type="button"
-                  onClick={togglePausePlay}
-                  className="inline-flex items-center gap-1 rounded border border-cyan-500/45 bg-cyan-500/15 px-2.5 py-1 font-bold text-cyan-200 hover:bg-cyan-500/25"
-                >
-                  {isPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-                  {isPaused ? "PLAY" : "PAUSE"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const v = videoRef.current;
-                    if (v && Number.isFinite(v.currentTime)) {
-                      v.currentTime = v.currentTime + 10;
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 hover:bg-slate-800"
-                  title="Seek forward 10s"
-                >
-                  <RotateCw className="h-3 w-3" /> +10s
-                </button>
-                {activeTv.country !== "OFFLINE" && (
-                  <button
-                    type="button"
-                    onClick={isRecording ? stopDvrRecording : startDvrRecording}
-                    className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-bold transition ${
-                      isRecording
-                        ? "border-rose-400 bg-rose-500/25 text-rose-200 animate-pulse"
-                        : "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
-                    }`}
-                  >
-                    {isRecording ? <Square className="h-2.5 w-2.5 fill-current" /> : <Circle className="h-2.5 w-2.5 fill-rose-500 text-rose-500" />}
-                    {isRecording ? `STOP (${recSeconds}s)` : "REC"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => videoRef.current?.requestPictureInPicture?.().catch(() => {})}
-                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-cyan-300 hover:text-white"
-                  title="Pop out mini floating video"
-                >
-                  PIP
-                </button>
-                <button
-                  type="button"
-                  onClick={() => videoRef.current?.requestFullscreen?.()}
-                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 hover:text-white"
-                >
-                  <Maximize2 className="h-3 w-3" />
-                  FULL
-                </button>
-                <button
-                  type="button"
-                  onClick={nextTvChannel}
-                  className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2 py-1 text-cyan-200 hover:bg-cyan-500/25"
-                  title="Switch to next working TV channel"
-                >
-                  <SkipForward className="h-3 w-3" /> NEXT
-                </button>
-                <button
-                  type="button"
-                  onClick={closeTv}
-                  className="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/15 px-2 py-1 font-bold text-rose-200 hover:bg-rose-500/30"
-                >
-                  <X className="h-3 w-3" /> CLOSE
-                </button>
               </div>
             </div>
           </>
@@ -1060,7 +1222,7 @@ export function GenZVideoSection({
       )}
 
       {/* Channels + Nollywood Video Buzz (Paginated for 1,200+ channels) */}
-      <div className="mt-2.5 grid flex-1 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+      <div className="mt-2.5 grid max-h-[380px] grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
         {filteredTv.slice(0, tvLimit).map((ch, idx) => (
           <button
             key={`${ch.name}-${idx}`}
@@ -1119,6 +1281,13 @@ export function GenZVideoSection({
           LOAD MORE CHANNELS ({tvLimit} / {filteredTv.length}) ▼
         </button>
       )}
+      <LiveMirrorModal
+        open={mirrorOpen}
+        onClose={() => setMirrorOpen(false)}
+        mediaRef={videoRef}
+        mediaTitle={activeTv?.name || "Live TV"}
+        mediaKind="tv"
+      />
     </div>
   );
 }
