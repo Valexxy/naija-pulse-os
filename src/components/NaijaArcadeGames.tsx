@@ -1,8 +1,11 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
+import { motion } from "motion/react";
+import confetti from "canvas-confetti";
 import { Flame, Shield, Trophy, Zap, RotateCcw, Crown } from "lucide-react";
 import { useGeo } from "@/contexts";
+import { playUiSuccess, playUiSwitch, playUiTap } from "@/lib/ui-sounds";
 
 interface NaijaArcadeGamesProps {
   town?: string;
@@ -56,8 +59,112 @@ const SEEN_GIST_KEY = "np_seen_gist_ids_v1";
 
 export function NaijaArcadeGames({ town = "Atani", stateName = "Anambra", onAwardXp }: NaijaArcadeGamesProps) {
   const { locationIntel } = useGeo();
-  const [activeGame, setActiveGame] = useState<"GIST" | "COMMANDER">("GIST");
+  const [activeGame, setActiveGame] = useState<"GIST" | "COMMANDER" | "REFLEX" | "MEMORY">("GIST");
   const [gistPool, setGistPool] = useState<GistClaim[]>(GIST_POOL);
+
+  // --- REFLEX BLITZ STATE ---
+  const [reflexRunning, setReflexRunning] = useState(false);
+  const [reflexTime, setReflexTime] = useState(20);
+  const [reflexScore, setReflexScore] = useState(0);
+  const [reflexCombo, setReflexCombo] = useState(1);
+  const [orbPos, setOrbPos] = useState<{ x: number; y: number; color: string }>({ x: 50, y: 50, color: "from-emerald-400 to-cyan-400" });
+  const [reflexDone, setReflexDone] = useState(false);
+
+  // --- MEMORY MATCH STATE ---
+  const MEMORY_ICONS = ["⚡", "🎵", "🌍", "🏆", "🚀", "💎", "🔥", "🛡️"];
+  const [memCards, setMemCards] = useState<Array<{ id: number; icon: string; flipped: boolean; matched: boolean }>>([]);
+  const [memPicked, setMemPicked] = useState<number[]>([]);
+  const [memMoves, setMemMoves] = useState(0);
+  const [memWon, setMemWon] = useState(false);
+
+  const initMemory = useCallback(() => {
+    const deck = [...MEMORY_ICONS, ...MEMORY_ICONS]
+      .sort(() => Math.random() - 0.5)
+      .map((icon, idx) => ({ id: idx, icon, flipped: false, matched: false }));
+    setMemCards(deck);
+    setMemPicked([]);
+    setMemMoves(0);
+    setMemWon(false);
+  }, []);
+
+  useEffect(() => {
+    initMemory();
+  }, [initMemory]);
+
+  useEffect(() => {
+    if (!reflexRunning) return;
+    if (reflexTime <= 0) {
+      setReflexRunning(false);
+      setReflexDone(true);
+      if (reflexScore >= 8) {
+        playUiSuccess();
+        try { confetti({ particleCount: 35, spread: 60, origin: { y: 0.7 } }); } catch {}
+        void onAwardXp(`reflex-${Date.now()}`, Math.min(40, Math.max(10, reflexScore * 2)), `⚡ Reflex Blitz (${reflexScore} hits)`);
+      }
+      return;
+    }
+    const t = setTimeout(() => setReflexTime((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [reflexRunning, reflexTime, reflexScore, onAwardXp]);
+
+  const startReflex = () => {
+    playUiSwitch();
+    setReflexScore(0);
+    setReflexCombo(1);
+    setReflexTime(20);
+    setReflexDone(false);
+    setReflexRunning(true);
+    setOrbPos({ x: 20 + Math.random() * 60, y: 20 + Math.random() * 60, color: "from-emerald-400 to-cyan-400" });
+  };
+
+  const hitOrb = () => {
+    if (!reflexRunning) return;
+    playUiTap();
+    const colors = [
+      "from-emerald-400 to-cyan-400",
+      "from-fuchsia-400 to-pink-500",
+      "from-amber-400 to-orange-500",
+      "from-sky-400 to-indigo-500",
+    ];
+    setReflexScore((s) => s + reflexCombo);
+    setReflexCombo((c) => Math.min(5, c + 1));
+    setOrbPos({
+      x: 12 + Math.random() * 76,
+      y: 15 + Math.random() * 70,
+      color: colors[Math.floor(Math.random() * colors.length)],
+    });
+  };
+
+  const flipMemCard = (idx: number) => {
+    if (memWon || memPicked.length >= 2) return;
+    const card = memCards[idx];
+    if (!card || card.flipped || card.matched) return;
+    playUiTap();
+    const nextCards = memCards.map((c, i) => (i === idx ? { ...c, flipped: true } : c));
+    const nextPicked = [...memPicked, idx];
+    setMemCards(nextCards);
+    setMemPicked(nextPicked);
+    if (nextPicked.length === 2) {
+      setMemMoves((m) => m + 1);
+      const [a, b] = nextPicked;
+      if (nextCards[a].icon === nextCards[b].icon) {
+        playUiSuccess();
+        const matchedCards = nextCards.map((c, i) => (i === a || i === b ? { ...c, matched: true } : c));
+        setMemCards(matchedCards);
+        setMemPicked([]);
+        if (matchedCards.every((c) => c.matched)) {
+          setMemWon(true);
+          try { confetti({ particleCount: 45, spread: 70, origin: { y: 0.7 } }); } catch {}
+          void onAwardXp(`memory-${Date.now()}`, 25, "🎯 Memory Match Victory");
+        }
+      } else {
+        setTimeout(() => {
+          setMemCards((prev) => prev.map((c, i) => (i === a || i === b ? { ...c, flipped: false } : c)));
+          setMemPicked([]);
+        }, 620);
+      }
+    }
+  };
 
   // --- GIST HUNTER STATE ---
   const [gistPlaying, setGistPlaying] = useState(false);
@@ -242,10 +349,10 @@ export function NaijaArcadeGames({ town = "Atani", stateName = "Anambra", onAwar
             NAIJA ARCADE // LIVE XP GAMES
           </span>
         </div>
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
-            onClick={() => setActiveGame("GIST")}
+            onClick={() => { playUiSwitch(); setActiveGame("GIST"); }}
             className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
               activeGame === "GIST"
                 ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/50"
@@ -256,7 +363,7 @@ export function NaijaArcadeGames({ town = "Atani", stateName = "Anambra", onAwar
           </button>
           <button
             type="button"
-            onClick={() => setActiveGame("COMMANDER")}
+            onClick={() => { playUiSwitch(); setActiveGame("COMMANDER"); }}
             className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
               activeGame === "COMMANDER"
                 ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/50"
@@ -265,10 +372,114 @@ export function NaijaArcadeGames({ town = "Atani", stateName = "Anambra", onAwar
           >
             👑 Area Commander
           </button>
+          <button
+            type="button"
+            onClick={() => { playUiSwitch(); setActiveGame("REFLEX"); }}
+            className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+              activeGame === "REFLEX"
+                ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50"
+                : "bg-slate-900 text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            ⚡ Reflex Blitz
+          </button>
+          <button
+            type="button"
+            onClick={() => { playUiSwitch(); setActiveGame("MEMORY"); }}
+            className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
+              activeGame === "MEMORY"
+                ? "bg-fuchsia-500/25 text-fuchsia-200 ring-1 ring-fuchsia-400/50"
+                : "bg-slate-900 text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            🎯 Memory Match
+          </button>
         </div>
       </div>
 
-      {activeGame === "GIST" ? (
+      {activeGame === "REFLEX" ? (
+        <div className="space-y-2.5 rounded-xl border border-emerald-500/25 bg-slate-900/70 p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-bold text-emerald-300">
+              ⚡ Score: {reflexScore} · Combo: {reflexCombo}x
+            </span>
+            <span className="font-mono text-slate-300">⏱️ {reflexTime}s</span>
+          </div>
+          {!reflexRunning ? (
+            <div className="py-5 text-center space-y-2">
+              <p className="font-sans text-xs text-slate-300">
+                {reflexDone
+                  ? `Blitz Complete! Scored ${reflexScore} points (${reflexScore >= 8 ? "XP Banked!" : "Score 8+ to bank XP"}).`
+                  : "Tap the moving neon energy orbs as fast as you can for 20 seconds!"}
+              </p>
+              <button
+                type="button"
+                onClick={startReflex}
+                className="rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 px-4 py-1.5 font-sans text-xs font-bold text-slate-950 hover:opacity-90"
+              >
+                {reflexDone ? "Play Again" : "Start Reflex Blitz"}
+              </button>
+            </div>
+          ) : (
+            <div
+              onClick={() => setReflexCombo(1)}
+              className="relative h-44 w-full overflow-hidden rounded-xl border border-white/10 bg-slate-950/90 cursor-crosshair"
+            >
+              <motion.button
+                type="button"
+                key={`${orbPos.x}-${orbPos.y}`}
+                initial={{ scale: 0.4, opacity: 0.5 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 450, damping: 20 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  hitOrb();
+                }}
+                style={{ left: `${orbPos.x}%`, top: `${orbPos.y}%` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 h-11 w-11 rounded-full bg-gradient-to-br ${orbPos.color} shadow-[0_0_24px_rgba(16,185,129,0.7)] ring-2 ring-white/60`}
+                aria-label="Tap Energy Orb"
+              />
+            </div>
+          )}
+        </div>
+      ) : activeGame === "MEMORY" ? (
+        <div className="space-y-2.5 rounded-xl border border-fuchsia-500/25 bg-slate-900/70 p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-bold text-fuchsia-300">
+              🎯 Moves: {memMoves} {memWon ? "· 🏆 YOU WON (+25 XP)!" : ""}
+            </span>
+            <button
+              type="button"
+              onClick={initMemory}
+              className="rounded-lg bg-white/10 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-white/20"
+            >
+              Reset Board
+            </button>
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {memCards.map((c, idx) => {
+              const show = c.flipped || c.matched;
+              return (
+                <motion.button
+                  key={c.id}
+                  type="button"
+                  whileTap={{ scale: 0.92 }}
+                  onClick={() => flipMemCard(idx)}
+                  className={`flex h-12 items-center justify-center rounded-xl border text-lg font-bold transition ${
+                    c.matched
+                      ? "border-emerald-400/60 bg-emerald-500/20"
+                      : show
+                        ? "border-fuchsia-400/60 bg-fuchsia-500/20"
+                        : "border-white/10 bg-slate-950/90 hover:border-fuchsia-400/40"
+                  }`}
+                >
+                  {show ? c.icon : "?"}
+                </motion.button>
+              );
+            })}
+          </div>
+        </div>
+      ) : activeGame === "GIST" ? (
         <div className="space-y-2.5 rounded-lg border border-amber-500/20 bg-slate-900/70 p-3">
           <div className="flex items-center justify-between text-xs">
             <span className="font-bold text-amber-300 flex items-center gap-1">

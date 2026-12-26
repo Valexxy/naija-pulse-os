@@ -1412,6 +1412,9 @@ export function LiveNigeriaMap({
         duration: 700,
       });
     }
+    const coordKey = `${touchedPoint.lat.toFixed(4)},${touchedPoint.lng.toFixed(4)}`;
+    if ((map as unknown as { __npLastCoord?: string }).__npLastCoord === coordKey) return;
+    (map as unknown as { __npLastCoord?: string }).__npLastCoord = coordKey;
     void fetchTrafficFor(touchedPoint.lat, touchedPoint.lng);
 
     Promise.allSettled([
@@ -1427,7 +1430,7 @@ export function LiveNigeriaMap({
         }
       })
       .catch(() => {});
-  }, [touchedPoint]);
+  }, [touchedPoint?.lat, touchedPoint?.lng]);
 
   const jumpArea = (area: "MY" | "NG" | "SEA" | "GLOBAL") => {
     setAreaView(area);
@@ -1574,6 +1577,33 @@ export function LiveNigeriaMap({
             onClick={() => {
               const map = mapRef.current;
               if (!map) return;
+              setMapTheme("STREET");
+              const c = touchedPoint ? [touchedPoint.lng, touchedPoint.lat] as [number, number] : [map.getCenter().lng, map.getCenter().lat] as [number, number];
+              map.flyTo({ center: c, zoom: 16.8, pitch: 60, bearing: -18, duration: 850 });
+            }}
+            className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-1 font-bold text-sky-200 hover:bg-sky-500/30"
+          >
+            3D BUILDINGS
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const map = mapRef.current;
+              if (!map) return;
+              setMapTheme("CYBER");
+              const c = touchedPoint ? [touchedPoint.lng, touchedPoint.lat] as [number, number] : [map.getCenter().lng, map.getCenter().lat] as [number, number];
+              map.flyTo({ center: c, zoom: 13.8, pitch: 35, duration: 750 });
+              if (touchedPoint) void fetchTrafficFor(touchedPoint.lat, touchedPoint.lng, true);
+            }}
+            className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 font-bold text-emerald-200 hover:bg-emerald-500/30"
+          >
+            TRAFFIC FLOW
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const map = mapRef.current;
+              if (!map) return;
               const c = touchedPoint ? [touchedPoint.lng, touchedPoint.lat] as [number, number] : [map.getCenter().lng, map.getCenter().lat] as [number, number];
               map.flyTo({ center: c, zoom: 19, pitch: 52, duration: 850 });
             }}
@@ -1591,6 +1621,47 @@ export function LiveNigeriaMap({
             <Camera className="h-2.5 w-2.5" /> {storyStatus || "STORY"}
           </button>
         </div>
+
+        {/* FLOATING LIVE FLIGHT & SHIP RADAR HUD CARDS */}
+        {(flights.length > 0 || LIVE_VESSELS.length > 0) && (
+          <div className="pointer-events-auto absolute right-2.5 bottom-14 z-20 hidden sm:flex flex-col gap-1.5 w-52">
+            {flights[0] && (
+              <button
+                type="button"
+                onClick={() => {
+                  mapRef.current?.flyTo({ center: [flights[0].lng, flights[0].lat], zoom: 9, pitch: 40, duration: 800 });
+                  onSelectFlight?.(flights[0]);
+                }}
+                className="rounded-xl border border-sky-400/35 bg-slate-950/85 px-2.5 py-1.5 text-left font-mono text-[9px] text-white shadow-xl backdrop-blur-xl hover:border-sky-300 transition"
+              >
+                <div className="flex items-center justify-between text-sky-300 font-bold">
+                  <span>✈️ {flights[0].callsign || "AIRCRAFT"}</span>
+                  <span>{Math.round(flights[0].velocityKmh || 780)} km/h</span>
+                </div>
+                <div className="truncate text-[8px] text-slate-400">
+                  {flights[0].originCountry || "Airspace"} · Alt {Math.round(flights[0].altitudeM || 9800)}m
+                </div>
+              </button>
+            )}
+            {LIVE_VESSELS[0] && (
+              <button
+                type="button"
+                onClick={() => {
+                  mapRef.current?.flyTo({ center: [LIVE_VESSELS[0].lng, LIVE_VESSELS[0].lat], zoom: 10, pitch: 40, duration: 800 });
+                }}
+                className="rounded-xl border border-emerald-400/35 bg-slate-950/85 px-2.5 py-1.5 text-left font-mono text-[9px] text-white shadow-xl backdrop-blur-xl hover:border-emerald-300 transition"
+              >
+                <div className="flex items-center justify-between text-emerald-300 font-bold">
+                  <span>🚢 {LIVE_VESSELS[0].name}</span>
+                  <span>{LIVE_VESSELS[0].knots} kts</span>
+                </div>
+                <div className="truncate text-[8px] text-slate-400">
+                  {LIVE_VESSELS[0].port} · {LIVE_VESSELS[0].route}
+                </div>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* SELECTED PIN / HOLD-UP INSPECTOR & REAL-TIME RE-ROUTING */}
         {selectedPin && (
@@ -1626,6 +1697,18 @@ export function LiveNigeriaMap({
               >
                 🔍 GROUND 19x
               </button>
+              {touchedPoint && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void fetchTrafficFor(selectedPin.lat, selectedPin.lng, true);
+                    mapRef.current?.flyTo({ center: [selectedPin.lng, selectedPin.lat], zoom: 15, pitch: 45, duration: 750 });
+                  }}
+                  className="rounded-lg bg-emerald-500/20 border border-emerald-400/40 px-2 py-1 text-[8px] font-bold text-emerald-200 hover:bg-emerald-500/35"
+                >
+                  ⚡ OSRM TRAFFIC
+                </button>
+              )}
               {selectedPin.kind === "ROAD" && (
                 <button
                   type="button"

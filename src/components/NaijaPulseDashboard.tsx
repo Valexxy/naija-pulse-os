@@ -1,17 +1,29 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { Toaster } from "sonner";
+import { motion, useScroll, useSpring } from "motion/react";
+import NumberFlow from "@number-flow/react";
+import { SmartTooltip } from "./ui/SmartTooltip";
 import {
-  Activity,
-  Bell,
-  BellOff,
+  BellRinging,
+  BellSlash,
   Crosshair,
+  MagnifyingGlass,
+  Pulse,
+  SpeakerHigh,
+  SpeakerSlash,
+  Translate,
+  UserCircle,
+  WifiHigh,
+  WifiSlash,
+  Wrench,
+} from "@phosphor-icons/react";
+import {
   Globe2,
-  Languages,
-  LogIn,
   MapPin,
   Radio,
-  Sparkles,
-  Wrench,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import "@/styles/emoji-animations.css";
@@ -33,34 +45,46 @@ import { EmergencyNumbersTopBar } from "./EmergencyNumbersTopBar";
 import { ShareCardButton } from "./SocialShareCard";
 import { Footer } from "./Footer";
 import { CommandPalette } from "./CommandPalette";
+import { ThemeStudioPopover, type DisplayModeId } from "./ThemeStudioPopover";
 import { AgenticPaGreetingAndPlanner } from "./AgenticPaGreetingAndPlanner";
 import confetti from "canvas-confetti";
 import { DailyFacts } from "./DailyFacts";
 import { EmergencyAndMemoryHub } from "./EmergencyAndMemoryHub";
 import { GroundTruthBoard } from "./GroundTruthBoard";
-import { XpAndGamesArena } from "./XpAndGamesArena";
+const BentoSkeleton = () => (
+  <div className="bento-card h-44 w-full animate-pulse rounded-2xl border border-white/10 bg-white/5" />
+);
+
+const XpAndGamesArena = dynamic(() => import("./XpAndGamesArena").then((m) => m.XpAndGamesArena), { ssr: false, loading: BentoSkeleton });
+const GlobeStage = dynamic(() => import("./GlobeStage").then((m) => m.GlobeStage), { ssr: false, loading: BentoSkeleton });
+const RemoteAndOpportunitiesHub = dynamic(() => import("./RemoteAndOpportunitiesHub").then((m) => m.RemoteAndOpportunitiesHub), { ssr: false, loading: BentoSkeleton });
+const ViralIntelligenceHub = dynamic(() => import("./ViralIntelligenceHub").then((m) => m.ViralIntelligenceHub), { ssr: false, loading: BentoSkeleton });
+const SwarmTopologyFlow = dynamic(() => import("./SwarmTopologyFlow").then((m) => m.SwarmTopologyFlow), { ssr: false, loading: BentoSkeleton });
+const ActivityHeatmap = dynamic(() => import("./TelemetryCharts").then((m) => m.ActivityHeatmap), { ssr: false, loading: BentoSkeleton });
+const MomentumSparkChart = dynamic(() => import("./TelemetryCharts").then((m) => m.MomentumSparkChart), { ssr: false, loading: BentoSkeleton });
+const SwarmHealthRings = dynamic(() => import("./TelemetryCharts").then((m) => m.SwarmHealthRings), { ssr: false, loading: BentoSkeleton });
+const GenZSportsSection = dynamic(() => import("./GenZSportsSection").then((m) => m.GenZSportsSection), { ssr: false, loading: BentoSkeleton });
 import { SectionRoadmap } from "./SectionRoadmap";
+import {
+  isUiSoundEnabled,
+  playUiSwitch,
+  playUiTap,
+  setUiSoundEnabled,
+} from "@/lib/ui-sounds";
 import { TownGistAndGlowHub } from "./TownGistAndGlowHub";
 import { NearestServiceCentres } from "./NearestServiceCentres";
 import { PresencePulse } from "./PresencePulse";
 import { ProminentPlaces } from "./ProminentPlaces";
-import { GlobeStage } from "./GlobeStage";
 import { InAppReaderModal, ReaderTarget } from "./InAppReaderModal";
 import { LocalFirstIntelCard } from "./LocalFirstIntelCard";
 import { NodeInspectorDrawer } from "./NodeInspectorDrawer";
 import { NotificationCenterModal } from "./NotificationCenterModal";
 import { PhoneGpsBeamModal } from "./PhoneGpsBeamModal";
-import { RemoteAndOpportunitiesHub } from "./RemoteAndOpportunitiesHub";
 import { SmartToolsModal } from "./SmartToolsModal";
-import { ViralIntelligenceHub } from "./ViralIntelligenceHub";
 import { NewsWatchRadar } from "./NewsWatchRadar";
 import { SwarmToastStack } from "./SwarmToastStack";
-import { SwarmTopologyFlow } from "./SwarmTopologyFlow";
-import { ActivityHeatmap, MomentumSparkChart, SwarmHealthRings } from "./TelemetryCharts";
 import { GenZMusicSection } from "./GenZMusicSection";
 import { GenZVideoSection } from "./GenZVideoSection";
-import { GenZEntertainmentHub } from "./GenZEntertainmentHub";
-import { GenZSportsSection } from "./GenZSportsSection";
 import { DeviceIntelAndDailyHub } from "./DeviceIntelAndDailyHub";
 import {
   useAuth,
@@ -76,6 +100,39 @@ export function NaijaPulseDashboard({
 }: {
   initialSnapshot: PulseSnapshot;
 }) {
+  const [activeDeck, setActiveDeck] = useState<"ALL" | "PA" | "WORLD" | "VIBE" | "ARENA" | "MARKET">("ALL");
+  const [isOnline, setIsOnline] = useState(true);
+  const [sfxOn, setSfxOn] = useState(true);
+  const { scrollYProgress } = useScroll();
+  const smoothScroll = useSpring(scrollYProgress, { stiffness: 180, damping: 28, restDelta: 0.001 });
+
+  useEffect(() => {
+    setSfxOn(isUiSoundEnabled());
+    if (typeof window === "undefined") return;
+    setIsOnline(navigator.onLine);
+    const on = () => setIsOnline(true);
+    const off = () => setIsOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  const [displayMode, setDisplayMode] = useState<DisplayModeId>("AUTO");
+  const [highContrast, setHighContrast] = useState(false);
+
+  useEffect(() => {
+    try {
+      const savedMode = localStorage.getItem("np_display_mode_v1") as DisplayModeId | null;
+      if (savedMode && ["AUTO", "DARK", "LIGHT", "SOLAR", "STORM", "CYBER"].includes(savedMode)) {
+        setDisplayMode(savedMode);
+      }
+      if (localStorage.getItem("np_glass_contrast_v1") === "high") {
+        setHighContrast(true);
+      }
+    } catch {}
+  }, []);
   const { user: headerUser, setUser: setHeaderUser } = useAuth();
   const {
     geoLabel,
@@ -302,123 +359,258 @@ export function NaijaPulseDashboard({
     setTimeout(() => setGpsScanning(false), 3500);
   };
 
+  const { resolvedTheme, autoReason } = useMemo(() => {
+    const hr = parseInt(lagosClock.split(":")[0] || "12", 10);
+    const rainProb = locationIntel?.weather?.rainRadar?.[0]?.prob ?? 0;
+    const aqi = locationIntel?.airQuality?.usAqi ?? 0;
+    const temp = locationIntel?.weather?.temperatureC;
+
+    let autoPick: "dark" | "light" | "solar" | "storm" | "cyber" = "dark";
+    let reason = `WAT ${lagosClock.slice(0, 5)} · Night Obsidian`;
+
+    if (rainProb >= 45) {
+      autoPick = "storm";
+      reason = `Rain ${rainProb}% · Monsoon Storm`;
+    } else if (aqi > 140) {
+      autoPick = "solar";
+      reason = `AQI ${aqi} Harmattan · Solar`;
+    } else if (hr >= 7 && hr < 16) {
+      autoPick = temp && temp >= 33 ? "solar" : "light";
+      reason = temp && temp >= 33 ? `${temp}°C Heat · Solar` : `WAT ${lagosClock.slice(0, 5)} · Daylight`;
+    } else if (hr >= 16 && hr <= 19) {
+      autoPick = "solar";
+      reason = `Golden Hour · Solar`;
+    } else if (hr >= 20 || hr <= 4) {
+      autoPick = "cyber";
+      reason = `WAT ${lagosClock.slice(0, 5)} · Afro-Cyber Night`;
+    }
+
+    const resolved: "dark" | "light" | "solar" | "storm" | "cyber" =
+      displayMode === "AUTO"
+        ? autoPick
+        : (displayMode.toLowerCase() as "dark" | "light" | "solar" | "storm" | "cyber");
+
+    return { resolvedTheme: resolved, autoReason: reason };
+  }, [displayMode, lagosClock, locationIntel]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.setAttribute("data-theme", resolvedTheme);
+    document.documentElement.setAttribute("data-contrast", highContrast ? "high" : "standard");
+    try {
+      localStorage.setItem("np_display_mode_v1", displayMode);
+      localStorage.setItem("np_glass_contrast_v1", highContrast ? "high" : "standard");
+    } catch {}
+  }, [resolvedTheme, displayMode, highContrast]);
+
   return (
-    <div className={`min-h-screen w-full overflow-x-hidden px-3 py-3 sm:px-5 sm:py-4 transition-colors duration-700 ${atmosphere.bg}`}>
-      {/* Header */}
-      <header className="sticky top-0 z-30 mb-4 rounded-2xl border border-white/10 bg-slate-950/65 px-4 py-3 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
+    <div className="bg-telemetry-grid min-h-screen w-full overflow-x-hidden px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-4 transition-colors duration-700">
+      <motion.div
+        style={{ scaleX: smoothScroll }}
+        className="fixed top-0 left-0 right-0 z-50 h-[2.5px] origin-left bg-gradient-to-r from-emerald-400 via-cyan-400 to-fuchsia-400 pointer-events-none"
+      />
+      {/* Spatial OS Dynamic Header */}
+      <header className="magic-border-beam sticky top-2 z-30 mx-auto mb-5 max-w-7xl rounded-2xl border border-white/10 bg-zinc-950/75 px-4 py-2.5 backdrop-blur-2xl shadow-[0_16px_48px_-12px_rgba(0,0,0,0.75)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
-              <Radio className="h-5 w-5 animate-pulse" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-400">
+              <Radio className="h-4 w-4" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-mono text-sm font-extrabold tracking-wider text-white uppercase">
-                  NAIJA PULSE OS
+                <span className="font-sans text-sm font-bold tracking-tight text-white">
+                  Naija Pulse OS
                 </span>
-                <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-300">
-                  {sseConnected ? "LIVE" : "SYNC"}
-                </span>
-                <span className={`hidden md:inline-flex rounded-full border px-2 py-0.5 font-mono text-[9px] font-bold ${atmosphere.pillCls}`}>
-                  {atmosphere.label}
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  {sseConnected ? "Live" : "Sync"}
                 </span>
               </div>
-              <div className="flex items-center gap-2 font-mono text-[10px] text-slate-400">
+              <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-400 tabular-nums">
                 <span>WAT {lagosClock}</span>
                 <span>·</span>
-                <span>{watchers} online</span>
+                <span><NumberFlow value={watchers} /> online</span>
               </div>
             </div>
           </div>
 
+          {/* Spatial OS Workspace Switcher (All Sections Visible, Zero Hidden Scroll) */}
           <nav
-            aria-label="Primary Section Navigation"
-            className="order-3 flex w-full items-center gap-2 overflow-x-auto border-t border-white/10 pt-2 font-mono text-[10px] font-bold uppercase text-slate-300 scrollbar-none xl:order-none xl:w-auto xl:border-0 xl:pt-0 xl:gap-3"
+            aria-label="Spatial OS Workspaces"
+            className="order-3 flex w-full flex-wrap items-center gap-1 border-t border-white/10 pt-2 font-sans text-xs font-medium xl:order-none xl:w-auto xl:border-0 xl:pt-0"
           >
-            <a href="#sec-pa" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-cyan-300 transition">{lang === "PIDGIN" ? "AI PA" : "AI PA"}</a>
-            <a href="#sec-globe" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-emerald-300 transition">{lang === "PIDGIN" ? "3D Map" : "3D Map"}</a>
-            <a href="#sec-media" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-pink-300 transition">{lang === "PIDGIN" ? "Gbedu" : "Music/TV"}</a>
-            <a href="#sec-gists" className="shrink-0 rounded-lg bg-pink-500/15 px-2 py-1 text-pink-200 hover:bg-pink-500/30 transition">Gists &amp; Glow</a>
-            <a href="#sec-arena" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-amber-300 transition">Arcade</a>
-            <a href="#sec-news" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-fuchsia-300 transition">{lang === "PIDGIN" ? "Scouts" : "Online & News"}</a>
-            <a href="#sec-market-places" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-emerald-300 transition">Market</a>
-            <a href="#sec-local" className="shrink-0 rounded-lg bg-white/5 px-2 py-1 hover:text-cyan-300 transition">{lang === "PIDGIN" ? "Area" : "Area Intel"}</a>
-            <a href="#sec-sos" className="shrink-0 rounded-lg bg-rose-500/15 px-2 py-1 text-rose-200 hover:bg-rose-500/30 transition">24/7 SOS</a>
+            {([
+              { id: "ALL", label: "All Stream" },
+              { id: "PA", label: "AI Twin" },
+              { id: "WORLD", label: "3D World" },
+              { id: "VIBE", label: "Culture & Vibe" },
+              { id: "ARENA", label: "Arena" },
+              { id: "MARKET", label: "Market & SOS" },
+            ] as const).map((deck) => {
+              const active = activeDeck === deck.id;
+              return (
+                <button
+                  key={deck.id}
+                  type="button"
+                  onClick={() => {
+                    playUiSwitch();
+                    setActiveDeck(deck.id);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className={`relative shrink-0 rounded-full px-3 py-1 transition-colors ${
+                    active ? "text-zinc-950 font-semibold" : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="spatial-deck-pill"
+                      transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-full bg-white shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{deck.label}</span>
+                </button>
+              );
+            })}
           </nav>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={handleDetectGps}
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
-                gpsScanning || geoLoading
-                  ? "border-cyan-400/70 bg-cyan-500/25 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.45)] animate-pulse"
-                  : "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
-              }`}
-              title="Scan & Lock Live GPS Location"
-            >
-              <Crosshair className={`h-3.5 w-3.5 ${gpsScanning || geoLoading ? "animate-spin text-cyan-300" : "animate-pulse text-emerald-400"}`} />
-              <span>{gpsScanning || geoLoading ? "SCANNING" : "GPS"}</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <SmartTooltip content="Scan & lock live GPS location">
+              <button
+                type="button"
+                onClick={handleDetectGps}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-sans text-xs font-medium transition ${
+                  gpsScanning || geoLoading
+                    ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                    : "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
+                }`}
+              >
+                <Crosshair weight="duotone" className={`h-3.5 w-3.5 text-emerald-400 ${gpsScanning || geoLoading ? "animate-spin" : ""}`} />
+                <span>{gpsScanning || geoLoading ? "Scanning" : "GPS"}</span>
+              </button>
+            </SmartTooltip>
 
-            <button
-              type="button"
-              onClick={() => setLang(lang === "EN" ? "PIDGIN" : "EN")}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] font-bold text-slate-200 hover:border-amber-400/50 transition"
-              title="Switch English / Naija Pidgin"
-            >
-              <Languages className="h-3.5 w-3.5 text-amber-400" />
-              <span>{lang}</span>
-            </button>
+            <ThemeStudioPopover
+              displayMode={displayMode}
+              resolvedTheme={resolvedTheme}
+              autoReason={autoReason}
+              highContrast={highContrast}
+              onSelectMode={setDisplayMode}
+              onToggleContrast={() => setHighContrast((c) => !c)}
+            />
 
-            <button
-              type="button"
-              onClick={() => void handleNotifyMe()}
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
-                isSubscribed
-                  ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_16px_rgba(16,185,129,0.35)]"
-                  : "border-fuchsia-400/60 bg-gradient-to-r from-fuchsia-500/25 to-cyan-500/25 text-fuchsia-200 hover:scale-105 animate-pulse"
-              }`}
-              title="Enable real-time Web Push & pop-up alerts"
-            >
-              <Bell className="h-3.5 w-3.5" />
-              <span>{isSubscribed ? "PUSH ON" : "ALERTS"}</span>
-            </button>
+            <SmartTooltip content="Quick Jump & Recent Functions (⌘K)">
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event("np:open-command-palette"))}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-sans text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 transition"
+                aria-label="Open Command Palette"
+              >
+                <MagnifyingGlass weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Search</span>
+                <kbd className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">⌘K</kbd>
+              </button>
+            </SmartTooltip>
 
-            <button
-              type="button"
-              onClick={() => setNotifOpen(true)}
-              className="relative inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] font-bold text-slate-200 hover:border-cyan-400/50 transition"
-              aria-label="Alert Inbox"
-              title="View Alert Feed"
-            >
-              {alertsEnabled ? <Activity className="h-3.5 w-3.5 text-cyan-300" /> : <BellOff className="h-3.5 w-3.5" />}
-              <span>FEED</span>
-              {notifItems.length > 0 && (
-                <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
-                  {notifItems.length}
-                </span>
-              )}
-            </button>
+            <SmartTooltip content={isOnline ? "PWA Offline Vault Ready (Emergency 112, Planner, DVR)" : "You are offline — open Offline Vault"}>
+              <Link
+                href="/offline"
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-sans text-xs font-medium transition ${
+                  isOnline
+                    ? "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
+                    : "border-amber-400/50 bg-amber-500/20 text-amber-200 animate-pulse"
+                }`}
+              >
+                {isOnline ? (
+                  <WifiHigh weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <WifiSlash weight="duotone" className="h-3.5 w-3.5 text-amber-400" />
+                )}
+                <span className="hidden md:inline">{isOnline ? "PWA" : "Offline"}</span>
+              </Link>
+            </SmartTooltip>
 
-            <button
-              type="button"
-              onClick={() => setToolsOpen(true)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] font-bold text-slate-200 hover:border-emerald-400/50 transition"
-              aria-label="Smart Tools"
-              title="Open AI & Utility Tools"
-            >
-              <Wrench className="h-3.5 w-3.5 text-emerald-300" />
-              <span>TOOLS</span>
-            </button>
+            <SmartTooltip content={sfxOn ? "Mute UI sound effects" : "Enable tactile UI sounds"}>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !sfxOn;
+                  setSfxOn(next);
+                  setUiSoundEnabled(next);
+                  if (next) playUiTap();
+                }}
+                className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-sans text-xs font-medium text-zinc-200 hover:bg-white/10 transition"
+                aria-label="Toggle UI Sounds"
+              >
+                {sfxOn ? (
+                  <SpeakerHigh weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <SpeakerSlash weight="duotone" className="h-3.5 w-3.5 text-zinc-500" />
+                )}
+              </button>
+            </SmartTooltip>
+
+            <SmartTooltip content="Switch English / Naija Pidgin">
+              <button
+                type="button"
+                onClick={() => setLang(lang === "EN" ? "PIDGIN" : "EN")}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-sans text-xs font-medium text-zinc-200 hover:bg-white/10 transition"
+              >
+                <Translate weight="duotone" className="h-3.5 w-3.5 text-cyan-400" />
+                <span>{lang === "EN" ? "EN" : "Pidgin"}</span>
+              </button>
+            </SmartTooltip>
+
+            <SmartTooltip content="Enable real-time Web Push alerts">
+              <button
+                type="button"
+                onClick={() => void handleNotifyMe()}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-sans text-xs font-medium transition ${
+                  isSubscribed
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                    : "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
+                }`}
+              >
+                <BellRinging weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
+                <span>{isSubscribed ? "Push On" : "Alerts"}</span>
+              </button>
+            </SmartTooltip>
+
+            <SmartTooltip content="View live alert feed">
+              <button
+                type="button"
+                onClick={() => setNotifOpen(true)}
+                className="relative inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-sans text-xs font-medium text-zinc-200 hover:bg-white/10 transition"
+                aria-label="Alert Inbox"
+              >
+                {alertsEnabled ? <Pulse weight="duotone" className="h-3.5 w-3.5 text-cyan-300" /> : <BellSlash weight="duotone" className="h-3.5 w-3.5 text-zinc-500" />}
+                {notifItems.length > 0 && (
+                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white">
+                    {notifItems.length}
+                  </span>
+                )}
+              </button>
+            </SmartTooltip>
+
+            <SmartTooltip content="Open AI & utility tools">
+              <button
+                type="button"
+                onClick={() => setToolsOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-sans text-xs font-medium text-zinc-200 hover:bg-white/10 transition"
+                aria-label="Smart Tools"
+              >
+                <Wrench weight="duotone" className="h-3.5 w-3.5 text-amber-300" />
+                <span className="hidden sm:inline">Tools</span>
+              </button>
+            </SmartTooltip>
 
             <button
               type="button"
               onClick={() => setAuthOpen(true)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] font-bold text-slate-200 hover:border-violet-400/50 transition"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 font-sans text-xs font-semibold text-white hover:bg-white/15 transition"
             >
-              <LogIn className="h-3.5 w-3.5 text-violet-300" />
-              <span>{headerUser ? headerUser.username : "Sign In"}</span>
+              <UserCircle weight="duotone" className="h-4 w-4 text-emerald-400" />
+              <span>{headerUser ? `@${headerUser.username.replace(/^@+/, "")}` : "Sign In"}</span>
             </button>
           </div>
         </div>
@@ -429,6 +621,7 @@ export function NaijaPulseDashboard({
         <AreaChampionsTicker />
 
         {/* 1. AGENTIC AI PA DIGITAL TWIN + SMART DAY PLANNER */}
+        {(activeDeck === "ALL" || activeDeck === "PA") && (
         <section id="sec-pa" className="min-w-0">
           <AgenticPaGreetingAndPlanner
             lagosClock={lagosClock}
@@ -439,11 +632,13 @@ export function NaijaPulseDashboard({
             cityFallback={{ ...activeCity, name: locationIntel?.town || "Detecting..." }}
           />
         </section>
+        )}
 
         {/* 1B. INTERACTIVE SYSTEM ROADMAP */}
-        <SectionRoadmap lang={lang} />
+        {activeDeck === "ALL" && <SectionRoadmap lang={lang} />}
 
         {/* 2. REAL-TIME 3D MAP, TRAFFIC & OPEN-SOURCE SWARM MESH */}
+        {(activeDeck === "ALL" || activeDeck === "WORLD") && (
         <section id="sec-globe" data-section="map" className="space-y-3.5 min-w-0">
           <GlobeStage
             cities={liveSnap.cities}
@@ -474,12 +669,15 @@ export function NaijaPulseDashboard({
             </div>
           </div>
         </section>
+        )}
 
         {/* 3. CULTURE, MUSIC, LIVE TV, MOVIES & SPORTS (GEN-Z PRIORITY) */}
+        {(activeDeck === "ALL" || activeDeck === "VIBE") && (
+        <>
         <div className="flex items-center gap-2 pt-1">
           <span className="text-base leading-none">🎵</span>
-          <h2 className="font-mono text-[11px] font-extrabold uppercase tracking-[0.25em] text-pink-300">
-            {lang === "PIDGIN" ? "Gbedu & Vibe" : "Culture & Vibe"}
+          <h2 className="font-sans text-xs font-bold uppercase tracking-[0.2em] text-pink-300">
+            Culture &amp; Vibe
           </h2>
           <div className="h-px flex-1 bg-gradient-to-r from-pink-400/40 to-transparent" />
           <span className="text-[8px] text-slate-500">
@@ -508,16 +706,20 @@ export function NaijaPulseDashboard({
               />
             </div>
           </div>
-          <GenZEntertainmentHub onOpenReader={setReaderTarget} />
           <GenZSportsSection onOpenReader={setReaderTarget} />
         </section>
+        </>
+        )}
 
         {/* 4. UNIFIED XP ARENA, MISSIONS, GAMES & LEADERBOARD */}
+        {(activeDeck === "ALL" || activeDeck === "ARENA") && (
         <section id="sec-arena" data-section="xp-arena" className="min-w-0">
           <XpAndGamesArena />
         </section>
+        )}
 
         {/* 5. ONLINE SCOUTS, DEVICE FEEDS, NEWS & GROUND TRUTH */}
+        {(activeDeck === "ALL" || activeDeck === "PA" || activeDeck === "ARENA") && (
         <section id="sec-news" className="space-y-3.5 min-w-0">
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
             <div className="min-w-0 lg:col-span-6">
@@ -533,8 +735,11 @@ export function NaijaPulseDashboard({
             onOpenReader={setReaderTarget}
           />
         </section>
+        )}
 
         {/* 6. MONEY, MARKET, PROMINENT PLACES & LOCAL AREA INTEL */}
+        {(activeDeck === "ALL" || activeDeck === "MARKET") && (
+        <>
         <div className="flex items-center gap-2 pt-1">
           <span className="text-base leading-none">💸</span>
           <h2 className="font-mono text-[11px] font-extrabold uppercase tracking-[0.25em] text-emerald-300">
@@ -626,6 +831,8 @@ export function NaijaPulseDashboard({
           activeCity={locationIntel?.town || locationIntel?.city || "Nigeria"}
           onOpenReader={setReaderTarget}
         />
+        </>
+        )}
       </main>
 
       <CommandPalette />
@@ -695,6 +902,7 @@ export function NaijaPulseDashboard({
         }}
       />
       <GenZQuickDock />
+      <Toaster position="top-right" richColors theme={resolvedTheme === "light" ? "light" : "dark"} />
     </div>
   );
 }

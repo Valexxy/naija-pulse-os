@@ -834,7 +834,7 @@ export function LocalFirstIntelCard({
                     ? intel.pinpoint
                     : intel.street || intel.neighbourhood || `${intel.town || intel.city}, ${intel.state}`}
                 </h3>
-                <div className="mt-1.5 grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+                <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-mono text-[10px]">
                   <div className="rounded-md border border-slate-800 bg-slate-900/80 px-2 py-1">
                     <span className="block text-[8px] text-slate-400 uppercase">TOWN / AREA</span>
                     <span className="font-semibold text-cyan-300">
@@ -866,7 +866,7 @@ export function LocalFirstIntelCard({
               </span>
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
               <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
                 <Thermometer className="h-3.5 w-3.5 text-amber-400" />
                 <div className="mt-1 font-mono text-sm font-bold text-white tabular-nums">

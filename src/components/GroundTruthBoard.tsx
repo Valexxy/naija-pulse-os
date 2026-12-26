@@ -6,6 +6,7 @@ import { CheckCircle2, XCircle, AlertTriangle, HelpCircle, ThumbsUp, ThumbsDown,
 import { useGeo, useAuth } from "@/contexts";
 import { GroundTruthGameModal } from "./GroundTruthGameModal";
 import { awardServerXp } from "@/lib/xp-engine";
+import { playUiSuccess, playUiTap } from "@/lib/ui-sounds";
 
 interface Claim {
   id: string;
@@ -114,6 +115,7 @@ export function GroundTruthBoard() {
       });
       const data = (await res.json()) as { ok?: boolean; claim?: Claim };
       if (data.ok && data.claim) {
+        playUiSuccess();
         setClaims((prev) => [data.claim!, ...prev]);
         setNewText("");
         if (user) {
@@ -132,6 +134,7 @@ export function GroundTruthBoard() {
 
   const vote = async (claim: Claim, v: "confirm" | "deny") => {
     if (voted.has(claim.id) || voting) return;
+    playUiTap();
     setVoting(claim.id);
     try {
       const res = await fetch("/api/ground-truth/vote", {
