@@ -1,23 +1,28 @@
 "use client";
 
 import { JSX, useEffect, useState, useCallback } from "react";
+import useEmblaCarousel from "embla-carousel-react";
+import * as Collapsible from "@radix-ui/react-collapsible";
 import { useGeo } from "@/contexts";
 import { EmojiReactionBar } from "./EmojiReactionBar";
 import { CommentDrawer } from "./CommentDrawer";
 import { ShareCardButton } from "./SocialShareCard";
 import {
-  MapPin,
+  MapPinLine,
   Clock,
-  Landmark,
-  Sparkles,
-  Building2,
+  Bank,
+  Sparkle,
+  Buildings,
   Heart,
   Info,
-  Film,
+  FilmStrip,
   Church,
-  Trees,
-  Utensils,
-} from "lucide-react";
+  Tree,
+  ForkKnife,
+  CaretLeft,
+  CaretRight,
+  CaretDown,
+} from "@phosphor-icons/react";
 
 interface ProminentPlace {
   id: string;
@@ -42,15 +47,15 @@ interface ProminentPlace {
 }
 
 const CATEGORY_ICON: Record<ProminentPlace["category"], JSX.Element> = {
-  market: <Utensils className="h-4 w-4" />,
-  heritage: <Landmark className="h-4 w-4" />,
-  landmark: <MapPin className="h-4 w-4" />,
-  cultural: <Sparkles className="h-4 w-4" />,
-  government: <Building2 className="h-4 w-4" />,
-  nature: <Trees className="h-4 w-4" />,
-  religious: <Church className="h-4 w-4" />,
-  entertainment: <Film className="h-4 w-4" />,
-  hospitality: <Heart className="h-4 w-4" />,
+  market: <ForkKnife weight="duotone" className="h-4 w-4" />,
+  heritage: <Bank weight="duotone" className="h-4 w-4" />,
+  landmark: <MapPinLine weight="duotone" className="h-4 w-4" />,
+  cultural: <Sparkle weight="duotone" className="h-4 w-4" />,
+  government: <Buildings weight="duotone" className="h-4 w-4" />,
+  nature: <Tree weight="duotone" className="h-4 w-4" />,
+  religious: <Church weight="duotone" className="h-4 w-4" />,
+  entertainment: <FilmStrip weight="duotone" className="h-4 w-4" />,
+  hospitality: <Heart weight="duotone" className="h-4 w-4" />,
 };
 
 const TIER_BADGE: Record<string, { label: string; cls: string }> = {
@@ -65,6 +70,17 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
   const [places, setPlaces] = useState<ProminentPlace[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true });
+
+  useEffect(() => {
+    if (!emblaApi) return;
+    const onSelect = () => setActiveIdx(emblaApi.selectedScrollSnap());
+    emblaApi.on("select", onSelect);
+    return () => {
+      emblaApi.off("select", onSelect);
+    };
+  }, [emblaApi]);
 
   const town = locationIntel?.town || locationIntel?.city || "Onitsha";
   const stateName = locationIntel?.state || "Anambra";
@@ -108,8 +124,8 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
   if (loading && places.length === 0) {
     return (
       <div className="p-6 text-center">
-        <MapPin className="h-8 w-8 mx-auto text-amber-400 mb-2 animate-pulse" />
-        <p className="text-[10px] text-slate-500">Loading prominent places near you…</p>
+        <MapPinLine weight="duotone" className="h-8 w-8 mx-auto text-amber-400 mb-2 animate-pulse" />
+        <p className="font-sans text-xs text-zinc-400">Loading prominent places near you…</p>
       </div>
     );
   }
@@ -122,87 +138,88 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
       <div className="flex items-center justify-between px-4 pt-4 pb-2">
         <div className="flex items-center gap-2">
           <span className="text-amber-400">📍</span>
-          <h3 className="font-mono text-xs font-bold text-amber-300 uppercase tracking-wider">
-            PROMINENT PLACES — {town.toUpperCase()}
+          <h3 className="font-sans text-xs font-bold text-white">
+            Prominent Places · {town}
           </h3>
         </div>
-        <span className="text-[8px] text-slate-500 font-mono">{places.length} places · 45s rotate</span>
+        <div className="flex items-center gap-1.5">
+          {places.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => emblaApi?.scrollPrev()}
+                className="rounded-lg border border-white/10 bg-white/5 p-1 text-zinc-300 hover:text-white"
+                aria-label="Previous place"
+              >
+                <CaretLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => emblaApi?.scrollNext()}
+                className="rounded-lg border border-white/10 bg-white/5 p-1 text-zinc-300 hover:text-white"
+                aria-label="Next place"
+              >
+                <CaretRight className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
+          <span className="font-mono text-[10px] text-zinc-400">{places.length} places</span>
+        </div>
       </div>
 
-      {/* Active Place Card */}
+      {/* Embla Swipeable Place Hero */}
       {active && (
         <div className="relative">
-          {/* Image */}
-          <div className="relative h-44 overflow-hidden">
-            <img
-              src={(active as { realImageUrl?: string }).realImageUrl || "/icon.svg"}
-              alt={active.name}
-              className="h-full w-full object-cover transition-all duration-700"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent" />
-
-            {/* Place Name + Tagline */}
-            <div className="absolute bottom-3 left-4 right-4">
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-amber-400">{CATEGORY_ICON[active.category]}</span>
-                <h4 className="font-mono text-base font-bold text-white">{active.name}</h4>
-                {active.sponsored && (
-                  <span className={`ml-auto rounded px-1.5 py-0.5 text-[7px] font-bold border bg-slate-900/80 ${TIER_BADGE[active.sponsored.tier]?.cls}`}>
-                    {TIER_BADGE[active.sponsored.tier]?.label}
-                  </span>
-                )}
-                {active.emergency && (
-                  <span className="rounded px-1.5 py-0.5 text-[7px] font-bold text-red-300 border border-red-500/40 bg-red-500/20">
-                    ⚡ EMERGENCY
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-amber-200/90 font-medium italic">"{active.tagline}"</p>
+          <div ref={emblaRef} className="overflow-hidden">
+            <div className="flex">
+              {places.map((p) => (
+                <div key={p.id} className="relative min-w-0 flex-[0_0_100%] h-48 overflow-hidden">
+                  <img
+                    src={(p as { realImageUrl?: string }).realImageUrl || "/icon.svg"}
+                    alt={p.name}
+                    className="h-full w-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/45 to-transparent" />
+                  <div className="absolute bottom-3 left-4 right-4">
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-emerald-400">{CATEGORY_ICON[p.category]}</span>
+                      <h4 className="font-sans text-base font-bold text-white">{p.name}</h4>
+                      {p.sponsored && (
+                        <span className={`ml-auto rounded px-1.5 py-0.5 text-[9px] font-semibold border bg-zinc-900/80 ${TIER_BADGE[p.sponsored.tier]?.cls}`}>
+                          {TIER_BADGE[p.sponsored.tier]?.label}
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-sans text-xs text-zinc-200 italic">&ldquo;{p.tagline}&rdquo;</p>
+                  </div>
+                </div>
+              ))}
             </div>
-
-            {/* Sponsored CTA */}
-            {active.sponsored && active.sponsored.cta && (
-              <button
-                onClick={() => onNavigate?.(active)}
-                className="absolute top-3 right-3 rounded-lg border border-violet-400/40 bg-violet-500/20 px-2 py-1 text-[8px] font-bold text-violet-200 hover:bg-violet-500/30 transition"
-              >
-                {active.sponsored.cta}
-              </button>
-            )}
           </div>
 
-          {/* Emotional Content */}
+          {/* Content + Radix Collapsible History */}
           <div className="px-4 py-3 space-y-3">
             <div>
-              <p className="text-[8px] font-bold text-emerald-400 uppercase tracking-widest mb-1">✦ Why It Matters</p>
-              <p className="text-[10px] text-slate-300 leading-relaxed">{active.whyItMatters}</p>
+              <p className="font-sans text-[11px] font-semibold text-emerald-400 mb-0.5">Why It Matters</p>
+              <p className="font-sans text-xs text-zinc-300 leading-relaxed">{active.whyItMatters}</p>
             </div>
 
-            <div>
-              <p className="text-[8px] font-bold text-amber-400 uppercase tracking-widest mb-1">✦ What Locals Say</p>
-              <p className="text-[10px] text-slate-400 italic leading-relaxed">"{active.communityMemory}"</p>
-            </div>
-
-            {active.seasonalNote && (
-              <div>
-                <p className="text-[8px] font-bold text-cyan-400 uppercase tracking-widest mb-1">✦ Seasonal Note</p>
-                <p className="text-[9px] text-cyan-200/70">{active.seasonalNote}</p>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[8px] text-slate-500">
-              <span className="flex items-center gap-1">
-                <Info className="h-3 w-3" />
-                {active.history}
-              </span>
-              {active.open247 && (
-                <span className="flex items-center gap-1 text-emerald-400">
-                  <Clock className="h-3 w-3" /> 24/7
+            <Collapsible.Root open={historyOpen} onOpenChange={setHistoryOpen} className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+              <Collapsible.Trigger className="flex w-full items-center justify-between font-sans text-xs font-medium text-zinc-200 hover:text-white">
+                <span className="inline-flex items-center gap-1.5">
+                  <Info weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
+                  Local Memory &amp; History
                 </span>
-              )}
-            </div>
+                <CaretDown className={`h-3.5 w-3.5 transition-transform ${historyOpen ? "rotate-180" : ""}`} />
+              </Collapsible.Trigger>
+              <Collapsible.Content className="mt-2 space-y-1.5 font-sans text-xs text-zinc-400">
+                <p className="italic">&ldquo;{active.communityMemory}&rdquo;</p>
+                <p>{active.history}</p>
+                {active.seasonalNote && <p className="text-emerald-300/80">{active.seasonalNote}</p>}
+              </Collapsible.Content>
+            </Collapsible.Root>
 
-            <div className="border-t border-slate-800/70 pt-2.5 space-y-2">
+            <div className="border-t border-white/10 pt-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <EmojiReactionBar itemId={`place-${active.id}`} emojis={["🔥", "❤️", "😍", "🤯", "👏"]} />
                 <ShareCardButton

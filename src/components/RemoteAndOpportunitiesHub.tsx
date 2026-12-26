@@ -21,6 +21,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RemoteHustleItem } from "@/lib/types";
+import { addScheduledItem } from "@/lib/scheduler-engine";
 import { ReaderTarget } from "./InAppReaderModal";
 import { ReceiptShareButton } from "./ReceiptShareButton";
 
@@ -50,6 +51,7 @@ export function RemoteAndOpportunitiesHub({
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<"remote" | "nigeria" | "tracker">("remote");
+  const [showAllRemote, setShowAllRemote] = useState(false);
   const [filterChip, setFilterChip] = useState<string>("ALL");
   const [query, setQuery] = useState("");
   const [opps, setOpps] = useState<OppItem[]>([]);
@@ -204,6 +206,16 @@ export function RemoteAndOpportunitiesHub({
     a.href = URL.createObjectURL(blob);
     a.download = "naija-pulse-career.ics";
     a.click();
+    void addScheduledItem({
+      title: `Follow up: ${title}`,
+      kind: "JOB",
+      dateIso: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      time: "09:30",
+      repeat: "ONCE",
+      locationTag: `${activeCity}, ${activeState}`,
+      aiReason: `Career reminder via ${source}`,
+      soundEnabled: true,
+    });
   };
 
   const mergedHustles = useMemo(() => {
@@ -377,10 +389,11 @@ export function RemoteAndOpportunitiesHub({
         </div>
       </div>
 
-      {/* Cards Grid */}
+      {/* Cards Grid (4-Col Bento, Initial 4, Scrollable) */}
       {tab === "remote" && (
-        <div className="grid max-h-[340px] grid-cols-1 gap-2.5 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-3">
-          {filteredHustles.slice(0, 12).map((job) => {
+        <div className="space-y-2">
+          <div className="grid max-h-[380px] grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 xl:grid-cols-4">
+            {(showAllRemote ? filteredHustles.slice(0, 16) : filteredHustles.slice(0, 4)).map((job) => {
             const v = verifyMap[job.id];
             const st = tracker[job.id]?.stage;
             return (
@@ -412,11 +425,20 @@ export function RemoteAndOpportunitiesHub({
                   </p>
                   <div className="mt-1.5 flex items-center justify-between font-mono text-[9px] text-cyan-300">
                     <span className="truncate">{job.tags.map((t) => `#${t}`).join(" ")}</span>
-                    <span className="shrink-0 text-emerald-300">{job.source} · {job.ngSyncScore}%</span>
+                    <span className="shrink-0 text-emerald-300">Source: {job.source} · {job.ngSyncScore}%</span>
                   </div>
                 </div>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-2 font-mono text-[8px]">
+                  <a
+                    href={job.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded bg-gradient-to-r from-emerald-500 to-cyan-500 px-2 py-0.5 font-bold text-slate-950 hover:opacity-90 transition"
+                  >
+                    <ExternalLink className="h-2.5 w-2.5" /> APPLY NOW
+                  </a>
+
                   <button
                     type="button"
                     onClick={() => verifyDomain(job.id, job.url)}
@@ -486,6 +508,16 @@ export function RemoteAndOpportunitiesHub({
               </div>
             );
           })}
+          </div>
+          {filteredHustles.length > 4 && (
+            <button
+              type="button"
+              onClick={() => setShowAllRemote((v) => !v)}
+              className="w-full rounded-xl border border-white/10 bg-white/5 py-1.5 font-sans text-xs font-medium text-emerald-200 hover:bg-white/10 transition"
+            >
+              {showAllRemote ? "Show Initial 4" : `Show More Jobs (${Math.min(16, filteredHustles.length)})`}
+            </button>
+          )}
         </div>
       )}
 
@@ -518,9 +550,17 @@ export function RemoteAndOpportunitiesHub({
                     >
                       {o.title}
                     </button>
-                    <p className="mt-1 font-mono text-[9px] text-cyan-300">{o.source}</p>
+                    <p className="mt-1 font-mono text-[9px] text-cyan-300">Source: {o.source}</p>
                   </div>
                   <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-slate-800/80 pt-2 font-mono text-[8px]">
+                    <a
+                      href={o.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded bg-gradient-to-r from-emerald-500 to-cyan-500 px-2 py-0.5 font-bold text-slate-950 hover:opacity-90"
+                    >
+                      <ExternalLink className="h-2.5 w-2.5" /> APPLY
+                    </a>
                     <button
                       type="button"
                       onClick={() => downloadIcs(o.title, o.link, o.source)}
@@ -576,12 +616,20 @@ export function RemoteAndOpportunitiesHub({
                   >
                     {item.title}
                   </button>
-                  <p className="mt-1 font-mono text-[9px] text-slate-400">{item.subtitle}</p>
+                  <p className="mt-1 font-mono text-[9px] text-slate-400">{item.subtitle} · Source: {item.source}</p>
                 </div>
-                <div className="mt-2 flex items-center justify-between font-mono text-[9px]">
+                <div className="mt-2 flex items-center justify-between gap-2 font-mono text-[9px]">
                   <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-bold text-amber-200">
                     {item.stage}
                   </span>
+                  <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-bold text-emerald-300 hover:underline"
+                  >
+                    APPLY <ExternalLink className="h-2.5 w-2.5" />
+                  </a>
                   <button
                     type="button"
                     onClick={() => cycleTracker(id, item)}

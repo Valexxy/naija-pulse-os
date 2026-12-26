@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -197,26 +198,33 @@ export function SwarmHealthRings({
 
 export function ActivityHeatmap({ heatmap }: { heatmap: HeatmapCell[] }) {
   const days = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+  const [pulseTick, setPulseTick] = useState(0);
 
-  const colorFor = (intensity: number, cat: HeatmapCell["category"]) => {
-    if (intensity === 0) return "bg-slate-900/90 border-slate-800/70";
+  useEffect(() => {
+    const id = setInterval(() => setPulseTick((t) => (t + 1) % 12), 900);
+    return () => clearInterval(id);
+  }, []);
+
+  const colorFor = (intensity: number, cat: HeatmapCell["category"], isWave: boolean) => {
+    if (intensity === 0 && !isWave) return "bg-zinc-900/90 border-white/5";
+    const eff = isWave ? Math.max(2, (intensity + 2) % 5) : intensity;
     if (cat === "FX") {
-      return intensity >= 3
-        ? "bg-emerald-400/85 border-emerald-300/60"
+      return eff >= 3
+        ? "bg-emerald-400/90 border-emerald-300/60 scale-105"
         : "bg-emerald-500/35 border-emerald-500/30";
     }
     if (cat === "GIST") {
-      return intensity >= 3
-        ? "bg-amber-400/85 border-amber-300/60"
+      return eff >= 3
+        ? "bg-amber-400/90 border-amber-300/60 scale-105"
         : "bg-amber-500/35 border-amber-500/30";
     }
     if (cat === "WAVE") {
-      return intensity >= 3
-        ? "bg-violet-400/85 border-violet-300/60"
+      return eff >= 3
+        ? "bg-violet-400/90 border-violet-300/60 scale-105"
         : "bg-violet-500/35 border-violet-500/30";
     }
-    return intensity >= 3
-      ? "bg-cyan-400/85 border-cyan-300/60"
+    return eff >= 3
+      ? "bg-cyan-400/90 border-cyan-300/60 scale-105"
       : "bg-cyan-500/35 border-cyan-500/30";
   };
 
@@ -224,35 +232,42 @@ export function ActivityHeatmap({ heatmap }: { heatmap: HeatmapCell[] }) {
     <div className="bento-card flex flex-col rounded-2xl p-3.5">
       <div className="mb-2 flex items-center justify-between">
         <div>
-          <span className="font-mono text-[11px] font-semibold tracking-wider text-violet-300 uppercase">
-            AGENT BURST MATRIX
+          <span className="font-sans text-xs font-bold tracking-tight text-white">
+            Agent Burst Matrix
           </span>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-zinc-400">
             Live SSE pulse density across 7d slots
           </p>
         </div>
-        <span className="font-mono text-[9px] text-slate-400">WAT PEAK</span>
+        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-400">
+          <span className="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-400" />
+          LIVE
+        </span>
       </div>
 
       <div className="space-y-1">
-        {days.map((day) => {
+        {days.map((day, dIdx) => {
           const row = heatmap.filter((c) => c.day === day);
           return (
             <div key={day} className="flex items-center gap-1.5">
-              <span className="w-7 font-mono text-[9px] text-slate-500">
+              <span className="w-7 font-mono text-[9px] text-zinc-500">
                 {day}
               </span>
               <div className="grid flex-1 grid-cols-12 gap-1">
-                {row.map((cell) => (
-                  <div
-                    key={`${cell.day}-${cell.slot}`}
-                    title={`${cell.day} slot ${cell.slot + 1} · ${cell.category} (${cell.intensity}/4)`}
-                    className={`h-3 rounded-[3px] border transition-colors duration-500 ${colorFor(
-                      cell.intensity,
-                      cell.category
-                    )}`}
-                  />
-                ))}
+                {row.map((cell) => {
+                  const isWave = (cell.slot + dIdx) % 12 === pulseTick;
+                  return (
+                    <div
+                      key={`${cell.day}-${cell.slot}`}
+                      title={`${cell.day} slot ${cell.slot + 1} · ${cell.category} (${cell.intensity}/4)`}
+                      className={`h-3 rounded-[3px] border transition-all duration-500 ${colorFor(
+                        cell.intensity,
+                        cell.category,
+                        isWave
+                      )}`}
+                    />
+                  );
+                })}
               </div>
             </div>
           );
