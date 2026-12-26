@@ -629,6 +629,7 @@ export function GenZMusicSection({
 
       <audio
         ref={audioRef}
+        suppressHydrationWarning
         crossOrigin="anonymous"
         loop={trackLoop}
         muted={trackMuted}
