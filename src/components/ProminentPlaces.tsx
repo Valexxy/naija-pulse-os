@@ -65,6 +65,25 @@ const TIER_BADGE: Record<string, { label: string; cls: string }> = {
   government: { label: "🏛️ Government", cls: "text-cyan-300 border-cyan-500/40" },
 };
 
+function makePlacePosterSvg(name: string, state: string, category: string): string {
+  const palette: Record<string, [string, string]> = {
+    market: ["#064e3b", "#f59e0b"],
+    landmark: ["#0f172a", "#06b6d4"],
+    government: ["#1e1b4b", "#38bdf8"],
+    cultural: ["#4c1d95", "#f472b6"],
+    heritage: ["#451a03", "#fbbf24"],
+    nature: ["#052e16", "#34d399"],
+    religious: ["#172554", "#60a5fa"],
+    entertainment: ["#3b0764", "#e879f9"],
+    hospitality: ["#31102f", "#fb7185"],
+  };
+  const [bg, accent] = palette[category] || palette.landmark;
+  const safeName = name.replace(/[<>&"']/g, "").slice(0, 34);
+  const safeState = state.replace(/[<>&"']/g, "").slice(0, 24);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg}"/><stop offset="100%" stop-color="#020617"/></linearGradient></defs><rect width="800" height="450" fill="url(#g)"/><circle cx="660" cy="95" r="140" fill="${accent}" fill-opacity="0.18"/><circle cx="140" cy="360" r="120" fill="${accent}" fill-opacity="0.12"/><path d="M0 340 Q220 260 440 330 T800 295 L800 450 L0 450 Z" fill="${accent}" fill-opacity="0.22"/><text x="48" y="195" fill="#ffffff" font-family="sans-serif" font-size="34" font-weight="bold">${safeName}</text><text x="48" y="240" fill="${accent}" font-family="monospace" font-size="20">${safeState.toUpperCase()} · ${category.toUpperCase()}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: ProminentPlace) => void }) {
   const { locationIntel } = useGeo();
   const [places, setPlaces] = useState<ProminentPlace[]>([]);
@@ -175,8 +194,15 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
               {places.map((p) => (
                 <div key={p.id} className="relative min-w-0 flex-[0_0_100%] h-48 overflow-hidden">
                   <img
-                    src={(p as { realImageUrl?: string }).realImageUrl || "/icon.svg"}
+                    src={(p as { realImageUrl?: string }).realImageUrl || makePlacePosterSvg(p.name, p.state, p.category)}
                     alt={p.name}
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (!img.dataset.fallbackApplied) {
+                        img.dataset.fallbackApplied = "1";
+                        img.src = makePlacePosterSvg(p.name, p.state, p.category);
+                      }
+                    }}
                     className="h-full w-full object-cover"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/45 to-transparent" />
@@ -269,8 +295,15 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
               }`}
             >
               <img
-                src={(p as { realImageUrl?: string }).realImageUrl || "/icon.svg"}
+                src={(p as { realImageUrl?: string }).realImageUrl || makePlacePosterSvg(p.name, p.state, p.category)}
                 alt={p.name}
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (!img.dataset.fallbackApplied) {
+                    img.dataset.fallbackApplied = "1";
+                    img.src = makePlacePosterSvg(p.name, p.state, p.category);
+                  }
+                }}
                 className="h-12 w-full rounded object-cover"
               />
               <p className="mt-1 text-[10px] font-mono text-slate-300 truncate">{p.name}</p>

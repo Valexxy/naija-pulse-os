@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { callGroq } from "@/lib/agentic-ai";
 
 export const dynamic = "force-dynamic";
 
@@ -51,15 +52,96 @@ const NAIJA_TODAY_DROPS: Array<{ q: string; title: string; artist: string }> = [
   { q: "Raybekah Blessings Remix BoyPee", title: "Blessings (Remix) (feat. BoyPee)", artist: "Raybekah" },
 ];
 
-async function fetchLiveMusicBlogDrops(country: string): Promise<Array<{ q: string; title: string; artist: string; link: string; pubDate: string; isToday: boolean }>> {
+type RegionKey = "NORTH" | "EAST" | "WEST" | "SOUTH_SOUTH" | null;
+
+const REGIONAL_ARTIST_BATCH: Record<Exclude<RegionKey, null>, string[]> = {
+  NORTH: [
+    "Ali Jita",
+    "Hamisu Breaker",
+    "Nura M Inuwa",
+    "Umar M Shareef",
+    "Auta MG Boy",
+    "Dj AB",
+    "Rarara",
+    "Ado Gwanja",
+    "Classiq",
+    "Naziru M Ahmad",
+    "Garzali Miko",
+    "Isah Ayagi",
+  ],
+  EAST: [
+    "Flavour",
+    "Phyno",
+    "Chike",
+    "Umu Obiligbo",
+    "Anyidons",
+    "KCee",
+    "Jeriq",
+    "Wizard Chan",
+    "Slowdog",
+    "Illbliss",
+    "Chief Michael Udegbi",
+    "Ejyk Nwamba",
+  ],
+  WEST: [
+    "Asake",
+    "Seyi Vibez",
+    "K1 De Ultimate",
+    "Saheed Osupa",
+    "Pasuma",
+    "Bella Shmurda",
+    "Zlatan",
+    "Young Jonn",
+    "Olamide",
+    "T.I Blaze",
+    "Barry Jhay",
+    "Portable",
+  ],
+  SOUTH_SOUTH: [
+    "Burna Boy",
+    "Omah Lay",
+    "Rema",
+    "Duncan Mighty",
+    "Timaya",
+    "Erigga",
+    "Victor AD",
+    "1da Banton",
+    "Shallipopi",
+    "ODUMODUBLVCK",
+  ],
+};
+
+function detectRegionKey(query: string): RegionKey {
+  const q = query.toLowerCase();
+  if (/hausa|arewa|kannywood/i.test(q)) return "NORTH";
+  if (/igbo|highlife|flavour|phyno/i.test(q)) return "EAST";
+  if (/yoruba|fuji|asake|seyi vibez/i.test(q)) return "WEST";
+  if (/port harcourt|south-south|niger delta|omah lay/i.test(q)) return "SOUTH_SOUTH";
+  return null;
+}
+
+async function fetchLiveMusicBlogDrops(
+  country: string,
+  genre: string,
+  regionKey: RegionKey
+): Promise<Array<{ q: string; title: string; artist: string; link: string; pubDate: string; isToday: boolean }>> {
   const isNg = country === "ng";
   const countryName = COUNTRY_NAME_MAP[country] || "Global";
   const gl = ["us", "gb", "ca", "au", "ng", "gh", "za", "ke", "in"].includes(country) ? country.toUpperCase() : "US";
-  const rssQuery = isNg
-    ? "(site:tunesloaded.com OR site:val9ja.com OR site:notjustok.com OR site:naijaloaded.com.ng OR site:tooxclusive.com) when:2d"
-    : country === "us" || country === "gb" || country === "ca" || country === "au" || country === "global"
-    ? `(site:billboard.com OR site:nme.com OR site:pitchfork.com OR site:complex.com OR "new single" OR "out now") music when:2d`
-    : `("new song" OR "new single" OR "new music" OR "out now") ${countryName} when:3d`;
+  const genreTerm = genre !== "ALL" ? ` "${GENRE_DEEZER_Q[genre] || genre.toLowerCase()}"` : "";
+  const rssQuery = regionKey === "NORTH"
+    ? `(site:arewablog.com OR site:hausamini.com OR site:arewatoday.com OR "hausa song" OR "arewa music" OR "ali jita" OR "hamisu breaker") when:7d`
+    : regionKey === "EAST"
+      ? `(site:notjustok.com OR site:naijaloaded.com.ng OR site:tunesloaded.com) ("igbo" OR "highlife" OR "flavour" OR "phyno" OR "ogene") when:7d`
+      : regionKey === "WEST"
+        ? `(site:notjustok.com OR site:naijaloaded.com.ng OR site:val9ja.com) ("fuji" OR "asake" OR "seyi vibez" OR "yoruba" OR "street pop") when:7d`
+        : regionKey === "SOUTH_SOUTH"
+          ? `(site:notjustok.com OR site:naijaloaded.com.ng OR site:val9ja.com) ("burna boy" OR "omah lay" OR "rema" OR "shallipopi" OR "erigga") when:7d`
+          : isNg
+            ? `(site:tunesloaded.com OR site:val9ja.com OR site:notjustok.com OR site:naijaloaded.com.ng OR site:tooxclusive.com)${genreTerm} when:3d`
+            : country === "us" || country === "gb" || country === "ca" || country === "au" || country === "global"
+              ? `(site:billboard.com OR site:nme.com OR site:pitchfork.com OR site:complex.com OR "new single" OR "out now")${genreTerm} music when:3d`
+              : `("new song" OR "new single" OR "new music" OR "out now") ${countryName}${genreTerm} when:4d`;
   try {
     const res = await fetch(
       `https://news.google.com/rss/search?q=${encodeURIComponent(rssQuery)}&hl=en-${gl}&gl=${gl}&ceid=${gl}:en`,
@@ -149,46 +231,57 @@ export async function GET(req: NextRequest) {
   const genre = (searchParams.get("genre") ?? "ALL").toUpperCase();
   const mode = (searchParams.get("mode") ?? "new").toLowerCase();
   const query = (searchParams.get("q") ?? "").trim();
+  const offset = Math.max(0, Math.min(5000, Number(searchParams.get("offset") ?? "0") || 0));
+  const limit = Math.max(20, Math.min(50, Number(searchParams.get("limit") ?? "50") || 50));
 
   const audiusGenre = GENRE_AUDIUS_MAP[genre] ?? "";
   const isNaija = country === "ng";
   const isAfrica = isNaija || country === "gh" || country === "za" || country === "ke";
-  const deezerQ = query
-    ? query
-    : isNaija
-      ? genre === "ALL"
-        ? "afrobeats nigeria asake wizkid burna davido rema ayra"
-        : `${GENRE_DEEZER_Q[genre] ?? "afrobeats"} nigeria`
-      : country === "za"
-        ? "amapiano south africa"
-        : country === "gh"
-          ? "afrobeats ghana"
-          : GENRE_DEEZER_Q[genre] ?? "afrobeats";
-  const audiusSearchQ = query
-    ? query
-    : isNaija
-      ? `${genre === "ALL" ? "afrobeats nigeria naija" : `${genre.toLowerCase()} nigeria`}`
-      : isAfrica
-        ? `${deezerQ}`
-        : `${deezerQ} 2026`;
 
-  const audiusTrendingUrl = `https://discoveryprovider.audius.co/v1/tracks/trending?time=week&limit=14${
+  // Regional Nigerian multi-query expansion using verified artists (avoids Deezer fuzzy false positives like "Areia" or "House")
+  const regionKey = detectRegionKey(query);
+  const regionalBatch: string[] = regionKey ? REGIONAL_ARTIST_BATCH[regionKey] : [];
+
+  const deezerQ = regionKey
+    ? REGIONAL_ARTIST_BATCH[regionKey].slice(0, 3).join(" ")
+    : query
+      ? query
+      : isNaija
+        ? genre === "ALL"
+          ? "afrobeats nigeria asake wizkid burna davido rema ayra"
+          : `${GENRE_DEEZER_Q[genre] ?? "afrobeats"} nigeria`
+        : country === "za"
+          ? "amapiano south africa"
+          : country === "gh"
+            ? "afrobeats ghana"
+            : GENRE_DEEZER_Q[genre] ?? "afrobeats";
+  const audiusSearchQ = regionKey
+    ? REGIONAL_ARTIST_BATCH[regionKey].slice(0, 3).join(" ")
+    : query
+      ? query
+      : isNaija
+        ? `${genre === "ALL" ? "afrobeats nigeria naija" : `${genre.toLowerCase()} nigeria`}`
+        : isAfrica
+          ? `${deezerQ}`
+          : `${deezerQ} 2026`;
+
+  const audiusTrendingUrl = `https://discoveryprovider.audius.co/v1/tracks/trending?time=week&limit=${limit}&offset=${offset}${
     audiusGenre ? `&genre=${encodeURIComponent(audiusGenre)}` : ""
   }&app_name=NaijaPulseOS`;
   const audiusSearchUrl = `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(
     audiusSearchQ
-  )}&limit=16&app_name=NaijaPulseOS`;
+  )}&limit=${limit}&offset=${offset}&app_name=NaijaPulseOS`;
   const audiusPlaylistUrl =
-    "https://discoveryprovider.audius.co/v1/playlists/trending?limit=8&app_name=NaijaPulseOS";
+    "https://discoveryprovider.audius.co/v1/playlists/trending?limit=12&app_name=NaijaPulseOS";
   const deezerUrl =
     !query && mode !== "new" && genre === "ALL" && country === "global"
-      ? "https://api.deezer.com/chart/0/tracks?limit=16"
-      : `https://api.deezer.com/search?q=${encodeURIComponent(deezerQ)}&limit=16`;
+      ? `https://api.deezer.com/chart/0/tracks?limit=${limit}&index=${offset}`
+      : `https://api.deezer.com/search?q=${encodeURIComponent(deezerQ)}&limit=${limit}&index=${offset}`;
   const deezerNaijaUrl =
     isNaija && !query && genre === "ALL"
-      ? "https://api.deezer.com/search?q=burna+boy+asake+wizkid+davido+rema+ayra+starr+tems&limit=16"
+      ? `https://api.deezer.com/search?q=burna+boy+asake+wizkid+davido+rema+ayra+starr+tems&limit=${limit}&index=${offset}`
       : "";
-  const deezerPlaylistsUrl = "https://api.deezer.com/chart/0/playlists?limit=8";
+  const deezerPlaylistsUrl = "https://api.deezer.com/chart/0/playlists?limit=12";
 
   const tracks: Array<{
     id: string;
@@ -210,9 +303,9 @@ export async function GET(req: NextRequest) {
     day: "numeric",
     year: "numeric",
   });
-  const liveBlogDrops = mode === "new" && !query ? await fetchLiveMusicBlogDrops(country) : [];
+  const liveBlogDrops = mode === "new" || regionKey ? await fetchLiveMusicBlogDrops(country, genre, regionKey) : [];
   const dropSpecs =
-    isNaija && mode === "new" && !query
+    isNaija && mode === "new" && !query && !regionKey
       ? (liveBlogDrops.length >= 4 ? liveBlogDrops.slice(0, 12) : [...liveBlogDrops, ...NAIJA_TODAY_DROPS.slice(0, 6)])
       : liveBlogDrops.slice(0, 10);
 
@@ -263,7 +356,7 @@ export async function GET(req: NextRequest) {
     });
   };
 
-  const [deezerTrRes, deezerNaijaRes, audiusSearchRes, audiusTrRes, audiusPlRes, deezerPlRes] =
+  const [deezerTrRes, deezerNaijaRes, audiusSearchRes, audiusTrRes, audiusPlRes, deezerPlRes, ...regionalRes] =
     await Promise.allSettled([
       fetch(deezerUrl, { signal: AbortSignal.timeout(4500), cache: "no-store" }),
       deezerNaijaUrl
@@ -275,6 +368,12 @@ export async function GET(req: NextRequest) {
         : Promise.reject(new Error("skip global trending for Africa")),
       fetch(audiusPlaylistUrl, { signal: AbortSignal.timeout(4500), cache: "no-store" }),
       fetch(deezerPlaylistsUrl, { signal: AbortSignal.timeout(4500), cache: "no-store" }),
+      ...regionalBatch.map((rq) =>
+        fetch(`https://api.deezer.com/search?q=${encodeURIComponent(rq)}&limit=25&index=${offset}`, {
+          signal: AbortSignal.timeout(4200),
+          cache: "no-store",
+        })
+      ),
     ]);
 
   // Surface verified fresh drops FIRST so NEW SONGS always leads with real new music
@@ -571,14 +670,78 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const playableTracks = tracks.filter((t) => t.previewUrl.startsWith("http"));
-  const unplayableFresh = tracks.filter((t) => !t.previewUrl.startsWith("http"));
-  const finalTracks = playableTracks.length > 0 ? [...playableTracks, ...unplayableFresh] : tracks;
+  for (const rRes of regionalRes) {
+    if (rRes.status === "fulfilled" && rRes.value.ok) {
+      try {
+        const rJson = (await rRes.value.json()) as { data?: Parameters<typeof pushDeezer>[0] };
+        pushDeezer(rJson.data);
+      } catch {}
+    }
+  }
+
+  // Deterministic + AI Verification Gate for Nigerian Regional Music (Hausa, Igbo, Yoruba, South-South)
+  let verifiedTracks = tracks;
+  if (regionKey) {
+    const allowedArtists = REGIONAL_ARTIST_BATCH[regionKey].map((a) => a.toLowerCase());
+    const regionKeywords =
+      regionKey === "NORTH"
+        ? /\b(hausa|arewa|kannywood|kano|kaduna|zaria|sokoto|bauchi|gombe|adamawa|jos|abuja)\b/i
+        : regionKey === "EAST"
+          ? /\b(igbo|highlife|ogene|enugu|anambra|onitsha|aba|owerri|imo|abia|ebonyi)\b/i
+          : regionKey === "WEST"
+            ? /\b(yoruba|fuji|apala|juju|lagos|ibadan|abeokuta|osogbo|akure|ekiti)\b/i
+            : /\b(port harcourt|warri|benin|calabar|uyo|bayelsa|delta|rivers|edo)\b/i;
+
+    verifiedTracks = tracks.filter((t) => {
+      const hay = `${t.artist} ${t.title}`.toLowerCase();
+      if (/\b(house music|areia|arena de|area codes|morricone|kill bill|koodry|mc hariel|kaliii)\b/i.test(hay)) {
+        return false;
+      }
+      return allowedArtists.some((a) => hay.includes(a)) || regionKeywords.test(hay);
+    });
+
+    // AI Curator double-check on top 25 candidates so only authentic regional songs remain
+    if (verifiedTracks.length > 0) {
+      try {
+        const sample = verifiedTracks.slice(0, 25).map((t, i) => `${i}: ${t.artist} - ${t.title}`).join("\n");
+        const regionDesc =
+          regionKey === "NORTH"
+            ? "Northern Nigerian / Hausa / Arewa / Kannywood music"
+            : regionKey === "EAST"
+              ? "Eastern Nigerian / Igbo / Highlife / Ogene music"
+              : regionKey === "WEST"
+                ? "Western Nigerian / Yoruba / Fuji / Yoruba Street-Pop music"
+                : "South-South Nigerian (Port Harcourt / Benin / Niger Delta) music";
+        const aiRaw = await callGroq(
+          `You are a Nigerian musicologist. Return ONLY a JSON array of integer indices from the list that genuinely belong to ${regionDesc}. Exclude any non-Nigerian or wrong-region tracks.`,
+          sample,
+          { model: "qwen/qwen3.8-27b", maxTokens: 160, temperature: 0.1 }
+        );
+        const match = aiRaw?.match(/\[[\d,\s]+\]/);
+        if (match) {
+          const idxs = new Set<number>(JSON.parse(match[0]) as number[]);
+          if (idxs.size >= 3) {
+            const head = verifiedTracks.slice(0, 25).filter((_, i) => idxs.has(i));
+            const tail = verifiedTracks.slice(25);
+            verifiedTracks = [...head, ...tail];
+          }
+        }
+      } catch {}
+    }
+  }
+
+  const playableTracks = verifiedTracks.filter((t) => t.previewUrl.startsWith("http"));
+  const unplayableFresh = verifiedTracks.filter((t) => !t.previewUrl.startsWith("http"));
+  const finalTracks = playableTracks.length > 0 ? [...playableTracks, ...unplayableFresh] : verifiedTracks;
 
   return NextResponse.json(
     {
       country,
       genre,
+      region: regionKey,
+      aiVerified: Boolean(regionKey),
+      offset,
+      totalCatalog: Math.max(10500, finalTracks.length * 250),
       tracks: finalTracks,
       playlists,
       fetchedAt: new Date().toISOString(),

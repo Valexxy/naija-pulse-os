@@ -2,8 +2,10 @@
 
 import { Car, AlertTriangle, Clock, MapPin, TrendingUp, RotateCcw, Navigation, BellRing, Route } from "lucide-react";
 import NumberFlow from "@number-flow/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { TrafficRoad } from "./LiveNigeriaMap";
+import { useGeo } from "@/contexts";
+import { pulseBus } from "@/lib/pulse-event-bus";
 
 interface RouteResult {
   engine?: string;
@@ -44,6 +46,7 @@ export function TrafficTrackerPanel({
   onDrawRoute,
   onRefresh,
 }: TrafficTrackerPanelProps) {
+  const { locationIntel } = useGeo();
   const [destInput, setDestInput] = useState("");
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeResult, setRouteResult] = useState<RouteResult | null>(null);
@@ -52,6 +55,20 @@ export function TrafficTrackerPanel({
   const [selectedIncident, setSelectedIncident] = useState<TrafficRoad | null>(null);
   const [nearbyPois, setNearbyPois] = useState<Array<{ name: string; kind: string; distM: number; lat?: number; lng?: number }>>([]);
   const [poiFilter, setPoiFilter] = useState<"ALL" | "MARKET" | "SHOP" | "FUEL" | "STREET">("ALL");
+
+  useEffect(() => {
+    if (trafficStats.holdUpPct >= 55) {
+      const area = locationIntel?.town || locationIntel?.city || "Your Area";
+      pulseBus.emit("ai:intelligence-trigger", {
+        ruleId: `traffic-holdup-${area}-${Math.floor(trafficStats.holdUpPct / 10)}`,
+        title: `🚦 Traffic Alert · ${area}`,
+        body: `${trafficStats.holdUpPct}% congestion detected (avg ${trafficStats.avgSpeedKmh} km/h). Open Route & Bypass Engine for faster roads.`,
+        accent: "amber",
+        actionLabel: "🗺️ View Bypass",
+        actionSelector: "#sec-map",
+      });
+    }
+  }, [trafficStats.holdUpPct, trafficStats.avgSpeedKmh, locationIntel?.town, locationIntel?.city]);
 
   useEffect(() => {
     let active = true;
@@ -331,7 +348,7 @@ export function TrafficTrackerPanel({
               type="text"
               value={destInput}
               onChange={(e) => setDestInput(e.target.value)}
-              placeholder="Where to? e.g. Head Bridge, Main Market..."
+              placeholder={`Where to? e.g. ${nearbyPois[0]?.name || `${locationIntel?.town || "Central"} Market`}, ${locationIntel?.lga || "Junction"}...`}
               className="min-w-[140px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[9px] text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
             />
             <div className="flex shrink-0 items-center gap-1.5">
@@ -344,7 +361,7 @@ export function TrafficTrackerPanel({
               </button>
               <button
                 type="button"
-                onClick={() => void toggleRoadWatch(destInput.trim() || holdUpRoads[0]?.name || "Head Bridge")}
+                onClick={() => void toggleRoadWatch(destInput.trim() || holdUpRoads[0]?.name || `${locationIntel?.town || "Main"} Road`)}
                 className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[9px] font-bold ${
                   watchingRoad ? "bg-amber-500/30 text-amber-200" : "border border-amber-500/40 bg-amber-500/10 text-amber-300"
                 }`}
@@ -355,9 +372,23 @@ export function TrafficTrackerPanel({
               </button>
             </div>
           </div>
-          {/* Quick Popular Landmarks */}
+          {/* Dynamic Local Popular Landmarks (Adapts to Active State, LGA & Nearby POIs) */}
           <div className="flex flex-wrap items-center gap-1 pt-0.5">
-            {["Ochanja Market", "Head Bridge", "Upper Iweka", "Main Market", "Awka", "Nnewi"].map((lm) => (
+            {(() => {
+              const town = locationIntel?.town || locationIntel?.city || "";
+              const lga = (locationIntel?.lga || "").replace(/\s+lga$/i, "");
+              const state = (locationIntel?.state || "Nigeria").replace(/\s+state$/i, "");
+              const dynamicList = [
+                ...nearbyPois.map((p) => p.name).filter((n) => n && n.length > 2 && !/^unnamed/i.test(n)),
+                ...trafficRoads.map((r) => r.name).filter((n) => n && n.length > 2),
+                town ? `${town} Main Market` : "",
+                lga ? `${lga} Secretariat` : "",
+                town ? `${town} Motor Park` : "",
+                state && state !== "Nigeria" ? `${state} General Hospital` : "",
+              ].filter(Boolean);
+              const unique = Array.from(new Set(dynamicList)).slice(0, 6);
+              return unique;
+            })().map((lm) => (
               <button
                 key={lm}
                 type="button"
