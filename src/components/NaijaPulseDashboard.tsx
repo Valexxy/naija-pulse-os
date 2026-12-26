@@ -475,6 +475,31 @@ export function NaijaPulseDashboard({
           </nav>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <SmartTooltip content="Current location — click to change city, street, or state">
+              <button
+                type="button"
+                onClick={() => {
+                  const currentLoc = `${locationIntel?.town || locationIntel?.city || "Onitsha"}, ${locationIntel?.state || "Anambra"}`;
+                  const q = window.prompt("Change your active location (street, town, or state):", currentLoc);
+                  if (!q || !q.trim()) return;
+                  fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q.trim())}&limit=1`)
+                    .then((r) => (r.ok ? r.json() : []))
+                    .then((arr: Array<{ lat: string; lon: string }>) => {
+                      if (arr?.[0]) {
+                        window.location.href = `/?lat=${arr[0].lat}&lng=${arr[0].lon}`;
+                      }
+                    })
+                    .catch(() => {});
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 font-sans text-xs font-medium text-cyan-200 hover:bg-cyan-500/20 transition max-w-[190px]"
+              >
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                <span className="truncate">
+                  {locationIntel?.town || locationIntel?.city || "Lagos"}, {(locationIntel?.state || "NG").replace(/\s+state$/i, "")}
+                </span>
+              </button>
+            </SmartTooltip>
+
             <SmartTooltip content="Scan & lock live GPS location">
               <button
                 type="button"

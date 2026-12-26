@@ -20,6 +20,7 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReaderTarget } from "./InAppReaderModal";
@@ -1200,10 +1201,23 @@ export function GenZMusicSection({
                   </button>
                   <button
                     type="button"
-                    onClick={() => toggleRadio(activeRadio)}
-                    className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 py-1 font-mono text-[9px] font-bold text-rose-300"
+                    onClick={() => {
+                      if (filteredRadio.length === 0) return;
+                      const idx = filteredRadio.findIndex((r) => r.id === activeRadio.id);
+                      const next = filteredRadio[(idx + 1) % filteredRadio.length];
+                      if (next) toggleRadio(next);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 font-mono text-[9px] font-bold text-cyan-200 hover:bg-cyan-500/30"
+                    title="Switch to next radio station"
                   >
-                    STOP
+                    <SkipForward className="h-3 w-3" /> NEXT
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleRadio(activeRadio)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 py-1 font-mono text-[9px] font-bold text-rose-300 hover:bg-rose-500/30"
+                  >
+                    <X className="h-3 w-3" /> CLOSE
                   </button>
                 </div>
               </div>

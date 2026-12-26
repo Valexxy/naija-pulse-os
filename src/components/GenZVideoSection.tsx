@@ -2,7 +2,7 @@
 
 import Hls from "hls.js";
 import { get as idbGet, set as idbSet } from "idb-keyval";
-import { AlertCircle, Circle, Download, ExternalLink, Film, Globe, Loader2, Maximize2, Pause, Play, Search, Square, Trash2, Trophy, Tv, Upload } from "lucide-react";
+import { AlertCircle, Circle, Download, ExternalLink, Film, Globe, Loader2, Maximize2, Pause, Play, Search, SkipForward, Square, Trash2, Trophy, Tv, Upload, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ReaderTarget } from "./InAppReaderModal";
@@ -280,6 +280,26 @@ export function GenZVideoSection({
     } catch {
       toast.error("Broadcaster blocks direct browser capture (CORS) — try Pause/Buffer or another FTA channel.");
     }
+  };
+
+  const closeTv = () => {
+    if (isRecording) stopDvrRecording();
+    setActiveTv(null);
+    setTvState("IDLE");
+    setIsPaused(false);
+  };
+
+  const nextTvChannel = () => {
+    if (filteredTv.length === 0) return;
+    const curIdx = activeTv ? filteredTv.findIndex((c) => c.url === activeTv.url) : -1;
+    for (let offset = 1; offset <= filteredTv.length; offset++) {
+      const cand = filteredTv[(curIdx + offset) % filteredTv.length];
+      if (!offlineUrls[cand.url]) {
+        setActiveTv(cand);
+        return;
+      }
+    }
+    setActiveTv(filteredTv[(curIdx + 1) % filteredTv.length]);
   };
 
   const togglePausePlay = () => {
@@ -709,11 +729,27 @@ export function GenZVideoSection({
                 </div>
               )}
               {tvState === "ERROR" && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-3 text-center">
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-3 text-center space-y-2">
                   <AlertCircle className="h-5 w-5 text-rose-400" />
-                  <p className="mt-1 font-mono text-[11px] text-rose-200">
-                    {activeTv.name} stream offline — pick another channel below.
+                  <p className="font-mono text-[11px] text-rose-200">
+                    {activeTv.name} stream offline — switch or close below.
                   </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={nextTvChannel}
+                      className="inline-flex items-center gap-1 rounded-lg bg-cyan-500 px-3 py-1 font-mono text-[10px] font-bold text-slate-950 hover:bg-cyan-400"
+                    >
+                      <SkipForward className="h-3 w-3" /> NEXT CHANNEL
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeTv}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-400/50 bg-rose-500/20 px-3 py-1 font-mono text-[10px] font-bold text-rose-200 hover:bg-rose-500/35"
+                    >
+                      <X className="h-3 w-3" /> CLOSE TV
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -762,13 +798,18 @@ export function GenZVideoSection({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setActiveTv(null);
-                    setTvState("IDLE");
-                  }}
-                  className="text-rose-300"
+                  onClick={nextTvChannel}
+                  className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-cyan-200 hover:bg-cyan-500/25"
+                  title="Switch to next working TV channel"
                 >
-                  CLOSE
+                  <SkipForward className="h-3 w-3" /> NEXT
+                </button>
+                <button
+                  type="button"
+                  onClick={closeTv}
+                  className="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 font-bold text-rose-200 hover:bg-rose-500/30"
+                >
+                  <X className="h-3 w-3" /> CLOSE
                 </button>
               </div>
             </div>
