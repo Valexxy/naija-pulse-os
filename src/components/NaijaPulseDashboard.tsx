@@ -21,6 +21,7 @@ import {
   Wrench,
 } from "@phosphor-icons/react";
 import {
+  ChevronDown,
   Globe2,
   MapPin,
   Radio,
@@ -36,6 +37,11 @@ import {
   PulseSnapshot,
 } from "@/lib/types";
 import { AuthModal } from "./AuthModal";
+import { StateLgaPickerModal } from "./StateLgaPickerModal";
+import { CrossEngineIntelligence } from "./CrossEngineIntelligence";
+import { PersistentMediaBar } from "./PersistentMediaBar";
+import { pulseBus } from "@/lib/pulse-event-bus";
+import { NIGERIA_STATES_LGAS } from "@/lib/nigeria-states-lgas";
 import { AreaChampionsTicker } from "./AreaChampionsTicker";
 import { GenZQuickDock } from "./GenZQuickDock";
 import { PwaInstallBanner } from "./PwaInstallBanner";
@@ -134,6 +140,10 @@ export function NaijaPulseDashboard({
     } catch {}
   }, []);
   const { user: headerUser, setUser: setHeaderUser } = useAuth();
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [topState, setTopState] = useState<string>("Anambra");
+  const [topLga, setTopLga] = useState<string>("Ogbaru");
+  const [topLocLoading, setTopLocLoading] = useState(false);
   const {
     geoLabel,
     geoLoading,
@@ -280,6 +290,54 @@ export function NaijaPulseDashboard({
     const offset = feedRotate % list.length;
     return [...list.slice(offset), ...list.slice(0, offset)];
   }, [liveSnap.socialTrends, feedRotate]);
+
+  useEffect(() => {
+    const rawState = (locationIntel?.state || "").replace(/\s+state$/i, "").trim().toLowerCase();
+    if (!rawState) return;
+    const matched = NIGERIA_STATES_LGAS.find((s) =>
+      rawState.includes("abuja") || rawState.includes("fct")
+        ? s.state === "FCT Abuja"
+        : s.state.toLowerCase() === rawState
+    );
+    if (matched) {
+      setTopState(matched.state);
+      const rawLga = (locationIntel?.lga || "").replace(/\s+lga$/i, "").trim().toLowerCase();
+      const lgaMatch = matched.lgas.find((l) => l.toLowerCase() === rawLga);
+      setTopLga(lgaMatch || matched.lgas[0] || "");
+    }
+  }, [locationIntel?.state, locationIntel?.lga]);
+
+  const topStateEntry = useMemo(
+    () => NIGERIA_STATES_LGAS.find((s) => s.state === topState) || NIGERIA_STATES_LGAS[0],
+    [topState]
+  );
+
+  const applyTopStateLga = async (stateName: string, lgaName: string) => {
+    setTopLocLoading(true);
+    try {
+      const stateQuery = stateName === "FCT Abuja" ? "Abuja" : `${stateName} State`;
+      const cleanLga = lgaName.replace(/\s*\(AMAC\)/i, "");
+      const entry = NIGERIA_STATES_LGAS.find((s) => s.state === stateName);
+      const queries = [
+        `${cleanLga}, ${stateQuery}, Nigeria`,
+        entry ? `${entry.capital}, ${stateQuery}, Nigeria` : "",
+        `${stateQuery}, Nigeria`,
+      ].filter(Boolean);
+      for (const q of queries) {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&countrycodes=ng&q=${encodeURIComponent(q)}&limit=1`
+        );
+        if (!res.ok) continue;
+        const arr = (await res.json()) as Array<{ lat: string; lon: string }>;
+        if (arr?.[0]) {
+          window.location.href = `/?lat=${arr[0].lat}&lng=${arr[0].lon}`;
+          return;
+        }
+      }
+    } catch {} finally {
+      setTopLocLoading(false);
+    }
+  };
 
   useEffect(() => {
     const updateClock = () => {
@@ -475,28 +533,17 @@ export function NaijaPulseDashboard({
           </nav>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <SmartTooltip content="Current location — click to change city, street, or state">
+            <SmartTooltip content="Click to switch Nigerian State, LGA, or Town">
               <button
                 type="button"
-                onClick={() => {
-                  const currentLoc = `${locationIntel?.town || locationIntel?.city || "Onitsha"}, ${locationIntel?.state || "Anambra"}`;
-                  const q = window.prompt("Change your active location (street, town, or state):", currentLoc);
-                  if (!q || !q.trim()) return;
-                  fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q.trim())}&limit=1`)
-                    .then((r) => (r.ok ? r.json() : []))
-                    .then((arr: Array<{ lat: string; lon: string }>) => {
-                      if (arr?.[0]) {
-                        window.location.href = `/?lat=${arr[0].lat}&lng=${arr[0].lon}`;
-                      }
-                    })
-                    .catch(() => {});
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 font-sans text-xs font-medium text-cyan-200 hover:bg-cyan-500/20 transition max-w-[190px]"
+                onClick={() => setShowLocationPicker(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/12 px-2.5 py-1.5 font-sans text-xs font-medium text-cyan-200 hover:bg-cyan-500/25 transition max-w-[215px]"
               >
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
                 <span className="truncate">
-                  {locationIntel?.town || locationIntel?.city || "Lagos"}, {(locationIntel?.state || "NG").replace(/\s+state$/i, "")}
+                  {locationIntel?.town || locationIntel?.lga || locationIntel?.city || "Lagos"}, {(locationIntel?.state || "NG").replace(/\s+state$/i, "")}
                 </span>
+                <ChevronDown className="h-3 w-3 shrink-0 text-cyan-300/80" />
               </button>
             </SmartTooltip>
 
@@ -514,6 +561,50 @@ export function NaijaPulseDashboard({
                 <span>{gpsScanning || geoLoading ? "Scanning" : "GPS"}</span>
               </button>
             </SmartTooltip>
+
+            {/* Explicit State & Local Government (LGA) Dropdown Selector */}
+            <div className="flex w-full sm:w-auto flex-wrap items-center gap-1.5 rounded-xl border border-cyan-500/25 bg-slate-900/75 px-2 py-1">
+              <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-cyan-300">
+                Select Area:
+              </span>
+              <select
+                aria-label="Select Nigerian State"
+                value={topState}
+                onChange={(e) => {
+                  const nextState = e.target.value;
+                  setTopState(nextState);
+                  const entry = NIGERIA_STATES_LGAS.find((s) => s.state === nextState);
+                  if (entry?.lgas[0]) setTopLga(entry.lgas[0]);
+                }}
+                className="rounded-lg border border-white/15 bg-slate-950 px-2 py-1 font-sans text-[11px] text-white focus:border-cyan-400 focus:outline-none"
+              >
+                {NIGERIA_STATES_LGAS.map((entry) => (
+                  <option key={entry.state} value={entry.state}>
+                    {entry.state}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Select Local Government Area"
+                value={topLga}
+                onChange={(e) => setTopLga(e.target.value)}
+                className="max-w-[155px] rounded-lg border border-white/15 bg-slate-950 px-2 py-1 font-sans text-[11px] text-white focus:border-cyan-400 focus:outline-none"
+              >
+                {topStateEntry.lgas.map((lga) => (
+                  <option key={lga} value={lga}>
+                    {lga}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={topLocLoading}
+                onClick={() => void applyTopStateLga(topState, topLga)}
+                className="rounded-lg bg-cyan-400 px-2.5 py-1 font-mono text-[10px] font-bold text-slate-950 hover:bg-cyan-300 disabled:opacity-60"
+              >
+                {topLocLoading ? "..." : "GO"}
+              </button>
+            </div>
 
             <ThemeStudioPopover
               displayMode={displayMode}
@@ -909,6 +1000,15 @@ export function NaijaPulseDashboard({
         cityLabel={activeCity.name}
       />
 
+      <StateLgaPickerModal
+        open={showLocationPicker}
+        onClose={() => setShowLocationPicker(false)}
+        currentState={locationIntel?.state}
+        currentLga={locationIntel?.lga}
+        currentTown={locationIntel?.town || locationIntel?.city}
+        onDetectGps={handleDetectGps}
+      />
+
       <AuthModal
         open={authOpen}
         onClose={() => setAuthOpen(false)}
@@ -927,6 +1027,24 @@ export function NaijaPulseDashboard({
         }}
       />
       <GenZQuickDock />
+      <PersistentMediaBar />
+      <CrossEngineIntelligence usdNgn={liveSnap.fx.usdNgn} />
+      {(() => {
+        const breaking = filteredNews.find((n) => /breaking|urgent|alert/i.test(n.title));
+        if (breaking && typeof window !== "undefined") {
+          setTimeout(() => {
+            pulseBus.emit("ai:intelligence-trigger", {
+              ruleId: `news-${breaking.title.slice(0, 28)}`,
+              title: "📰 Breaking Nigeria News",
+              body: `${breaking.title} (${breaking.source})`,
+              accent: "rose",
+              actionLabel: "📰 Read Gist",
+              actionSelector: "#sec-news",
+            });
+          }, 1500);
+        }
+        return null;
+      })()}
       <Toaster position="top-right" richColors theme={resolvedTheme === "light" ? "light" : "dark"} />
     </div>
   );
