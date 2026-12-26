@@ -151,7 +151,7 @@ async function fetchRadioBrowser(path: string): Promise<Response | null> {
   for (const host of mirrors) {
     try {
       const res = await fetch(`${host}${path}`, {
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(9000),
         headers: { "User-Agent": "NaijaPulseOS/3.0" },
       });
       if (res.ok) return res;
@@ -212,91 +212,91 @@ export async function GET() {
       "/json/stations/search?lastcheckok=1&hidebroken=true&order=clickcount&reverse=true&limit=2250"
     ),
     fetch("https://iptv-org.github.io/iptv/countries/ng.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/languages/eng.m3u", {
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(10000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/news.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/sports.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/music.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/movies.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/in.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/kr.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/cn.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/hk.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/ae.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/sa.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/uk.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/us.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/ca.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/gh.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/za.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/ke.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/entertainment.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/comedy.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/documentary.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/education.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/kids.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/lifestyle.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/science.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/business.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/religious.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/cooking.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://iptv-org.github.io/iptv/categories/animation.m3u", {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(9000),
     }),
     fetch("https://itunes.apple.com/search?term=afrobeats&country=ng&media=music&entity=song&limit=16", {
       signal: AbortSignal.timeout(4500),
@@ -631,8 +631,14 @@ export async function GET() {
     fetchedAt: new Date().toISOString(),
   };
 
-  mediaCache = { data, expiresAt: Date.now() + 600_000 };
+  const isHealthyBatch = sortedRadios.length >= 200 && tvChannels.length >= 500;
+  const ttlMs = isHealthyBatch ? 600_000 : 25_000;
+  mediaCache = { data, expiresAt: Date.now() + ttlMs };
   return NextResponse.json(data, {
-    headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=1200" },
+    headers: {
+      "Cache-Control": isHealthyBatch
+        ? "public, s-maxage=600, stale-while-revalidate=1200"
+        : "no-store",
+    },
   });
 }
