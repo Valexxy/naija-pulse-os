@@ -8,15 +8,21 @@ import {
   Flame,
   Loader2,
   RefreshCw,
+  Share2,
   Sparkles,
   Table2,
   Timer,
   Trophy,
+  Users,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import NumberFlow from "@number-flow/react";
 import { ReaderTarget } from "./InAppReaderModal";
 import { ReceiptShareButton } from "./ReceiptShareButton";
+import { pulseBus } from "@/lib/pulse-event-bus";
 
 interface MatchItem {
   id: string;
@@ -161,11 +167,53 @@ export function GenZSportsSection({
   const [commentary, setCommentary] = useState<Array<{ agent: string; text: string }>>([]);
   const [commentaryLoading, setCommentaryLoading] = useState(false);
   const [watchQ, setWatchQ] = useState("");
-  const [hypeReactions, setHypeReactions] = useState<{ goal: number; defense: number; drama: number }>({
-    goal: 14,
-    defense: 8,
-    drama: 11,
+  const [hypeReactions, setHypeReactions] = useState<{
+    goal: number;
+    madness: number;
+    defense: number;
+    drama: number;
+    sub: number;
+    cooking: number;
+  }>({
+    goal: 24,
+    madness: 19,
+    defense: 12,
+    drama: 15,
+    sub: 9,
+    cooking: 21,
   });
+  const [floatingEmojis, setFloatingEmojis] = useState<Array<{ id: number; emoji: string; x: number }>>([]);
+  const [voiceBanter, setVoiceBanter] = useState(false);
+  const [autoBanter, setAutoBanter] = useState(false);
+  const [wpPollVote, setWpPollVote] = useState<"HOME" | "DRAW" | "AWAY" | null>(null);
+  const [wpPollCounts, setWpPollCounts] = useState<{ HOME: number; DRAW: number; AWAY: number }>({
+    HOME: 48,
+    DRAW: 19,
+    AWAY: 33,
+  });
+
+  const spawnHypeEmoji = (emoji: string, key: keyof typeof hypeReactions) => {
+    setHypeReactions((r) => ({ ...r, [key]: r[key] + 1 }));
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    const x = 10 + Math.floor(Math.random() * 80);
+    setFloatingEmojis((prev) => [...prev.slice(-10), { id, emoji, x }]);
+    setTimeout(() => {
+      setFloatingEmojis((prev) => prev.filter((item) => item.id !== id));
+    }, 1500);
+  };
+
+  const speakCommentary = (turns: Array<{ agent: string; text: string }>) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    turns.forEach((turn, idx) => {
+      const utter = new SpeechSynthesisUtterance(
+        `${turn.agent === "COACH TACTICO" ? "Coach Tactico says: " : "Street Banter: "}${turn.text}`
+      );
+      utter.rate = idx % 2 === 0 ? 1.02 : 1.08;
+      utter.pitch = idx % 2 === 0 ? 0.95 : 1.1;
+      window.speechSynthesis.speak(utter);
+    });
+  };
 
   const loadWatchParty = async (m: MatchItem, userQuestion?: string) => {
     setCommentaryLoading(true);
@@ -187,7 +235,10 @@ export function GenZSportsSection({
       });
       if (res.ok) {
         const d = (await res.json()) as { turns?: Array<{ agent: string; text: string }> };
-        if (Array.isArray(d.turns)) setCommentary(d.turns);
+        if (Array.isArray(d.turns)) {
+          setCommentary(d.turns);
+          if (voiceBanter) speakCommentary(d.turns);
+        }
       }
     } catch {} finally {
       setCommentaryLoading(false);
@@ -363,6 +414,20 @@ export function GenZSportsSection({
   }, [spotlight?.id, spotlight?.sportPath]);
 
   const spotlightCountdown = useKickoffCountdown(spotlight?.date);
+
+  useEffect(() => {
+    if (matches.length === 0) return;
+    pulseBus.emit("sports:matches-updated", { matches });
+  }, [matches]);
+
+  useEffect(() => {
+    if (!autoBanter || spotlightTab !== "WATCH-PARTY" || !spotlight) return;
+    const timer = setInterval(() => {
+      void loadWatchParty(spotlight);
+    }, 30000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoBanter, spotlightTab, spotlight?.id]);
 
   const topPick = spotlight
     ? spotlight.ai.homeWinProb >= spotlight.ai.awayWinProb
@@ -640,64 +705,221 @@ export function GenZSportsSection({
                     ))}
 
                   {spotlightTab === "WATCH-PARTY" && (
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-800 pb-1.5">
-                        <span className="font-bold text-amber-300">
-                          🎙️ 2-AGENT LIVE TACTICAL &amp; PIDGIN WATCH-PARTY
-                        </span>
-                        <div className="flex items-center gap-1">
+                    <div className="relative space-y-2.5 overflow-hidden rounded-xl border border-amber-500/25 bg-gradient-to-b from-slate-950/90 via-[#0a0f1d] to-slate-950/95 p-2.5">
+                      {/* Floating Emoji Hype Rain */}
+                      <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+                        <AnimatePresence>
+                          {floatingEmojis.map((item) => (
+                            <motion.span
+                              key={item.id}
+                              initial={{ opacity: 0.95, y: 180, scale: 0.8 }}
+                              animate={{ opacity: 0, y: -20, scale: 1.45 }}
+                              exit={{ opacity: 0 }}
+                              transition={{ duration: 1.35, ease: "easeOut" }}
+                              style={{ left: `${item.x}%` }}
+                              className="absolute bottom-0 text-xl"
+                            >
+                              {item.emoji}
+                            </motion.span>
+                          ))}
+                        </AnimatePresence>
+                      </div>
+
+                      {/* Viewing Center Header */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 font-mono text-[9px] font-bold text-rose-300">
+                            <span className="h-1.5 w-1.5 rounded-full bg-rose-400 animate-ping" />
+                            VIEWING CENTER
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono text-[9px] text-amber-300">
+                            <Users className="h-3 w-3" />
+                            {140 + hypeReactions.goal + hypeReactions.cooking} watching
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => setHypeReactions((r) => ({ ...r, goal: r.goal + 1 }))}
-                            className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] text-emerald-300"
+                            onClick={() => {
+                              const next = !voiceBanter;
+                              setVoiceBanter(next);
+                              if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
+                                window.speechSynthesis.cancel();
+                              } else if (next && commentary.length > 0) {
+                                speakCommentary(commentary);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[9px] font-bold transition ${
+                              voiceBanter
+                                ? "border-emerald-400 bg-emerald-500/25 text-emerald-200"
+                                : "border-white/10 bg-white/5 text-slate-300 hover:text-white"
+                            }`}
+                            title="Read Coach Tactico & Street Banter aloud"
                           >
-                            🔥 {hypeReactions.goal}
+                            {voiceBanter ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
+                            VOICE
                           </button>
                           <button
                             type="button"
-                            onClick={() => setHypeReactions((r) => ({ ...r, defense: r.defense + 1 }))}
-                            className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] text-cyan-300"
+                            onClick={() => setAutoBanter((a) => !a)}
+                            className={`rounded-lg border px-2 py-0.5 text-[9px] font-bold transition ${
+                              autoBanter
+                                ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
+                                : "border-white/10 bg-white/5 text-slate-300 hover:text-white"
+                            }`}
+                            title="Auto-refresh live banter"
                           >
-                            🛡️ {hypeReactions.defense}
+                            {autoBanter ? "AUTO ON" : "AUTO"}
                           </button>
                           <button
                             type="button"
-                            onClick={() => setHypeReactions((r) => ({ ...r, drama: r.drama + 1 }))}
-                            className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[9px] text-fuchsia-300"
+                            onClick={() => {
+                              const topLine = commentary[0]?.text || "Live Naija Viewing Center!";
+                              const txt = `⚽ ${spotlight.home.name} ${spotlight.home.score}-${spotlight.away.score} ${spotlight.away.name} (${spotlight.statusText})\n🎙️ ${topLine}\nJoin Watch Party on Naija Pulse OS`;
+                              if (navigator.share) {
+                                navigator.share({ title: "Naija Pulse Watch Party", text: txt, url: window.location.href }).catch(() => {});
+                              } else {
+                                navigator.clipboard?.writeText(txt).catch(() => {});
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[9px] font-bold text-slate-200 hover:bg-white/10"
+                            title="Share Watch Party"
                           >
-                            😭 {hypeReactions.drama}
+                            <Share2 className="h-3 w-3" />
                           </button>
                           <button
                             type="button"
                             onClick={() => void loadWatchParty(spotlight)}
-                            className="rounded border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-200"
+                            className="rounded-lg border border-amber-400/50 bg-amber-400/20 px-2 py-0.5 text-[9px] font-bold text-amber-200 hover:bg-amber-400/30"
                           >
                             {commentaryLoading ? "..." : "REFRESH"}
                           </button>
                         </div>
                       </div>
 
+                      {/* 6-Button Gen-Z Hype Reaction Bar */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {([
+                          { key: "goal", emoji: "⚽", label: "GOAL", cls: "bg-emerald-500/20 text-emerald-200 border-emerald-500/35" },
+                          { key: "madness", emoji: "🔥", label: "MADNESS", cls: "bg-amber-500/20 text-amber-200 border-amber-500/35" },
+                          { key: "defense", emoji: "🛡️", label: "WALL", cls: "bg-cyan-500/20 text-cyan-200 border-cyan-500/35" },
+                          { key: "drama", emoji: "😭", label: "VAR?!", cls: "bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-500/35" },
+                          { key: "sub", emoji: "⚡", label: "SUB", cls: "bg-indigo-500/20 text-indigo-200 border-indigo-500/35" },
+                          { key: "cooking", emoji: "🏆", label: "COOKING", cls: "bg-rose-500/20 text-rose-200 border-rose-500/35" },
+                        ] as const).map((btn) => (
+                          <button
+                            key={btn.key}
+                            type="button"
+                            onClick={() => spawnHypeEmoji(btn.emoji, btn.key)}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9px] font-bold transition active:scale-95 ${btn.cls}`}
+                          >
+                            <span>{btn.emoji}</span>
+                            <span>{btn.label}</span>
+                            <span className="opacity-80">{hypeReactions[btn.key]}</span>
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* 1-Tap Watch Party Live Poll */}
+                      <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2">
+                        <div className="mb-1.5 flex items-center justify-between text-[9px] font-mono text-slate-300">
+                          <span className="font-bold text-amber-300">📊 WATCH-PARTY CALL: WHO TAKES IT?</span>
+                          <span>{wpPollCounts.HOME + wpPollCounts.DRAW + wpPollCounts.AWAY} votes</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {([
+                            { id: "HOME", label: spotlight.home.abbr || spotlight.home.name.slice(0, 8) },
+                            { id: "DRAW", label: "DRAW" },
+                            { id: "AWAY", label: spotlight.away.abbr || spotlight.away.name.slice(0, 8) },
+                          ] as const).map((opt) => {
+                            const total = wpPollCounts.HOME + wpPollCounts.DRAW + wpPollCounts.AWAY;
+                            const pct = Math.round((wpPollCounts[opt.id] / total) * 100);
+                            const picked = wpPollVote === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  if (wpPollVote === opt.id) return;
+                                  setWpPollCounts((prev) => ({
+                                    ...prev,
+                                    ...(wpPollVote ? { [wpPollVote]: Math.max(0, prev[wpPollVote] - 1) } : {}),
+                                    [opt.id]: prev[opt.id] + 1,
+                                  }));
+                                  setWpPollVote(opt.id);
+                                }}
+                                className={`relative overflow-hidden rounded-lg border px-2 py-1 text-left font-mono text-[9px] transition ${
+                                  picked
+                                    ? "border-amber-400 bg-amber-500/20 text-white font-bold"
+                                    : "border-white/10 bg-slate-900/80 text-slate-300 hover:border-white/25"
+                                }`}
+                              >
+                                <div
+                                  className="absolute inset-y-0 left-0 bg-amber-400/15 transition-all duration-500"
+                                  style={{ width: `${pct}%` }}
+                                />
+                                <div className="relative z-10 flex items-center justify-between gap-1">
+                                  <span className="truncate">{opt.label}</span>
+                                  <span className="text-amber-300">{pct}%</span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* 2-Agent Banter Feed */}
                       {commentaryLoading && commentary.length === 0 ? (
-                        <p className="text-cyan-300">Spinning up Coach Tactico &amp; Street Banter...</p>
+                        <div className="flex items-center gap-2 rounded-lg border border-cyan-500/25 bg-cyan-500/10 p-2 text-[10px] text-cyan-200">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Spinning up Coach Tactico &amp; Street Banter...
+                        </div>
                       ) : (
                         <div className="space-y-1.5">
                           {commentary.map((c, idx) => (
-                            <div
-                              key={idx}
-                              className={`rounded-lg border p-1.5 ${
+                            <motion.div
+                              key={`${idx}-${c.agent}`}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ delay: idx * 0.06 }}
+                              className={`rounded-xl border p-2 ${
                                 c.agent === "COACH TACTICO"
-                                  ? "border-cyan-500/35 bg-cyan-500/10 text-cyan-100"
-                                  : "border-amber-500/35 bg-amber-500/10 text-amber-100"
+                                  ? "border-cyan-500/35 bg-cyan-500/10 text-cyan-50"
+                                  : "border-amber-500/35 bg-amber-500/10 text-amber-50"
                               }`}
                             >
-                              <span className="font-bold">
-                                {c.agent === "COACH TACTICO" ? "🧢 COACH TACTICO" : "🔥 STREET BANTER"}:
-                              </span>{" "}
-                              {c.text}
-                            </div>
+                              <div className="mb-0.5 flex items-center justify-between text-[9px] font-mono">
+                                <span className={`font-bold ${c.agent === "COACH TACTICO" ? "text-cyan-300" : "text-amber-300"}`}>
+                                  {c.agent === "COACH TACTICO" ? "🧢 COACH TACTICO" : "🔥 STREET BANTER"}
+                                </span>
+                                <span className="text-slate-400">LIVE · {spotlight.statusText}</span>
+                              </div>
+                              <p className="font-sans text-[11px] leading-relaxed">{c.text}</p>
+                            </motion.div>
                           ))}
                         </div>
                       )}
+
+                      {/* 1-Tap Gen-Z Quick Banter Chips */}
+                      <div className="flex flex-wrap gap-1">
+                        {[
+                          "Roast the ref 🔥",
+                          "Tactical fix needed 🧠",
+                          "Who scores next? ⚽",
+                          "Full-time prediction 🏆",
+                          "Naija viewing center vibe 🇳🇬",
+                        ].map((chip) => (
+                          <button
+                            key={chip}
+                            type="button"
+                            disabled={commentaryLoading}
+                            onClick={() => void loadWatchParty(spotlight, chip)}
+                            className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[9px] text-slate-300 hover:border-amber-400/50 hover:text-amber-200 transition"
+                          >
+                            {chip}
+                          </button>
+                        ))}
+                      </div>
 
                       <form
                         onSubmit={(e) => {
@@ -707,21 +929,21 @@ export function GenZSportsSection({
                           setWatchQ("");
                           void loadWatchParty(spotlight, q);
                         }}
-                        className="flex gap-1.5 pt-1"
+                        className="flex gap-1.5 pt-0.5"
                       >
                         <input
                           type="text"
                           value={watchQ}
                           onChange={(e) => setWatchQ(e.target.value)}
-                          placeholder="Ask Watch-Party AI (e.g. 'Who scores next?')..."
-                          className="flex-1 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 text-[10px] text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                          placeholder="Drop your take or ask Watch-Party AI..."
+                          className="flex-1 rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-[10px] text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
                         />
                         <button
                           type="submit"
                           disabled={commentaryLoading}
-                          className="rounded-lg bg-amber-400 px-2.5 py-1 text-[9px] font-bold text-slate-950"
+                          className="rounded-xl bg-amber-400 px-3 py-1.5 text-[9px] font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
                         >
-                          ASK
+                          SEND
                         </button>
                       </form>
                     </div>

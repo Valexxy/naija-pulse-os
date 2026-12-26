@@ -190,6 +190,9 @@ export function PresencePulse() {
   const [myVibe, setMyVibe] = useState<string>(GENZ_VIBES[0]);
   const [myPower, setMyPower] = useState<string>(POWER_MODES[0]);
   const [waves, setWaves] = useState<Record<string, boolean>>({});
+  const [onlineFilter, setOnlineFilter] = useState<"ALL" | "NEPA" | "LOW_BAT" | "TRUSTED">("ALL");
+  const [hypes, setHypes] = useState<Record<string, number>>({});
+  const [vouches, setVouches] = useState<Record<string, boolean>>({});
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   // Status + Picture + Video Drop Composer
@@ -633,7 +636,13 @@ export function PresencePulse() {
 
   const myRank = getRankInfo(user?.xp ?? 0);
   const liveDrops = dropsData?.drops ?? [];
-  const realOnlineCount = data?.totalCrossState ?? (data?.members?.length ?? 0) + 1;
+  const realOnlineCount = Math.max(data?.members?.length ?? 0, data?.totalCrossState ?? 0);
+  const filteredOnlineMembers = (data?.members ?? []).filter((m) => {
+    if (onlineFilter === "NEPA") return (m.power || "").toUpperCase().includes("NEPA") || Boolean(m.charging);
+    if (onlineFilter === "LOW_BAT") return typeof m.batteryPct === "number" && m.batteryPct <= 35;
+    if (onlineFilter === "TRUSTED") return (m.trust ?? 0) >= 70 || Boolean(m.isRealUser);
+    return true;
+  });
   const activeDropsByHandle = new Map<string, ExplorerDrop>();
   for (const d of liveDrops) {
     const key = d.handle.replace(/^@/, "").toLowerCase();
@@ -700,37 +709,92 @@ export function PresencePulse() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-mono text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
             <span className="h-2 w-2 animate-ping rounded-full bg-emerald-400" />
-            <span>ONLINE MEMBERS &amp; FUNNY DEVICE FEEDS ({realOnlineCount})</span>
+            <span>ONLINE MEMBERS &amp; FUNNY DEVICE FEEDS ({filteredOnlineMembers.length})</span>
           </div>
-          {user && (
-            <button
-              type="button"
-              onClick={() => {
-                const funnyOptions = [
-                  `🔋 ${myBattery?.pct ?? 50}% battery in ${town} — ${myBattery?.charging ? "NEPA finally remembered us ⚡" : "praying for light before 5% 💀"}`,
-                  `🚗 Stuck in ${town} traffic eating Gala & LaCasera — send help 😂`,
-                  `💻 ${myNetwork || "4G"} hotspot blazing in ${town} — building the next big thing 🚀`,
-                  `⛽ Scanning ${town} for who dey sell fuel without long queue 👀`,
-                ];
-                const pick = funnyOptions[Math.floor(Math.random() * funnyOptions.length)];
-                setDropText(pick);
-                void postDrop({ text: pick, tag: "VIBE" });
-              }}
-              className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/15 px-2 py-1 font-mono text-[9px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/30 transition"
-            >
-              <Sparkles className="h-3 w-3" /> POST FUNNY DEVICE VIBE
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {([
+              { id: "ALL", label: "All Online" },
+              { id: "NEPA", label: "⚡ NEPA / Charging" },
+              { id: "LOW_BAT", label: "🔋 Low Bat" },
+              { id: "TRUSTED", label: "🛡️ Top Scouts" },
+            ] as const).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setOnlineFilter(f.id)}
+                className={`rounded-full border px-2 py-0.5 font-mono text-[8px] font-bold transition ${
+                  onlineFilter === f.id
+                    ? "border-cyan-400 bg-cyan-500/25 text-cyan-100"
+                    : "border-white/10 bg-white/5 text-slate-400 hover:text-white"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+            {user && (
+              <button
+                type="button"
+                onClick={() => {
+                  const funnyOptions = [
+                    `🔋 ${myBattery?.pct ?? 50}% battery in ${town} — ${myBattery?.charging ? "NEPA finally remembered us ⚡" : "praying for light before 5% 💀"}`,
+                    `🚗 Stuck in ${town} traffic eating Gala & LaCasera — send help 😂`,
+                    `💻 ${myNetwork || "4G"} hotspot blazing in ${town} — building the next big thing 🚀`,
+                    `⛽ Scanning ${town} for who dey sell fuel without long queue 👀`,
+                  ];
+                  const pick = funnyOptions[Math.floor(Math.random() * funnyOptions.length)];
+                  setDropText(pick);
+                  void postDrop({ text: pick, tag: "VIBE" });
+                  if (locationIntel?.lat && locationIntel?.lng) {
+                    void fetch("/api/presence/publish", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        deviceId: getDeviceId(),
+                        lat: locationIntel.lat,
+                        lng: locationIntel.lng,
+                        townLabel: town,
+                        stateLabel: activeState,
+                        username: user?.username,
+                        xp: user?.xp,
+                        batteryPct: myBattery?.pct ?? null,
+                        charging: Boolean(myBattery?.charging),
+                        networkType: myNetwork || "4G",
+                        statusText: pick,
+                      }),
+                    }).then(() => void query());
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/15 px-2 py-1 font-mono text-[9px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/30 transition"
+              >
+                <Sparkles className="h-3 w-3" /> POST FUNNY DEVICE VIBE
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Horizontal/Responsive Live Online Member Cards */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {((data?.members ?? []).slice(0, 6)).map((m) => {
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {filteredOnlineMembers.length === 0 ? (
+            <div className="col-span-full rounded-xl border border-white/10 bg-slate-900/60 p-3 text-center font-mono text-[10px] text-slate-400">
+              No online scouts match this filter right now.{" "}
+              <button
+                type="button"
+                onClick={() => setOnlineFilter("ALL")}
+                className="text-cyan-300 underline hover:text-cyan-200"
+              >
+                Show All Online
+              </button>
+            </div>
+          ) : (
+            filteredOnlineMembers.slice(0, 6).map((m) => {
             const cleanName = m.username ? m.username.replace(/^@+/, "") : "";
             const handle = cleanName ? `@${cleanName}` : m.alias;
             const bat = typeof m.batteryPct === "number" ? m.batteryPct : 64;
             const batColor = bat <= 20 ? "bg-rose-500" : bat <= 50 ? "bg-amber-400" : "bg-emerald-400";
             const waved = waves[m.alias];
+            const hypedCount = hypes[m.alias] || 0;
+            const vouched = vouches[m.alias];
+            const rankBadge = m.rankTitle || (m.xp && m.xp >= 500 ? "👑 OGA BOSS" : m.xp && m.xp >= 150 ? "⚡ AREA COMMANDER" : "🔰 SCOUT");
             const autoFunny =
               m.statusText ||
               (bat <= 25 && !m.charging
@@ -741,13 +805,22 @@ export function PresencePulse() {
             return (
               <div
                 key={`online-feed-${m.alias}`}
-                className="min-w-0 rounded-xl border border-white/10 bg-slate-900/85 p-2.5 space-y-2 hover:border-cyan-400/40 transition"
+                className="min-w-0 rounded-xl border border-white/10 bg-slate-900/85 p-2.5 space-y-2 hover:border-cyan-400/45 transition shadow-md"
               >
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="min-w-0 flex items-center gap-1.5">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
-                    <span className="truncate font-mono text-[10px] font-extrabold text-white">{handle}</span>
-                    <span className="truncate font-mono text-[8px] text-cyan-300">· {m.townLabel}</span>
+                <div className="flex items-start justify-between gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="truncate font-mono text-[10px] font-extrabold text-white">{handle}</span>
+                      <span className="shrink-0 rounded bg-indigo-500/20 px-1 py-0.2 font-mono text-[7px] font-bold text-indigo-200">
+                        {rankBadge}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[8px] text-cyan-300/90">
+                      <span>📍 {m.townLabel}{m.stateLabel ? `, ${m.stateLabel}` : ""}</span>
+                      <span className="text-emerald-300">🛡️ {m.trust ?? 82}% Trust</span>
+                      <span className="text-slate-400">🤝 {(m.vouchCount || 0) + (vouched ? 1 : 0)} vouches</span>
+                    </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <button
@@ -761,9 +834,36 @@ export function PresencePulse() {
                       className={`rounded-md px-1.5 py-0.5 text-[9px] transition ${
                         waved ? "bg-amber-400/25 text-amber-200" : "bg-white/5 text-slate-300 hover:bg-white/15"
                       }`}
-                      title="Wave / Hype"
+                      title="Wave"
                     >
                       {waved ? "🙌" : "👋"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHypes((h) => ({ ...h, [m.alias]: (h[m.alias] || 0) + 1 }));
+                        void awardServerXp("hype_scout", 5);
+                      }}
+                      className="rounded-md bg-fuchsia-500/20 px-1.5 py-0.5 font-mono text-[8px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/35"
+                      title="Send Hype (+5 XP)"
+                    >
+                      🔥{hypedCount > 0 ? ` ${hypedCount}` : ""}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!vouched) {
+                          setVouches((v) => ({ ...v, [m.alias]: true }));
+                          void handleVouch();
+                          void awardServerXp("vouch_scout", 5);
+                        }
+                      }}
+                      className={`rounded-md px-1.5 py-0.5 font-mono text-[8px] font-bold transition ${
+                        vouched ? "bg-emerald-500/30 text-emerald-200" : "bg-white/5 text-slate-300 hover:bg-white/15"
+                      }`}
+                      title="Vouch for scout (+5 XP)"
+                    >
+                      🤝
                     </button>
                     <button
                       type="button"
@@ -784,21 +884,24 @@ export function PresencePulse() {
                   <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-200">
                     {m.power || "NEPA ⚡"}
                   </span>
+                  <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-sky-200">
+                    📱 {m.deviceType || "Mobile"}
+                  </span>
                   <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono font-bold text-amber-200">
                     {m.xp ?? 65} XP
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 font-mono text-[8px] text-slate-400">
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
-                    <div className={`h-full rounded-full ${batColor}`} style={{ width: `${bat}%` }} />
+                    <div className={`h-full rounded-full ${batColor} ${m.charging ? "animate-pulse" : ""}`} style={{ width: `${bat}%` }} />
                   </div>
                   <span className="shrink-0 font-bold text-slate-200">
-                    🔋 {bat}%{m.charging ? " ⚡" : ""} · {m.networkType || "4G"}
+                    🔋 {bat}%{m.charging ? " ⚡ Charging" : ""} · 📶 {m.networkType || "4G"}
                   </span>
                 </div>
               </div>
             );
-          })}
+          }))}
         </div>
       </div>
 

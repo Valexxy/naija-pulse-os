@@ -721,18 +721,30 @@ export function LiveNigeriaMap({
     
     const style = document.createElement("style");
     style.textContent = `
+      .maplibregl-ctrl-top-left .maplibregl-ctrl-group {
+        background: rgba(2, 6, 23, 0.9) !important;
+        border: 1px solid rgba(56, 189, 248, 0.45) !important;
+        border-radius: 12px !important;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.6) !important;
+      }
+      .maplibregl-ctrl-top-left .maplibregl-ctrl-group button + button {
+        border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+      }
       .maplibregl-ctrl-icon {
         display: flex;
         align-items: center;
         justify-content: center;
-        width: 28px;
-        height: 28px;
+        width: 30px;
+        height: 30px;
         background: transparent;
         border: none;
         color: #38bdf8;
         cursor: pointer;
         border-radius: 4px;
         transition: all 0.2s;
+      }
+      .maplibregl-marker {
+        transition: transform 0.85s linear;
       }
       .maplibregl-ctrl-icon:hover {
         background: rgba(56, 189, 248, 0.2);
@@ -1200,7 +1212,7 @@ export function LiveNigeriaMap({
     });
     shipMarkerElsRef.current = shipEls;
 
-    // Smooth 140ms vehicle road-movement animation loop
+    // Smooth 65ms real-time vehicle road-movement animation loop
     const vehicleTimer = setInterval(() => {
       try {
         if (!playingRef.current) return;
@@ -1210,7 +1222,7 @@ export function LiveNigeriaMap({
           for (const v of vehicleProgressRef.current) {
             const road = trafficRoadsRef.current[v.roadIdx];
             if (!road || road.coords.length < 2) continue;
-            v.t = (v.t + v.speedStep * 0.16 * mult) % 1;
+            v.t = (v.t + v.speedStep * 0.085 * mult) % 1;
             const sf = v.t * (road.coords.length - 1);
             const i0 = Math.floor(sf);
             const i1 = Math.min(road.coords.length - 1, i0 + 1);
@@ -1233,7 +1245,7 @@ export function LiveNigeriaMap({
           });
         }
       } catch {}
-    }, 140);
+    }, 65);
 
     let step = 0;
     const animTimer = setInterval(() => {
@@ -1492,8 +1504,120 @@ export function LiveNigeriaMap({
 
   return (
     <div ref={shellRef} className="flex w-full flex-col gap-3">
-      {/* CLEAN UNOBSTRUCTED MAP CANVAS */}
-      <div className="relative h-[460px] w-full overflow-hidden rounded-2xl border border-cyan-500/35 bg-[#030b1c] shadow-[0_0_40px_rgba(6,182,212,0.18)]">
+      {/* TOP SEARCH + MODE SWITCHER TOOLBAR (Above Map — Zero Control Overlap) */}
+      <div className="flex flex-col gap-2 rounded-2xl border border-cyan-500/30 bg-slate-950/90 p-2.5 shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="relative min-w-[200px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cyan-300" />
+            <input
+              type="text"
+              value={searchQ}
+              onChange={(e) => setSearchQ(e.target.value)}
+              placeholder="Find flights, ships, ports, or cities..."
+              className="w-full rounded-xl border border-cyan-400/35 bg-slate-900 py-1.5 pl-8 pr-3 font-mono text-[10px] text-white placeholder:text-slate-400 focus:border-amber-300 focus:outline-none"
+            />
+            {searchResults.length > 0 && (
+              <div className="absolute left-0 right-0 top-full z-40 mt-1 rounded-xl border border-cyan-400/35 bg-slate-950/95 p-1 shadow-2xl backdrop-blur-xl">
+                {searchResults.map((r, i) => (
+                  <button
+                    key={`${r.label}-${i}`}
+                    type="button"
+                    onClick={() => {
+                      mapRef.current?.flyTo({ center: [r.lng, r.lat], zoom: 13.5, duration: 900 });
+                      setSearchQ("");
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-left font-mono text-[10px] text-white hover:bg-cyan-500/20"
+                  >
+                    <span className="font-bold">{r.label}</span>
+                    <span className="text-[9px] text-cyan-200">{r.sub}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 font-mono text-[9px]">
+            <button
+              type="button"
+              onClick={() => setMapTheme("CYBER")}
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold transition ${
+                mapTheme === "CYBER" ? "bg-gradient-to-r from-cyan-400 to-amber-300 text-slate-950" : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <Sparkles className="h-2.5 w-2.5" /> CYBER GRID
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapTheme("STREET")}
+              className={`rounded-lg px-2 py-1 font-bold transition ${
+                mapTheme === "STREET" ? "bg-amber-400 text-slate-950" : "text-slate-300 hover:text-white"
+              }`}
+            >
+              STREET
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapTheme("SAT")}
+              className={`rounded-lg px-2 py-1 font-bold transition ${
+                mapTheme === "SAT" ? "bg-emerald-400 text-slate-950" : "text-slate-300 hover:text-white"
+              }`}
+            >
+              SATELLITE
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const map = mapRef.current;
+                if (!map) return;
+                setMapTheme("STREET");
+                const c = touchedPoint ? [touchedPoint.lng, touchedPoint.lat] as [number, number] : [map.getCenter().lng, map.getCenter().lat] as [number, number];
+                map.flyTo({ center: c, zoom: 16.8, pitch: 60, bearing: -18, duration: 850 });
+              }}
+              className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-1 font-bold text-sky-200 hover:bg-sky-500/30"
+            >
+              3D BUILDINGS
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const map = mapRef.current;
+                if (!map) return;
+                setMapTheme("CYBER");
+                const c = touchedPoint ? [touchedPoint.lng, touchedPoint.lat] as [number, number] : [map.getCenter().lng, map.getCenter().lat] as [number, number];
+                map.flyTo({ center: c, zoom: 13.8, pitch: 35, duration: 750 });
+                if (touchedPoint) void fetchTrafficFor(touchedPoint.lat, touchedPoint.lng, true);
+              }}
+              className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 font-bold text-emerald-200 hover:bg-emerald-500/30"
+            >
+              TRAFFIC FLOW
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const map = mapRef.current;
+                if (!map) return;
+                const c = touchedPoint ? [touchedPoint.lng, touchedPoint.lat] as [number, number] : [map.getCenter().lng, map.getCenter().lat] as [number, number];
+                map.flyTo({ center: c, zoom: 19, pitch: 52, duration: 850 });
+              }}
+              className="rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-2 py-1 font-bold text-cyan-200 hover:bg-cyan-500/35"
+              title="Zoom all the way to street / building ground level (19x)"
+            >
+              19x GROUND
+            </button>
+            <button
+              type="button"
+              onClick={handleStoryCapture}
+              className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/50 bg-fuchsia-500/20 px-2 py-1 font-bold text-fuchsia-200 hover:bg-fuchsia-500/35"
+              title="Capture Radar Story Card"
+            >
+              <Camera className="h-2.5 w-2.5" /> {storyStatus || "STORY"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* CLEAN UNOBSTRUCTED MAP CANVAS (Zoom + Compass + Markers 100% Visible) */}
+      <div className="relative h-[420px] sm:h-[460px] w-full overflow-hidden rounded-2xl border border-cyan-500/35 bg-[#030b1c] shadow-[0_0_40px_rgba(6,182,212,0.18)]">
         <div ref={mapContainerRef} className="h-full w-full" />
         {mapError && (
           <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-4 text-center backdrop-blur-md">
@@ -1511,120 +1635,15 @@ export function LiveNigeriaMap({
           </div>
         )}
 
-        {/* TOP-LEFT COMPACT SEARCH BAR (offset right of visible zoom controls) */}
-        <div className="pointer-events-auto absolute left-12 top-2.5 z-20 flex w-[calc(100%-3.5rem)] max-w-[260px] flex-col gap-1">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cyan-300" />
-            <input
-              type="text"
-              value={searchQ}
-              onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Find flights, ships, ports, or cities..."
-              className="w-full rounded-xl border border-cyan-400/35 bg-slate-950/80 py-1.5 pl-8 pr-3 font-mono text-[10px] text-white shadow-xl backdrop-blur-xl placeholder:text-slate-400 focus:border-amber-300 focus:outline-none"
-            />
-          </div>
-          {searchResults.length > 0 && (
-            <div className="rounded-xl border border-cyan-400/35 bg-slate-950/90 p-1 shadow-2xl backdrop-blur-xl">
-              {searchResults.map((r, i) => (
-                <button
-                  key={`${r.label}-${i}`}
-                  type="button"
-                  onClick={() => {
-                    mapRef.current?.flyTo({ center: [r.lng, r.lat], zoom: 13.5, duration: 900 });
-                    setSearchQ("");
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-left font-mono text-[10px] text-white hover:bg-cyan-500/20"
-                >
-                  <span className="font-bold">{r.label}</span>
-                  <span className="text-[9px] text-cyan-200">{r.sub}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* TOP-RIGHT MODE SWITCHER + STORY CAPTURE */}
-        <div className="pointer-events-auto absolute right-2.5 top-2.5 z-20 flex flex-wrap items-center gap-1 rounded-xl border border-cyan-400/35 bg-slate-950/80 p-1 font-mono text-[9px] shadow-xl backdrop-blur-xl">
-          <button
-            type="button"
-            onClick={() => setMapTheme("CYBER")}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-bold transition ${
-              mapTheme === "CYBER" ? "bg-gradient-to-r from-cyan-400 to-amber-300 text-slate-950" : "text-slate-300 hover:text-white"
-            }`}
-          >
-            <Sparkles className="h-2.5 w-2.5" /> CYBER GRID
-          </button>
-          <button
-            type="button"
-            onClick={() => setMapTheme("STREET")}
-            className={`rounded-lg px-2 py-1 font-bold transition ${
-              mapTheme === "STREET" ? "bg-amber-400 text-slate-950" : "text-slate-300 hover:text-white"
-            }`}
-          >
-            STREET
-          </button>
-          <button
-            type="button"
-            onClick={() => setMapTheme("SAT")}
-            className={`rounded-lg px-2 py-1 font-bold transition ${
-              mapTheme === "SAT" ? "bg-emerald-400 text-slate-950" : "text-slate-300 hover:text-white"
-            }`}
-          >
-            SATELLITE
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const map = mapRef.current;
-              if (!map) return;
-              setMapTheme("STREET");
-              const c = touchedPoint ? [touchedPoint.lng, touchedPoint.lat] as [number, number] : [map.getCenter().lng, map.getCenter().lat] as [number, number];
-              map.flyTo({ center: c, zoom: 16.8, pitch: 60, bearing: -18, duration: 850 });
-            }}
-            className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-1 font-bold text-sky-200 hover:bg-sky-500/30"
-          >
-            3D BUILDINGS
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const map = mapRef.current;
-              if (!map) return;
-              setMapTheme("CYBER");
-              const c = touchedPoint ? [touchedPoint.lng, touchedPoint.lat] as [number, number] : [map.getCenter().lng, map.getCenter().lat] as [number, number];
-              map.flyTo({ center: c, zoom: 13.8, pitch: 35, duration: 750 });
-              if (touchedPoint) void fetchTrafficFor(touchedPoint.lat, touchedPoint.lng, true);
-            }}
-            className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 font-bold text-emerald-200 hover:bg-emerald-500/30"
-          >
-            TRAFFIC FLOW
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const map = mapRef.current;
-              if (!map) return;
-              const c = touchedPoint ? [touchedPoint.lng, touchedPoint.lat] as [number, number] : [map.getCenter().lng, map.getCenter().lat] as [number, number];
-              map.flyTo({ center: c, zoom: 19, pitch: 52, duration: 850 });
-            }}
-            className="rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-2 py-1 font-bold text-cyan-200 hover:bg-cyan-500/35"
-            title="Zoom all the way to street / building ground level (19x)"
-          >
-            19x GROUND
-          </button>
-          <button
-            type="button"
-            onClick={handleStoryCapture}
-            className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/50 bg-fuchsia-500/20 px-2 py-1 font-bold text-fuchsia-200 hover:bg-fuchsia-500/35"
-            title="Capture Radar Story Card"
-          >
-            <Camera className="h-2.5 w-2.5" /> {storyStatus || "STORY"}
-          </button>
+        {/* TOP-RIGHT REAL-TIME MOTION BADGE */}
+        <div className="pointer-events-none absolute right-2.5 top-2.5 z-20 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-slate-950/85 px-2.5 py-1 font-mono text-[9px] font-bold text-emerald-300 shadow-lg backdrop-blur-md">
+          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
+          REAL-TIME MOTION
         </div>
 
         {/* FLOATING LIVE FLIGHT & SHIP RADAR HUD CARDS */}
         {(flights.length > 0 || LIVE_VESSELS.length > 0) && (
-          <div className="pointer-events-auto absolute right-2.5 bottom-14 z-20 hidden sm:flex flex-col gap-1.5 w-52">
+          <div className="pointer-events-auto absolute right-2.5 bottom-2.5 z-20 hidden sm:flex flex-col gap-1.5 w-52">
             {flights[0] && (
               <button
                 type="button"
@@ -1665,7 +1684,7 @@ export function LiveNigeriaMap({
 
         {/* SELECTED PIN / HOLD-UP INSPECTOR & REAL-TIME RE-ROUTING */}
         {selectedPin && (
-          <div className="pointer-events-auto absolute left-3 bottom-24 z-20 w-[min(265px,calc(100vw-2.5rem))] rounded-xl border border-cyan-400/45 bg-slate-950/92 p-2.5 font-mono text-[9px] text-white shadow-2xl backdrop-blur-xl sm:w-[300px]">
+          <div className="pointer-events-auto absolute left-3 bottom-3 z-20 w-[min(265px,calc(100vw-2.5rem))] rounded-xl border border-cyan-400/45 bg-slate-950/92 p-2.5 font-mono text-[9px] text-white shadow-2xl backdrop-blur-xl sm:w-[300px]">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="truncate text-[10px] font-bold text-cyan-200">{selectedPin.title}</div>
@@ -1729,8 +1748,10 @@ export function LiveNigeriaMap({
           </div>
         )}
 
-        {/* BOTTOM 24H REPLAY SCRUBBER & LAYER TOGGLES */}
-        <div className="pointer-events-auto absolute bottom-2 left-1/2 z-20 flex w-[97%] max-w-4xl -translate-x-1/2 flex-col gap-1.5">
+      </div>
+
+      {/* BOTTOM 24H REPLAY SCRUBBER & LAYER TOGGLES (Below Map — Zero Overlap) */}
+      <div className="flex w-full flex-col gap-1.5">
           <div className="flex items-center gap-2 rounded-xl border border-cyan-400/30 bg-slate-950/80 px-3 py-1 font-mono text-[9px] backdrop-blur-xl">
             <button type="button" onClick={() => setPlaying((p) => !p)} className="text-cyan-300 hover:text-white">
               {playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
@@ -1807,7 +1828,6 @@ export function LiveNigeriaMap({
             </button>
           </div>
         </div>
-      </div>
 
       {/* CLEAN BENTO TELEMETRY GRID BELOW THE MAP */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
