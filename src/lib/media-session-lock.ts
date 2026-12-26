@@ -14,6 +14,8 @@ export interface LockScreenMediaMeta {
   onStop?: () => void;
   onNext?: () => void;
   onPrev?: () => void;
+  onSeekBackward?: () => void;
+  onSeekForward?: () => void;
 }
 
 export function activateLockScreenMedia(meta: LockScreenMediaMeta): void {
@@ -36,7 +38,32 @@ export function activateLockScreenMedia(meta: LockScreenMediaMeta): void {
     navigator.mediaSession.setActionHandler("stop", () => meta.onStop?.());
     if (meta.onNext) navigator.mediaSession.setActionHandler("nexttrack", () => meta.onNext?.());
     if (meta.onPrev) navigator.mediaSession.setActionHandler("previoustrack", () => meta.onPrev?.());
+    if (meta.onSeekBackward) navigator.mediaSession.setActionHandler("seekbackward", () => meta.onSeekBackward?.());
+    if (meta.onSeekForward) navigator.mediaSession.setActionHandler("seekforward", () => meta.onSeekForward?.());
   } catch {}
+}
+
+let activeWakeLock: { release: () => Promise<void> } | null = null;
+
+export async function requestScreenWakeLock(): Promise<void> {
+  if (typeof navigator === "undefined") return;
+  try {
+    const nav = navigator as Navigator & { wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> } };
+    if (nav.wakeLock && !activeWakeLock) {
+      activeWakeLock = await nav.wakeLock.request("screen");
+    }
+  } catch {}
+}
+
+export async function releaseScreenWakeLock(): Promise<void> {
+  try {
+    if (activeWakeLock) {
+      await activeWakeLock.release();
+      activeWakeLock = null;
+    }
+  } catch {
+    activeWakeLock = null;
+  }
 }
 
 export function setLockScreenPlaybackState(state: "playing" | "paused" | "none"): void {
