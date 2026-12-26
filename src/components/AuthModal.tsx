@@ -1,7 +1,22 @@
 "use client";
 
-import { Eye, EyeOff, Lock, LogIn, LogOut, Mail, UserCheck, UserPlus, X } from "lucide-react";
 import { useState } from "react";
+import { motion } from "motion/react";
+import { OTPInput, type SlotProps } from "input-otp";
+import {
+  EnvelopeSimple,
+  Eye,
+  EyeSlash,
+  LockKey,
+  ShieldCheck,
+  SignIn,
+  SignOut,
+  Sparkle,
+  UserCheck,
+  UserPlus,
+  X,
+} from "@phosphor-icons/react";
+import { playUiSuccess, playUiSwitch, playUiTap } from "@/lib/ui-sounds";
 
 export interface AuthUserInfo {
   username: string;
@@ -26,7 +41,7 @@ export function AuthModal({
   onAuthSuccess: (u: AuthUserInfo) => void;
   onLogout: () => void;
 }) {
-  const [mode, setMode] = useState<"continue" | "login" | "register" | "recover">("continue");
+  const [mode, setMode] = useState<"continue" | "login" | "register" | "recover">("login");
   const [recoveryCode, setRecoveryCode] = useState("");
   const [recoverySent, setRecoverySent] = useState(false);
   const [infoMsg, setInfoMsg] = useState("");
@@ -63,6 +78,7 @@ export function AuthModal({
         setError(d.error || "Authentication failed");
         return;
       }
+      playUiSuccess();
       try {
         localStorage.setItem("np_last_user", d.user.username);
       } catch {}
@@ -95,14 +111,15 @@ export function AuthModal({
         setError(d.error || "Recovery failed");
         return;
       }
+      playUiSuccess();
       if (!recoverySent) {
         setRecoverySent(true);
-        setInfoMsg(d.message || "Code sent.");
+        setInfoMsg(d.message || "6-digit verification code sent.");
       } else {
-        setInfoMsg(d.message || "PIN updated!");
+        setInfoMsg(d.message || "PIN updated! Sign in now.");
         setRecoverySent(false);
         setRecoveryCode("");
-        setMode("continue");
+        setMode("login");
       }
     } catch {
       setError("Network error — try again");
@@ -112,106 +129,126 @@ export function AuthModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-sm rounded-2xl border border-cyan-500/40 bg-slate-900 p-5 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2 font-mono text-xs font-bold text-cyan-300">
-            <LogIn className="h-4 w-4 text-emerald-400" />
-            NAIJA PULSE OS // ACCOUNT
+    <div
+      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+      onClick={!required ? onClose : undefined}
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: "spring", stiffness: 360, damping: 28 }}
+        onClick={(e) => e.stopPropagation()}
+        className="bento-card magic-border-beam w-full max-w-md rounded-3xl p-5 sm:p-6 shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/15 text-emerald-400">
+              <Sparkle weight="duotone" className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-sans text-sm font-bold text-white">Naija Pulse Account</h2>
+              <p className="font-sans text-[11px] text-zinc-400">
+                Encrypted JWT · Email OTP Recovery · Cross-Device XP
+              </p>
+            </div>
           </div>
           {!required && (
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              className="rounded-xl p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white transition"
+              aria-label="Close"
             >
-              <X className="h-4 w-4" />
+              <X weight="bold" className="h-4 w-4" />
             </button>
           )}
         </div>
 
         {user ? (
-          <div className="mt-4 space-y-3 font-mono">
-            <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
-              <UserCheck className="h-5 w-5 text-emerald-400" />
-              <div>
-                <div className="text-xs font-bold text-white">{user.username}</div>
-                <div className="text-[10px] text-emerald-300">
-                  {user.xp} XP · {user.streak}-Day Streak · SQLite Synced
+          <div className="mt-4 space-y-3 font-sans">
+            <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+              <UserCheck weight="duotone" className="h-6 w-6 text-emerald-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-white truncate">{user.username}</div>
+                <div className="text-xs text-emerald-300">
+                  {user.xp} XP · {user.streak}-Day Streak · Cloud Synced
                 </div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => {
+                playUiTap();
                 onLogout();
                 onClose();
               }}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-rose-500/35 bg-rose-500/15 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 transition"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              SIGN OUT
+              <SignOut weight="duotone" className="h-4 w-4" />
+              Sign Out
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-3 space-y-3 font-mono">
-            <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1 text-[10px]">
+          <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 font-sans">
+            <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-white/5 p-1 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => {
+                  playUiSwitch();
                   setMode("login");
                   setError("");
                 }}
-                className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-bold ${
-                  mode === "login"
-                    ? "bg-cyan-500/25 text-cyan-200"
-                    : "text-slate-400 hover:text-white"
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 transition ${
+                  mode === "login" || mode === "continue"
+                    ? "bg-white text-zinc-950 shadow-sm"
+                    : "text-zinc-400 hover:text-white"
                 }`}
               >
-                <LogIn className="h-3 w-3" />
-                SIGN IN
+                <SignIn weight="duotone" className="h-3.5 w-3.5" />
+                Sign In
               </button>
               <button
                 type="button"
                 onClick={() => {
+                  playUiSwitch();
                   setMode("register");
                   setError("");
                 }}
-                className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-bold ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 transition ${
                   mode === "register"
-                    ? "bg-emerald-500/25 text-emerald-200"
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-gradient-to-r from-emerald-400 to-cyan-400 text-zinc-950 shadow-sm"
+                    : "text-zinc-400 hover:text-white"
                 }`}
               >
-                <UserPlus className="h-3 w-3" />
-                CREATE ACCOUNT
+                <UserPlus weight="duotone" className="h-3.5 w-3.5" />
+                Create Account
               </button>
             </div>
 
             <div>
-              <label className="block text-[9px] text-slate-400">USERNAME OR PHONE</label>
+              <label className="block text-[11px] font-medium text-zinc-400">Username or Phone</label>
               <input
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="e.g. @chidi_onitsha"
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
               />
             </div>
 
             {(mode === "register" || mode === "recover" || mode === "continue") && (
               <div>
-                <label className="block text-[9px] text-slate-400">
-                  {mode === "recover" ? "RECOVERY EMAIL" : "EMAIL (OPTIONAL · FOR PIN RECOVERY)"}
+                <label className="block text-[11px] font-medium text-zinc-400">
+                  {mode === "recover" ? "Recovery Email" : "Email (for 6-Digit OTP Recovery & Sync)"}
                 </label>
                 <div className="relative mt-1">
-                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                  <EnvelopeSimple weight="duotone" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                    className="w-full rounded-xl border border-white/10 bg-white/5 py-2.5 pl-9 pr-3 text-xs text-white placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
                   />
                 </div>
               </div>
@@ -219,93 +256,118 @@ export function AuthModal({
 
             {mode === "recover" && recoverySent && (
               <div>
-                <label className="block text-[9px] text-slate-400">6-DIGIT RECOVERY CODE</label>
-                <input
+                <label className="block text-[11px] font-medium text-zinc-300 mb-1.5">
+                  6-Digit Email Verification Code
+                </label>
+                <OTPInput
+                  maxLength={6}
                   value={recoveryCode}
-                  onChange={(e) => setRecoveryCode(e.target.value)}
-                  placeholder="123456"
-                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                  onChange={setRecoveryCode}
+                  containerClassName="flex items-center justify-between gap-1.5"
+                  render={({ slots }) => (
+                    <div className="flex w-full items-center justify-between gap-1.5">
+                      {slots.map((slot: SlotProps, idx: number) => (
+                        <div
+                          key={idx}
+                          className={`flex h-11 flex-1 items-center justify-center rounded-xl border font-mono text-sm font-bold text-white transition ${
+                            slot.isActive
+                              ? "border-emerald-400 bg-white/10 ring-2 ring-emerald-400/25"
+                              : "border-white/10 bg-white/5"
+                          }`}
+                        >
+                          {slot.char ?? <span className="text-zinc-600">•</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-[9px] text-slate-400">
-                {mode === "recover" ? "NEW PASSWORD / PIN (4+ CHARS)" : "PASSWORD / PIN (4+ CHARS)"}
+              <label className="block text-[11px] font-medium text-zinc-400">
+                {mode === "recover" ? "New PIN / Password (4+ chars)" : "PIN / Password (4+ chars)"}
               </label>
               <div className="relative mt-1">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <LockKey weight="duotone" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
                 <input
                   type={showPin ? "text" : "password"}
                   value={pin}
                   onChange={(e) => setPin(e.target.value)}
                   placeholder="••••"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-9 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-white/5 py-2.5 pl-9 pr-10 text-xs text-white placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPin((s) => !s)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                  aria-label="Toggle PIN visibility"
                 >
-                  {showPin ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  {showPin ? <EyeSlash weight="duotone" className="h-4 w-4" /> : <Eye weight="duotone" className="h-4 w-4" />}
                 </button>
               </div>
             </div>
 
-            {error && <p className="text-[10px] text-rose-400">{error}</p>}
-            {infoMsg && <p className="text-[10px] text-emerald-300">{infoMsg}</p>}
+            {error && <p className="text-xs font-medium text-rose-400">{error}</p>}
+            {infoMsg && <p className="text-xs font-medium text-emerald-300">{infoMsg}</p>}
 
             {mode === "recover" ? (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={handleRecover}
-                  className="w-full rounded-xl bg-cyan-500/25 py-2.5 text-xs font-bold text-cyan-200 ring-1 ring-cyan-400/60 hover:bg-cyan-500/35 disabled:opacity-50"
+                  className="w-full rounded-2xl bg-gradient-to-r from-cyan-400 to-emerald-400 py-2.5 text-xs font-bold text-zinc-950 hover:opacity-95 disabled:opacity-50 transition"
                 >
-                  {busy ? "PLEASE WAIT..." : recoverySent ? "VERIFY CODE & RESET PIN" : "SEND RECOVERY CODE"}
+                  {busy ? "Please wait..." : recoverySent ? "Verify 6-Digit Code & Reset PIN" : "Send 6-Digit Verification Code"}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setMode("continue");
+                    setMode("login");
                     setRecoverySent(false);
                     setError("");
                   }}
-                  className="w-full text-center text-[10px] text-slate-400 hover:text-white"
+                  className="w-full text-center text-xs text-zinc-400 hover:text-white"
                 >
-                  ← BACK TO SIGN IN
+                  ← Back to Sign In
                 </button>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full rounded-xl bg-emerald-500/25 py-2.5 text-xs font-bold text-emerald-200 ring-1 ring-emerald-400/60 hover:bg-emerald-500/35 disabled:opacity-50"
+                  className="w-full rounded-2xl bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400 py-2.5 text-xs font-bold text-zinc-950 hover:opacity-95 disabled:opacity-50 transition"
                 >
                   {busy
-                    ? "PLEASE WAIT..."
+                    ? "Syncing..."
                     : mode === "register"
-                      ? "CREATE ACCOUNT & SYNC"
-                      : "CONTINUE / SIGN IN"}
+                      ? "Create Account & Sync"
+                      : "Sign In & Sync"}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("recover");
-                    setError("");
-                    setInfoMsg("");
-                  }}
-                  className="w-full text-center text-[10px] text-cyan-300 hover:underline"
-                >
-                  Forgot PIN? Recover via Email
-                </button>
+                <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                  <span className="inline-flex items-center gap-1 text-emerald-300">
+                    <ShieldCheck weight="duotone" className="h-3.5 w-3.5" /> bcrypt + JWT
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiSwitch();
+                      setMode("recover");
+                      setError("");
+                      setInfoMsg("");
+                    }}
+                    className="text-cyan-300 hover:underline"
+                  >
+                    Forgot PIN? Email OTP Recovery
+                  </button>
+                </div>
               </div>
             )}
           </form>
         )}
-      </div>
+      </motion.div>
     </div>
   );
 }

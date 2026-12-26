@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
+import useEmblaCarousel from "embla-carousel-react";
 import { useGeo } from "@/contexts";
 import { EmojiReactionBar } from "./EmojiReactionBar";
 import { CommentDrawer } from "./CommentDrawer";
 import { ShareCardButton } from "./SocialShareCard";
-import { MapPin, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, MapPin, Sparkles } from "lucide-react";
 
 interface StateZone {
   zone: string;
@@ -32,6 +33,7 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
   const [fact, setFact] = useState<DailyFact | null>(null);
   const [activeZoneIdx, setActiveZoneIdx] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true });
 
   const fetchFact = async () => {
     if (!locationIntel?.state) return;
@@ -73,12 +75,25 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
       : [];
 
   useEffect(() => {
+    if (!emblaApi) return;
+    const onSelect = () => setActiveZoneIdx(emblaApi.selectedScrollSnap());
+    emblaApi.on("select", onSelect);
+    return () => {
+      emblaApi.off("select", onSelect);
+    };
+  }, [emblaApi]);
+
+  useEffect(() => {
     if (zones.length <= 1) return;
     const id = setInterval(() => {
-      setActiveZoneIdx((i) => (i + 1) % zones.length);
+      if (emblaApi) {
+        emblaApi.scrollNext();
+      } else {
+        setActiveZoneIdx((i) => (i + 1) % zones.length);
+      }
     }, 15000);
     return () => clearInterval(id);
-  }, [zones.length]);
+  }, [zones.length, emblaApi]);
 
   if (loading && !fact) {
     return (
@@ -101,50 +116,81 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
             {fact?.state?.toUpperCase() || "STATE"} STATE SPOTLIGHT
           </h3>
         </div>
-        <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
-          {zones.length} zones · live 15s rotate
-        </span>
+        <div className="flex items-center gap-1.5">
+          {zones.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => emblaApi?.scrollPrev()}
+                className="rounded-lg border border-cyan-500/30 bg-slate-900 p-1 text-cyan-200 hover:bg-cyan-500/20"
+                aria-label="Previous Spotlight Zone"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => emblaApi?.scrollNext()}
+                className="rounded-lg border border-cyan-500/30 bg-slate-900 p-1 text-cyan-200 hover:bg-cyan-500/20"
+                aria-label="Next Spotlight Zone"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
+          <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
+            {zones.length} zones · swipe
+          </span>
+        </div>
       </div>
 
-      {/* Hero Banner with Motion Effects */}
+      {/* Embla Swipeable Hero Banner */}
       {fact && activeZone && (
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeZone.zone}
-            initial={{ opacity: 0.35, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0.35, y: -6 }}
-            transition={{ duration: 0.35 }}
-          >
-            <div className="relative h-48 sm:h-56 overflow-hidden border-b border-white/10 bg-slate-950 bg-[radial-gradient(ellipse_at_top_right,_rgba(34,211,238,0.26),_transparent_55%),radial-gradient(ellipse_at_bottom_left,_rgba(168,85,247,0.22),_transparent_55%)] px-4 py-4 flex flex-col justify-end">
-              {(activeZone.imageUrl || fact.imageUrl) && (
-                <img
-                  key={activeZone.imageUrl || fact.imageUrl}
-                  src={activeZone.imageUrl || fact.imageUrl}
-                  alt={`${activeZone.zone}, ${fact.state}`}
-                  className="absolute inset-0 h-full w-full object-cover opacity-75 transition-opacity duration-500"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = "none";
-                  }}
-                />
-              )}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/55 to-transparent" />
-              <div className="relative z-10">
-                <div className="mb-1.5 flex items-center gap-2">
-                  <span className="rounded bg-cyan-500/35 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-cyan-100 backdrop-blur-sm">
-                    📍 {activeZone.zone}
-                  </span>
-                  <span className="rounded bg-emerald-500/30 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-100 backdrop-blur-sm">
-                    {fact.state}
-                  </span>
+        <div>
+          <div ref={emblaRef} className="overflow-hidden border-b border-white/10">
+            <div className="flex">
+              {zones.map((z) => (
+                <div
+                  key={z.zone}
+                  className="relative min-w-0 flex-[0_0_100%] h-48 sm:h-56 overflow-hidden bg-slate-950 bg-[radial-gradient(ellipse_at_top_right,_rgba(34,211,238,0.26),_transparent_55%),radial-gradient(ellipse_at_bottom_left,_rgba(168,85,247,0.22),_transparent_55%)] px-4 py-4 flex flex-col justify-end"
+                >
+                  {(z.imageUrl || fact.imageUrl) && (
+                    <img
+                      src={z.imageUrl || fact.imageUrl}
+                      alt={`${z.zone}, ${fact.state}`}
+                      className="absolute inset-0 h-full w-full object-cover opacity-75"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = "none";
+                      }}
+                    />
+                  )}
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/55 to-transparent" />
+                  <div className="relative z-10">
+                    <div className="mb-1.5 flex items-center gap-2">
+                      <span className="rounded bg-cyan-500/35 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-cyan-100 backdrop-blur-sm">
+                        📍 {z.zone}
+                      </span>
+                      <span className="rounded bg-emerald-500/30 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-100 backdrop-blur-sm">
+                        {fact.state}
+                      </span>
+                    </div>
+                    <h4 className="font-mono text-base sm:text-lg font-extrabold text-white drop-shadow">
+                      {z.title}
+                    </h4>
+                  </div>
                 </div>
-                <h4 className="font-mono text-base sm:text-lg font-extrabold text-white drop-shadow">
-                  {activeZone.title}
-                </h4>
-              </div>
+              ))}
             </div>
+          </div>
 
-            <div className="space-y-3 p-4">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeZone.zone}
+              initial={{ opacity: 0.4, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0.4, y: -4 }}
+              transition={{ duration: 0.2 }}
+              className="space-y-3 p-4"
+            >
               <div className="rounded-xl border border-cyan-500/25 bg-slate-950/75 p-3.5 shadow-inner">
                 <div className="mb-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-cyan-300">
                   ✦ WHY {activeZone.zone.toUpperCase()} MATTERS IN {fact.state.toUpperCase()}
@@ -182,7 +228,10 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
                   <button
                     key={z.zone}
                     type="button"
-                    onClick={() => setActiveZoneIdx(idx)}
+                    onClick={() => {
+                      setActiveZoneIdx(idx);
+                      emblaApi?.scrollTo(idx);
+                    }}
                     className={`rounded-lg border px-2.5 py-2 text-left transition ${
                       idx === activeZoneIdx
                         ? "border-cyan-400/60 bg-cyan-500/15 text-white"
@@ -199,9 +248,9 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
                 ))}
               </div>
             )}
-          </div>
-        </motion.div>
+          </motion.div>
         </AnimatePresence>
+        </div>
       )}
     </section>
   );

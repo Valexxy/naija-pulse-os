@@ -3,8 +3,17 @@
 import {
   TrendingUp,
   Search,
+  ArrowUpDown,
 } from "lucide-react";
 import { useEffect, useState, useRef, useMemo } from "react";
+import {
+  createColumnHelper,
+  flexRender,
+  getCoreRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type SortingState,
+} from "@tanstack/react-table";
 
 interface CommodityPrice {
   id: string;
@@ -267,71 +276,26 @@ export function CommodityPriceTracker({
         </div>
       </div>
 
-      {/* Prices Grid */}
+      {/* Prices Table (TanStack Table) */}
       <div className="space-y-3">
         {loading ? (
-          <p className="text-[10px] text-slate-500 animate-pulse">
+          <p className="text-xs text-zinc-400 animate-pulse">
             Scanning commodity prices...
           </p>
         ) : filteredPrices.length === 0 ? (
-          <p className="text-[10px] text-slate-500">
+          <p className="text-xs text-zinc-400">
             No prices found. Try adjusting filters or search terms.
           </p>
         ) : (
-          <>
-            <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 ${showDetails ? "max-h-96 overflow-y-auto pr-1" : ""}`}>
-            {(showDetails ? filteredPrices : filteredPrices.slice(0, 4)).map((price) => (
-              <div
-                key={price.id}
-                onClick={() => handleSelectPrice(price)}
-                className={`rounded-xl border border-slate-800/80 bg-gradient-to-br from-slate-950 to-slate-900/80 p-3 cursor-pointer transition hover:border-emerald-400/60 ${selectedPrice?.id === price.id ? "border-emerald-400 ring-1 ring-emerald-400/30" : ""}`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="font-mono text-xs font-bold text-emerald-300 uppercase">
-                    {price.commodity}
-                  </div>
-                  {price.distanceKm != null && (
-                    <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[8px] font-bold text-cyan-200">
-                      {price.distanceKm} km
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1.5 font-mono text-sm font-extrabold text-white">
-                  {price.minPriceNgn && price.maxPriceNgn
-                    ? `₦${price.minPriceNgn.toLocaleString()} – ₦${price.maxPriceNgn.toLocaleString()}`
-                    : `${getCurrencySymbol(price.commodity)}${price.priceNgn.toLocaleString()}`}
-                </div>
-                <div className="mt-1 flex items-center justify-between text-[9px] text-slate-400">
-                  <span className="truncate">{price.market} · {price.lga}, {price.state}</span>
-                  <span>{price.date}</span>
-                </div>
-                {price.sourcesCompared && price.sourcesCompared.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {price.sourcesCompared.map((sc, scIdx) => (
-                      <span
-                        key={`${sc.name}-${scIdx}`}
-                        className="rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[7px] text-emerald-200"
-                      >
-                        {sc.name}: ₦{sc.priceNgn.toLocaleString()}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-
-          {/* Collapsible Dropdown Toggle */}
-          {filteredPrices.length > 3 && (
-            <button
-              type="button"
-              onClick={() => setShowDetails((s) => !s)}
-              className="w-full rounded-lg border border-slate-800 bg-slate-950/80 py-2 font-mono text-[9px] text-amber-300 hover:border-emerald-400/50 transition"
-            >
-              {showDetails ? "Show less ▲" : `Show all ${filteredPrices.length} prices ▼`}
-            </button>
-          )}
-          </>
+          <CommodityPricesTable
+            prices={showDetails ? filteredPrices : filteredPrices.slice(0, 8)}
+            selectedId={selectedPrice?.id}
+            onSelect={handleSelectPrice}
+            getCurrencySymbol={getCurrencySymbol}
+            totalCount={filteredPrices.length}
+            showDetails={showDetails}
+            onToggleDetails={() => setShowDetails((s) => !s)}
+          />
         )}
 
         {/* Selected Price Details */}
@@ -385,5 +349,138 @@ export function CommodityPriceTracker({
         )}
       </div>
     </section>
+  );
+}
+
+const priceColHelper = createColumnHelper<CommodityPrice>();
+
+function CommodityPricesTable({
+  prices,
+  selectedId,
+  onSelect,
+  getCurrencySymbol,
+  totalCount,
+  showDetails,
+  onToggleDetails,
+}: {
+  prices: CommodityPrice[];
+  selectedId?: string;
+  onSelect: (p: CommodityPrice) => void;
+  getCurrencySymbol: (c: string) => string;
+  totalCount: number;
+  showDetails: boolean;
+  onToggleDetails: () => void;
+}) {
+  const [sorting, setSorting] = useState<SortingState>([]);
+
+  const columns = useMemo(
+    () => [
+      priceColHelper.accessor("commodity", {
+        header: "Item",
+        cell: (info) => (
+          <span className="font-sans text-xs font-semibold text-white">{info.getValue()}</span>
+        ),
+      }),
+      priceColHelper.accessor("priceNgn", {
+        header: "Price",
+        cell: (info) => {
+          const p = info.row.original;
+          return (
+            <span className="font-mono text-xs font-bold text-emerald-300 tabular-nums">
+              {p.minPriceNgn && p.maxPriceNgn
+                ? `₦${p.minPriceNgn.toLocaleString()}–₦${p.maxPriceNgn.toLocaleString()}`
+                : `${getCurrencySymbol(p.commodity)}${p.priceNgn.toLocaleString()}`}
+            </span>
+          );
+        },
+      }),
+      priceColHelper.accessor("market", {
+        header: "Market",
+        cell: (info) => {
+          const p = info.row.original;
+          return (
+            <span className="font-sans text-[11px] text-zinc-400">
+              {p.market} · {p.state}
+            </span>
+          );
+        },
+      }),
+      priceColHelper.accessor((row) => row.distanceKm ?? 999, {
+        id: "distanceKm",
+        header: "Dist",
+        cell: (info) => {
+          const km = info.row.original.distanceKm;
+          return (
+            <span className="font-mono text-[11px] text-zinc-300 tabular-nums">
+              {km != null ? `${km} km` : "—"}
+            </span>
+          );
+        },
+      }),
+    ],
+    [getCurrencySymbol]
+  );
+
+  const table = useReactTable({
+    data: prices,
+    columns,
+    state: { sorting },
+    onSortingChange: setSorting,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+  });
+
+  return (
+    <div className="space-y-2">
+      <div className="overflow-x-auto rounded-2xl border border-white/10 bg-zinc-950/75">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            {table.getHeaderGroups().map((hg) => (
+              <tr key={hg.id} className="border-b border-white/10 font-sans text-[11px] font-medium text-zinc-400">
+                {hg.headers.map((header) => (
+                  <th key={header.id} className="px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={header.column.getToggleSortingHandler()}
+                      className="inline-flex items-center gap-1 hover:text-white transition"
+                    >
+                      {flexRender(header.column.columnDef.header, header.getContext())}
+                      <ArrowUpDown className="h-3 w-3 opacity-60" />
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            ))}
+          </thead>
+          <tbody className="divide-y divide-white/5">
+            {table.getRowModel().rows.map((row) => {
+              const isSel = selectedId === row.original.id;
+              return (
+                <tr
+                  key={row.id}
+                  onClick={() => onSelect(row.original)}
+                  className={`cursor-pointer transition hover:bg-white/5 ${isSel ? "bg-emerald-500/10" : ""}`}
+                >
+                  {row.getVisibleCells().map((cell) => (
+                    <td key={cell.id} className="px-3 py-2">
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {totalCount > 8 && (
+        <button
+          type="button"
+          onClick={onToggleDetails}
+          className="w-full rounded-xl border border-white/10 bg-white/5 py-2 font-sans text-xs font-medium text-zinc-300 hover:bg-white/10 transition"
+        >
+          {showDetails ? "Show less" : `Show all ${totalCount} prices`}
+        </button>
+      )}
+    </div>
   );
 }
