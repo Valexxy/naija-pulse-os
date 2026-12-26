@@ -119,10 +119,13 @@ export function GenZMusicSection({
   const [searchInput, setSearchInput] = useState("");
   const [activeSearch, setActiveSearch] = useState("");
   const [radioScope, setRadioScope] = useState<"ALL" | "NAIJA" | "INTL" | "LOCAL">("ALL");
+  const [radioCategory, setRadioCategory] = useState<string>("ALL");
   const [radioSearch, setRadioSearch] = useState("");
   const [radioLimit, setRadioLimit] = useState(24);
   const [fallbackRadio, setFallbackRadio] = useState<RadioStationItem[]>([]);
   const [localStateRadios, setLocalStateRadios] = useState<RadioStationItem[]>([]);
+  const [globalRadio, setGlobalRadio] = useState<RadioStationItem[]>([]);
+  const [globalRadioTotal, setGlobalRadioTotal] = useState<number>(40000);
 
   const [tracks, setTracks] = useState<DynamicTrack[]>([]);
   const [playlists, setPlaylists] = useState<DynamicPlaylist[]>([]);
@@ -165,6 +168,35 @@ export function GenZMusicSection({
       })
       .catch(() => {});
   }, [activeTown, activeState]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const q = radioSearch.trim();
+      const sc = radioScope === "NAIJA" ? "NAIJA" : "ALL";
+      fetch(`/api/radio-global?q=${encodeURIComponent(q)}&scope=${sc}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { ok?: boolean; stations?: RadioStationItem[]; totalDirectory?: number } | null) => {
+          if (d?.ok && Array.isArray(d.stations)) setGlobalRadio(d.stations);
+          if (typeof d?.totalDirectory === "number") setGlobalRadioTotal(d.totalDirectory);
+        })
+        .catch(() => {});
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [radioSearch, radioScope]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const q = radioSearch.trim();
+      const sc = radioScope === "NAIJA" ? "NAIJA" : "ALL";
+      fetch(`/api/radio-global?q=${encodeURIComponent(q)}&scope=${sc}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { ok?: boolean; stations?: RadioStationItem[] } | null) => {
+          if (d?.ok && Array.isArray(d.stations)) setGlobalRadio(d.stations);
+        })
+        .catch(() => {});
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [radioSearch, radioScope]);
 
   useEffect(() => {
     setLoadingMusic(true);
@@ -234,13 +266,15 @@ export function GenZMusicSection({
     const base = radioStations.length > 0 ? radioStations : fallbackRadio;
     const seen = new Set<string>();
     const merged: RadioStationItem[] = [];
-    for (const r of [...localStateRadios, ...base]) {
-      if (!r.url || seen.has(r.url)) continue;
+    for (const r of [...localStateRadios, ...base, ...globalRadio]) {
+      if (!r.url || !/^https?:\/\//i.test(r.url)) continue;
+      if (/youtube\.com\/@|absradioandtv\.com|\.html($|\?)/i.test(r.url)) continue;
+      if (seen.has(r.url)) continue;
       seen.add(r.url);
       merged.push(r);
     }
     return merged;
-  }, [localStateRadios, radioStations, fallbackRadio]);
+  }, [localStateRadios, radioStations, fallbackRadio, globalRadio]);
 
   const localRadioCount = useMemo(() => {
     const stLower = (activeState ?? "").toLowerCase();
@@ -274,6 +308,20 @@ export function GenZMusicSection({
         if (scoreRadio(r) !== 3) return false;
       } else if (radioScope !== "ALL" && r.scope !== radioScope) {
         return false;
+      }
+      if (radioCategory !== "ALL") {
+        const hay = `${r.name} ${r.tags}`.toLowerCase();
+        const catMap: Record<string, RegExp> = {
+          AFROBEATS: /afrobeat|afropop|naija|lagos|abuja|wazobia|cool|urban/,
+          NEWS: /news|talk|bbc|rfi|cnn|info|politics/,
+          SPORTS: /sport|football|soccer|brila|espn|talksport/,
+          GOSPEL: /gospel|christian|worship|faith|church|praise/,
+          HIPHOP: /hiphop|hip-hop|rap|trap|rnb/,
+          JAZZ: /jazz|chill|lounge|soul|smooth/,
+          REGGAE: /reggae|dancehall|dub/,
+        };
+        const rx = catMap[radioCategory];
+        if (rx && !rx.test(hay)) return false;
       }
       if (q) {
         return (
@@ -622,7 +670,7 @@ export function GenZMusicSection({
                 : "text-slate-400 hover:text-white"
             }`}
           >
-            LIVE FM ({effectiveRadio.length})
+            LIVE FM ({effectiveRadio.length} / {Math.floor(globalRadioTotal / 1000)}k+)
           </button>
         </div>
       </div>
@@ -730,6 +778,39 @@ export function GenZMusicSection({
                 {c.label}
               </button>
             ))}
+          </div>
+
+          {/* Nigerian Regional New-Release Filters (East, North, West, South) */}
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5 font-mono text-[9px]">
+            <span className="shrink-0 text-zinc-400 font-semibold">NG REGION:</span>
+            {[
+              { id: "", label: "All Nigeria" },
+              { id: "Igbo Highlife Flavour Phyno", label: "East (Igbo/Highlife)" },
+              { id: "Hausa Arewa Kannywood", label: "North (Arewa/Hausa)" },
+              { id: "Yoruba Fuji Asake Wizkid", label: "West (Yoruba/Afrobeats)" },
+              { id: "Port Harcourt Burna Boy Omah Lay", label: "South-South" },
+            ].map((reg) => {
+              const isAct = activeSearch === reg.id && country === "ng";
+              return (
+                <button
+                  key={reg.label}
+                  type="button"
+                  onClick={() => {
+                    setCountry("ng");
+                    setSearchInput(reg.id);
+                    setActiveSearch(reg.id);
+                    setView("NEW_SONGS");
+                  }}
+                  className={`shrink-0 rounded-md px-2 py-0.5 font-bold transition ${
+                    isAct
+                      ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50"
+                      : "border border-white/10 bg-white/5 text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  {reg.label}
+                </button>
+              );
+            })}
           </div>
           <div className="flex items-center gap-1 overflow-x-auto pb-0.5 font-mono text-[9px]">
             {GENRES.map((g) => (
@@ -1080,13 +1161,23 @@ export function GenZMusicSection({
                     <Radio className="h-4 w-4 shrink-0 animate-pulse text-emerald-400" />
                   )}
                   <div className="min-w-0">
-                    <div className="truncate font-mono text-xs font-bold text-white">
-                      {activeRadio.name}{" "}
-                      <span className="text-[10px] text-emerald-300">
-                        ({radioState === "ON_AIR" ? "ON AIR" : radioState})
+                    <div className="flex items-center gap-2">
+                      <span className="truncate font-sans text-xs font-semibold text-white">
+                        {activeRadio.name}
+                      </span>
+                      {radioState === "ON_AIR" && (
+                        <span className="inline-flex items-end gap-0.5 h-3" aria-hidden="true">
+                          <span className="w-0.5 h-1.5 bg-emerald-400 animate-pulse rounded-full" />
+                          <span className="w-0.5 h-3 bg-emerald-300 animate-bounce rounded-full" />
+                          <span className="w-0.5 h-2 bg-cyan-400 animate-pulse rounded-full" />
+                          <span className="w-0.5 h-2.5 bg-emerald-400 animate-bounce rounded-full" />
+                        </span>
+                      )}
+                      <span className="font-mono text-[10px] text-emerald-300">
+                        {radioState === "ON_AIR" ? "Live" : radioState}
                       </span>
                     </div>
-                    <p className="truncate font-mono text-[9px] text-slate-400">
+                    <p className="truncate font-sans text-[11px] text-zinc-400">
                       {activeRadio.country} · {activeRadio.state} · {activeRadio.bitrate}kbps
                     </p>
                   </div>
@@ -1121,6 +1212,47 @@ export function GenZMusicSection({
                 📻 ALL STATIONS PRE-VERIFIED LIVE — TAP TO LISTEN
               </p>
             )}
+          </div>
+
+          <div className="flex flex-wrap gap-1 font-mono text-[9px]">
+            {[
+              { id: "ALL", label: "All FM", tag: "" },
+              { id: "AFROBEATS", label: "Afrobeats", tag: "afrobeats" },
+              { id: "NEWS", label: "News & Talk", tag: "news" },
+              { id: "SPORTS", label: "Sports", tag: "sports" },
+              { id: "GOSPEL", label: "Gospel", tag: "gospel" },
+              { id: "HIPHOP", label: "Hip-Hop", tag: "hiphop" },
+              { id: "JAZZ", label: "Jazz & Chill", tag: "jazz" },
+              { id: "REGGAE", label: "Reggae", tag: "reggae" },
+            ].map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  setRadioCategory(cat.id);
+                  if (cat.tag) {
+                    fetch(`/api/radio-global?tag=${encodeURIComponent(cat.tag)}`)
+                      .then((r) => (r.ok ? r.json() : null))
+                      .then((d: { ok?: boolean; stations?: RadioStationItem[] } | null) => {
+                        if (d?.ok && Array.isArray(d.stations) && d.stations.length > 0) {
+                          setGlobalRadio((prev) => {
+                            const seen = new Set(prev.map((x) => x.url));
+                            return [...prev, ...d.stations!.filter((x) => !seen.has(x.url))];
+                          });
+                        }
+                      })
+                      .catch(() => {});
+                  }
+                }}
+                className={`rounded-md px-2 py-0.5 font-bold transition ${
+                  radioCategory === cat.id
+                    ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50"
+                    : "border border-white/10 bg-white/5 text-slate-400 hover:text-white"
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
           </div>
 
           <div className="grid max-h-[280px] grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">

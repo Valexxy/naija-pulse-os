@@ -1,8 +1,10 @@
 "use client";
 
 import Hls from "hls.js";
-import { AlertCircle, Film, Loader2, Maximize2, Search, Tv, Upload } from "lucide-react";
+import { get as idbGet, set as idbSet } from "idb-keyval";
+import { AlertCircle, Circle, Download, ExternalLink, Film, Globe, Loader2, Maximize2, Pause, Play, Search, Square, Trash2, Trophy, Tv, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { ReaderTarget } from "./InAppReaderModal";
 import { scanDeviceMediaFolder } from "@/lib/device-media-scan";
 import { activateLockScreenMedia, setLockScreenPlaybackState } from "@/lib/media-session-lock";
@@ -17,6 +19,154 @@ export interface TvChannelItem {
   scope: "NAIJA" | "INTL";
   country: string;
 }
+
+const FOOTBALL_PLATFORMS: Record<
+  string,
+  Array<{ name: string; url: string; note: string }>
+> = {
+  "Nigeria & Africa": [
+    { name: "SportyTV (Free-to-Air)", url: "https://sporty.com/", note: "Free-to-air EPL, Serie A & Intl fixtures" },
+    { name: "FIFA+", url: "https://www.plus.fifa.com/", note: "Free global leagues, youth & women's" },
+    { name: "CAF TV (Official YouTube)", url: "https://www.youtube.com/@CAF_Online", note: "African qualifiers & highlights" },
+    { name: "Red Bull TV", url: "https://www.redbull.com/int-en/channels", note: "Free global motorsport & action sports" },
+  ],
+  "Global / Multi-Region": [
+    { name: "DAZN", url: "https://www.dazn.com/", note: "European leagues & UEFA" },
+    { name: "Prime Video Sports", url: "https://www.amazon.co.uk/gp/video/sports", note: "UCL & domestic (UK/DE/IT/FR)" },
+    { name: "Apple TV (MLS)", url: "https://tv.apple.com/us/channel/mls/tvs.sbd.7000", note: "Every MLS match globally" },
+    { name: "YouTube Official Sports", url: "https://www.youtube.com/channel/UCVDTKYExRDyv4k449OAkHqQ", note: "CazéTV, Serie A & club streams" },
+  ],
+  "UK & Ireland": [
+    { name: "BBC iPlayer", url: "https://www.bbc.co.uk/iplayer", note: "Free FA Cup & highlights (UK)" },
+    { name: "ITVX", url: "https://www.itv.com/", note: "Free FA Cup & internationals (UK)" },
+    { name: "Channel 4 Sport", url: "https://www.channel4.com/categories/sport", note: "Free-to-air UK live sport" },
+  ],
+  "US & Canada": [
+    { name: "Peacock", url: "https://www.peacocktv.com/sports/premier-league", note: "Premier League (US)" },
+    { name: "Paramount+", url: "https://www.paramountplus.com/browse/sports/", note: "UCL, UEL, Serie A & EFL (US)" },
+    { name: "ESPN+", url: "https://plus.espn.com/", note: "LaLiga, Bundesliga, FA Cup (US)" },
+    { name: "Sportsnet+ / OneSoccer", url: "https://www.sportsnetplus.ca/", note: "Canada primary football" },
+  ],
+  "Europe & MENA": [
+    { name: "beIN SPORTS CONNECT", url: "https://connect.beinsports.com/", note: "MENA & global rights" },
+    { name: "TOD", url: "https://www.tod.tv/en/new-on-tod", note: "Middle East & North Africa" },
+  ],
+  "Asia-Pacific": [
+    { name: "Disney+ Hotstar / JioCinema", url: "https://www.hotstar.com/", note: "India sports & leagues" },
+    { name: "Stan / Optus / Kayo", url: "https://sport.optus.com.au/", note: "Australia live football" },
+  ],
+};
+
+const TV_SUBSECTIONS: Record<string, Array<{ id: string; label: string }>> = {
+  ALL: [
+    { id: "ALL", label: "All Channels" },
+    { id: "MOVIES_ALL", label: "🎬 Movies" },
+    { id: "MBC_ALL", label: "🌟 MBC Network" },
+    { id: "LIVE_NEWS", label: "📰 Live News" },
+    { id: "LIVE_SPORTS", label: "⚽ Sports" },
+  ],
+  LOCAL_TV: [
+    { id: "ALL", label: "All Local" },
+    { id: "STATE_BROADCAST", label: "📍 State & Regional" },
+    { id: "LOCAL_NEWS", label: "📰 Local News" },
+  ],
+  NAIJA: [
+    { id: "ALL", label: "All Naija" },
+    { id: "NAIJA_NTA", label: "🏛️ NTA & State TV" },
+    { id: "NAIJA_LAGOS", label: "🏙️ Lagos / Abuja" },
+    { id: "NAIJA_ENT", label: "🎭 Nollywood & Ent" },
+  ],
+  MOVIES: [
+    { id: "ALL", label: "All Movie TV" },
+    { id: "HOLLYWOOD", label: "🎬 Hollywood Blockbusters" },
+    { id: "INDIAN", label: "🇮🇳 Indian / Bollywood" },
+    { id: "KOREAN", label: "🇰🇷 Korean / K-Drama" },
+    { id: "CHINESE", label: "🇨🇳 Chinese / Kung Fu" },
+    { id: "NOLLYWOOD", label: "🇳🇬 Nollywood & Africa" },
+  ],
+  MBC: [
+    { id: "ALL", label: "All MBC" },
+    { id: "MBC_MOVIES", label: "🎬 MBC 2 / Max / Action / Bollywood" },
+    { id: "MBC_DRAMA", label: "🎭 MBC Drama & Masr" },
+    { id: "MBC_KIDS", label: "🌟 MBC 1 / 3 / 4 & Persia" },
+  ],
+  NEWS: [
+    { id: "ALL", label: "All News" },
+    { id: "NEWS_NG", label: "🇳🇬 Nigerian News" },
+    { id: "NEWS_GLOBAL", label: "🌍 Global / UK / US" },
+    { id: "NEWS_BIZ", label: "💼 Business & Tech" },
+  ],
+  SPORTS: [
+    { id: "ALL", label: "All Sports" },
+    { id: "SPORTS_FOOTBALL", label: "⚽ Football & Soccer" },
+    { id: "SPORTS_COMBAT", label: "🥊 Combat & Racing" },
+  ],
+  MUSIC: [
+    { id: "ALL", label: "All Music" },
+    { id: "MUSIC_AFRO", label: "🇳🇬 Afrobeats & Urban" },
+    { id: "MUSIC_GLOBAL", label: "🌍 Global Hits" },
+  ],
+  COMEDY: [
+    { id: "ALL", label: "All Comedy" },
+  ],
+  DOCU: [
+    { id: "ALL", label: "All Docu & Sci" },
+    { id: "DOCU_ONLY", label: "🎥 Documentaries" },
+    { id: "SCI_EDU", label: "🔬 Science & Edu" },
+  ],
+  KIDS: [
+    { id: "ALL", label: "All Kids & Anime" },
+    { id: "KIDS_ONLY", label: "🧸 Kids & Cartoons" },
+    { id: "ANIME_ONLY", label: "⚡ Animation / Anime" },
+  ],
+  LIFESTYLE: [
+    { id: "ALL", label: "All Lifestyle" },
+    { id: "FOOD_ONLY", label: "🍲 Food & Cooking" },
+    { id: "FASHION_TRAVEL", label: "✨ Fashion & Travel" },
+  ],
+  FAITH: [
+    { id: "ALL", label: "All Faith & Gospel" },
+  ],
+};
+
+const FAST_FTA_MOVIE_GUIDE: Array<{
+  category: string;
+  channels: Array<{ name: string; platform: string; lang: string; url: string }>;
+}> = [
+  {
+    category: "🎬 Official Free Hollywood & Blockbuster FAST Platforms",
+    channels: [
+      { name: "Pluto TV Movies", platform: "Official FAST (Free Ad-Supported)", lang: "English Blockbusters", url: "https://pluto.tv/" },
+      { name: "Plex Live TV & Movies", platform: "Official FAST (Global)", lang: "English Cinema & Action", url: "https://watch.plex.tv/" },
+      { name: "Tubi Free Movies", platform: "Official FAST (Licensed)", lang: "Hollywood & Action", url: "https://tubitv.com/" },
+      { name: "MBC 2 / MBC Max / MBC Action", platform: "Free-to-Air / Public HLS", lang: "English Audio + Subtitles", url: "https://shahid.mbc.net/" },
+    ],
+  },
+  {
+    category: "🇮🇳 Official Indian / Bollywood Free-to-Air",
+    channels: [
+      { name: "B4U Movies / B4U Kadak", platform: "Free-to-Air / IPTV-org HLS", lang: "Hindi / English Subtitles", url: "https://b4unetwork.com/" },
+      { name: "MBC Bollywood", platform: "Free-to-Air / Public HLS", lang: "Bollywood Cinema", url: "https://shahid.mbc.net/" },
+      { name: "Rakuten TV Bollywood & Cinema", platform: "Official FAST (Free)", lang: "English / International", url: "https://www.rakuten.tv/" },
+    ],
+  },
+  {
+    category: "🇰🇷 Official Korean / K-Drama Free-to-Air",
+    channels: [
+      { name: "KBS World", platform: "South Korea Public Broadcaster", lang: "English Subtitled K-Drama", url: "https://www.kbsworld.co.kr/" },
+      { name: "Arirang TV", platform: "South Korea Public FTA", lang: "100% English Korean Culture", url: "https://www.arirang.com/" },
+      { name: "Rakuten Viki (Free Tier)", platform: "Official Licensed K-Drama", lang: "English Subtitled", url: "https://www.viki.com/" },
+    ],
+  },
+  {
+    category: "🇨🇳 Official Chinese & Martial Arts Free-to-Air",
+    channels: [
+      { name: "CCTV-6 / Chinese Cinema FTA", platform: "Public Broadcast / IPTV-org HLS", lang: "Chinese Cinema & Action", url: "https://tv.cctv.com/" },
+      { name: "Pluto TV Martial Arts", platform: "Official FAST (Free)", lang: "English Dubbed Kung Fu", url: "https://pluto.tv/" },
+      { name: "CGTN Documentary", platform: "Public Broadcaster FTA", lang: "100% English Culture & History", url: "https://www.cgtn.com/" },
+    ],
+  },
+];
 
 export function GenZVideoSection({
   tvChannels,
@@ -33,7 +183,12 @@ export function GenZVideoSection({
   onOpenReader: (target: ReaderTarget) => void;
   onNotify?: (title: string, body: string, accent: "cyan") => void;
 }) {
-  const [scope, setScope] = useState<"ALL" | "LOCAL_TV" | "NAIJA" | "NEWS" | "SPORTS" | "MUSIC" | "MY_VIDEOS">("ALL");
+  const [scope, setScope] = useState<"ALL" | "LOCAL_TV" | "NAIJA" | "MOVIES" | "MBC" | "NEWS" | "SPORTS" | "MUSIC" | "COMEDY" | "DOCU" | "KIDS" | "LIFESTYLE" | "FAITH" | "MY_VIDEOS">("ALL");
+  const [subScope, setSubScope] = useState<string>("ALL");
+  const [countryFilter, setCountryFilter] = useState<string>("ALL");
+  const [showFootballPlatforms, setShowFootballPlatforms] = useState(false);
+  const [showDigitalBoxGuide, setShowDigitalBoxGuide] = useState(false);
+  const [footballRegion, setFootballRegion] = useState<string>("Nigeria & Africa");
   const [localStateTvs, setLocalStateTvs] = useState<TvChannelItem[]>([]);
   const [localVideos, setLocalVideos] = useState<TvChannelItem[]>([]);
   const [tvSearch, setTvSearch] = useState("");
@@ -43,7 +198,122 @@ export function GenZVideoSection({
     "IDLE"
   );
   const [offlineUrls, setOfflineUrls] = useState<Record<string, boolean>>({});
+  const [isPaused, setIsPaused] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recSeconds, setRecSeconds] = useState(0);
+  const [offlineClips, setOfflineClips] = useState<
+    Array<{ id: string; name: string; country: string; durationSec: number; recordedAt: string; blob: Blob; url: string }>
+  >([]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recChunksRef = useRef<Blob[]>([]);
+  const recTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    idbGet<Array<{ id: string; name: string; country: string; durationSec: number; recordedAt: string; blob: Blob }>>("np_offline_tv_dvr_v1")
+      .then((saved) => {
+        if (Array.isArray(saved) && saved.length > 0) {
+          setOfflineClips(saved.map((c) => ({ ...c, url: URL.createObjectURL(c.blob) })));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const stopDvrRecording = () => {
+    if (recTimerRef.current) {
+      clearInterval(recTimerRef.current);
+      recTimerRef.current = null;
+    }
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.stop();
+    }
+    setIsRecording(false);
+  };
+
+  const startDvrRecording = () => {
+    const video = videoRef.current as (HTMLVideoElement & { captureStream?: () => MediaStream; mozCaptureStream?: () => MediaStream }) | null;
+    if (!video || !activeTv) return;
+    try {
+      const stream = video.captureStream?.() ?? video.mozCaptureStream?.();
+      if (!stream) {
+        toast.error("Browser does not support live stream capture on this device.");
+        return;
+      }
+      const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
+        ? "video/webm;codecs=vp8,opus"
+        : "video/webm";
+      const rec = new MediaRecorder(stream, { mimeType: mime });
+      recChunksRef.current = [];
+      const startedAt = Date.now();
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recChunksRef.current.push(ev.data);
+      };
+      rec.onstop = () => {
+        const blob = new Blob(recChunksRef.current, { type: mime });
+        if (blob.size < 1024) {
+          toast.error("Recording was empty — try playing via proxy or another channel.");
+          return;
+        }
+        const durationSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+        const clipMeta = {
+          id: `dvr-${Date.now()}`,
+          name: `${activeTv.name} (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`,
+          country: activeTv.country || "DVR",
+          durationSec,
+          recordedAt: new Date().toLocaleString(),
+          blob,
+        };
+        const clipWithUrl = { ...clipMeta, url: URL.createObjectURL(blob) };
+        setOfflineClips((prev) => {
+          const next = [clipWithUrl, ...prev].slice(0, 15);
+          void idbSet("np_offline_tv_dvr_v1", next.map(({ url: _u, ...rest }) => rest)).catch(() => {});
+          return next;
+        });
+        toast.success(`Saved ${durationSec}s to Offline DVR Vault!`);
+      };
+      rec.start(1000);
+      recorderRef.current = rec;
+      setRecSeconds(0);
+      setIsRecording(true);
+      recTimerRef.current = setInterval(() => setRecSeconds((s) => s + 1), 1000);
+      toast.success(`Recording ${activeTv.name} for offline viewing...`);
+    } catch {
+      toast.error("Broadcaster blocks direct browser capture (CORS) — try Pause/Buffer or another FTA channel.");
+    }
+  };
+
+  const togglePausePlay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      void video.play();
+      setIsPaused(false);
+    } else {
+      video.pause();
+      setIsPaused(true);
+    }
+  };
+
+  const downloadClipBlob = (blob: Blob, name: string) => {
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = u;
+    a.download = `${name.replace(/[^a-z0-9-_]+/gi, "_")}.webm`;
+    a.click();
+    URL.revokeObjectURL(u);
+  };
+
+  const deleteOfflineClip = (id: string) => {
+    setOfflineClips((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      void idbSet("np_offline_tv_dvr_v1", next.map(({ url: _u, ...rest }) => rest)).catch(() => {});
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    void import("media-chrome").catch(() => {});
+  }, []);
 
   useEffect(() => {
     const t = activeTown || activeState || "Onitsha";
@@ -61,9 +331,12 @@ export function GenZVideoSection({
     const seen = new Set<string>();
     const merged: TvChannelItem[] = [];
     for (const c of [...localStateTvs, ...tvChannels]) {
-      const key = c.url || c.externalUrl || c.name;
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
+      const streamUrl = c.url || "";
+      // Only include directly streamable TV channels (no web-link portals)
+      if (!streamUrl || !/^https?:\/\//i.test(streamUrl)) continue;
+      if (/youtube\.com\/@|absradioandtv\.com|\.html($|\?)/i.test(streamUrl)) continue;
+      if (seen.has(streamUrl)) continue;
+      seen.add(streamUrl);
       merged.push(c);
     }
     return merged;
@@ -82,7 +355,16 @@ export function GenZVideoSection({
   const filteredTv = useMemo(() => {
     const q = tvSearch.trim().toLowerCase();
     if (scope === "MY_VIDEOS") {
-      return q ? localVideos.filter((v) => v.name.toLowerCase().includes(q)) : localVideos;
+      const offlineItems: TvChannelItem[] = offlineClips.map((c) => ({
+        name: `${c.name} · ${c.durationSec}s`,
+        logo: "",
+        group: `Offline DVR · ${c.recordedAt}`,
+        url: c.url,
+        scope: "NAIJA",
+        country: "OFFLINE",
+      }));
+      const combined = [...offlineItems, ...localVideos];
+      return q ? combined.filter((v) => v.name.toLowerCase().includes(q)) : combined;
     }
     const stLower = (activeState ?? "").toLowerCase();
     const twLower = (activeTown ?? "").toLowerCase();
@@ -92,11 +374,71 @@ export function GenZVideoSection({
       return Boolean((twLower && hay.includes(twLower)) || (stLower && hay.includes(stLower)));
     };
     const list = effectiveTv.filter((c) => {
+      const hay = `${c.name} ${c.group} ${c.country}`.toLowerCase();
+      const isNewsCh = /\bnews\b|cnn|bbc|al jazeera|channels tv|arise|tvc news|ait|nta news|cnbc|bloomberg|ndtv|france 24|dw|sky news|euronews|nhk|cgtn/i.test(hay);
+      const isMovieCh =
+        (c.country === "MOVIES" ||
+          /\b(movie|movies|cinema|film|nollywood|bollywood|b4u|zee cinema|mbc\s*2|mbc\s*max|mbc\s*action|mbc\s*bollywood|mbc\s*drama|kung\s*fu|martial|thriller|plex|pluto|rakuten|tubi|box\s*office|classic\s*cinema)\b/i.test(
+            hay
+          )) &&
+        !isNewsCh;
+
       if (scope === "LOCAL_TV" && !isLocalMatch(c)) return false;
       if (scope === "NAIJA" && c.scope !== "NAIJA") return false;
-      if (scope === "NEWS" && !/news/i.test(`${c.group} ${c.country} ${c.name}`)) return false;
-      if (scope === "SPORTS" && !/sport|football|soccer|red bull/i.test(`${c.group} ${c.country} ${c.name}`)) return false;
-      if (scope === "MUSIC" && !/music|trace|mtv|afro/i.test(`${c.group} ${c.country} ${c.name}`)) return false;
+      if (scope === "MOVIES" && !isMovieCh) return false;
+      if (scope === "MBC" && !/\bmbc\b/i.test(`${c.name} ${c.group}`)) return false;
+      if (scope === "NEWS" && !isNewsCh) return false;
+      if (scope === "SPORTS" && !/\b(sport|sports|football|soccer|fifa|red bull|racing|motorsport|combat|boxing|mma|athletics)\b/i.test(hay)) return false;
+      if (scope === "MUSIC" && (!/\b(music|trace|mtv|afro|vevo|hits|vh1)\b/i.test(hay) || isNewsCh)) return false;
+      if (scope === "COMEDY" && !/\b(comedy|standup|laugh|humor|sitcom)\b/i.test(hay)) return false;
+      if (scope === "DOCU" && !/\b(documentary|science|education|history|natgeo|discovery|nasa|earth|nature|space)\b/i.test(hay)) return false;
+      if (scope === "KIDS" && !/\b(kids|animation|cartoon|anime|mbc\s*3|spacetoon|junior|toon)\b/i.test(hay)) return false;
+      if (scope === "LIFESTYLE" && !/\b(lifestyle|cooking|food|kitchen|fashion|travel|home|garden)\b/i.test(hay)) return false;
+      if (scope === "FAITH" && !/\b(religious|faith|gospel|church|dove|eternal|tbn|islam|quran|christian|catholic)\b/i.test(hay)) return false;
+
+      if (subScope !== "ALL") {
+        if (subScope === "MOVIES_ALL" && !isMovieCh) return false;
+        if (subScope === "MBC_ALL" && !/\bmbc\b/i.test(hay)) return false;
+        if (subScope === "LIVE_NEWS" && !isNewsCh) return false;
+        if (subScope === "LIVE_SPORTS" && !/\b(sport|sports|football|soccer|fifa|red bull)\b/i.test(hay)) return false;
+        if (subScope === "STATE_BROADCAST" && !c.isLocalState && !/\b(nta|abs|ebonyi|lagos|abuja|rivers|kano|ogun|oyo)\b/i.test(hay)) return false;
+        if (subScope === "LOCAL_NEWS" && !isNewsCh) return false;
+        if (subScope === "NAIJA_NTA" && !/\b(nta|state|broadcast|abs|ltv)\b/i.test(hay)) return false;
+        if (subScope === "NAIJA_LAGOS" && !/\b(lagos|abuja|channels|tvc|arise|silverbird)\b/i.test(hay)) return false;
+        if (subScope === "NAIJA_ENT" && !/\b(nollywood|africa|wazobia|iroko|movie|ent)\b/i.test(hay)) return false;
+        if (
+          subScope === "HOLLYWOOD" &&
+          (!isMovieCh || /bollywood|india|hindi|tamil|telugu|b4u|zee|korea|k-drama|kdrama|kbs|arirang|china|kung|martial|nollywood|nigeria/i.test(hay))
+        )
+          return false;
+        if (subScope === "INDIAN" && (!/\b(bollywood|india|hindi|tamil|telugu|b4u|zee|mbc\s*bollywood)\b/i.test(hay) || isNewsCh)) return false;
+        if (subScope === "KOREAN" && (!/\b(korea|k-drama|kdrama|kbs|arirang|mbc\s*drama)\b/i.test(hay) || isNewsCh)) return false;
+        if (subScope === "CHINESE" && (!/\b(china|hong kong|kung\s*fu|martial|sino|dragon|cctv-6|phoenix)\b/i.test(hay) || isNewsCh)) return false;
+        if (subScope === "NOLLYWOOD" && (isNewsCh || (c.scope !== "NAIJA" && !/\b(nollywood|africa|ghana|kenya|south africa)\b/i.test(hay)))) return false;
+        if (subScope === "MBC_MOVIES" && !/mbc\s*2|mbc\s*max|mbc\s*action|mbc\s*bollywood/i.test(hay)) return false;
+        if (subScope === "MBC_DRAMA" && !/drama|masr|iraq/i.test(hay)) return false;
+        if (subScope === "MBC_KIDS" && !/mbc\s*1|mbc\s*3|mbc\s*4|persia/i.test(hay)) return false;
+        if (subScope === "NEWS_NG" && c.scope !== "NAIJA" && !/channels|tvc|arise|ait|nta/i.test(hay)) return false;
+        if (subScope === "NEWS_GLOBAL" && !/bbc|cnn|sky|al jazeera|france|dw|euronews|nhk|cgtn/i.test(hay)) return false;
+        if (subScope === "NEWS_BIZ" && !/bloomberg|cnbc|business|finance|tech/i.test(hay)) return false;
+        if (subScope === "SPORTS_FOOTBALL" && !/football|soccer|fifa|laliga|premier/i.test(hay)) return false;
+        if (subScope === "SPORTS_COMBAT" && !/ufc|mma|boxing|f1|motor|red bull|fight/i.test(hay)) return false;
+        if (subScope === "MUSIC_AFRO" && c.scope !== "NAIJA" && !/afro|trace|hip|naija|mtv/i.test(hay)) return false;
+        if (subScope === "MUSIC_GLOBAL" && !/mtv|vh1|vevo|kiss|capital|music/i.test(hay)) return false;
+        if (subScope === "DOCU_ONLY" && !/documentary|history|natgeo|earth/i.test(hay)) return false;
+        if (subScope === "SCI_EDU" && !/science|education|nasa|tech/i.test(hay)) return false;
+        if (subScope === "KIDS_ONLY" && !/kids|cartoon|nick|mbc\s*3|spacetoon/i.test(hay)) return false;
+        if (subScope === "ANIME_ONLY" && !/animation|anime/i.test(hay)) return false;
+        if (subScope === "FOOD_ONLY" && !/cooking|food|kitchen/i.test(hay)) return false;
+        if (subScope === "FASHION_TRAVEL" && !/fashion|travel|lifestyle|ftv/i.test(hay)) return false;
+      }
+
+      if (countryFilter !== "ALL") {
+        const cf = countryFilter.toLowerCase();
+        const hay = `${c.country} ${c.group} ${c.name}`.toLowerCase();
+        if (cf === "ng" && c.scope !== "NAIJA" && !hay.includes("nigeria")) return false;
+        else if (cf !== "ng" && !hay.includes(cf)) return false;
+      }
       if (q) {
         return (
           c.name.toLowerCase().includes(q) ||
@@ -112,7 +454,7 @@ export function GenZVideoSection({
       return 1;
     };
     return [...list].sort((a, b) => score(b) - score(a));
-  }, [effectiveTv, localVideos, scope, tvSearch, activeState, activeTown]);
+  }, [effectiveTv, localVideos, offlineClips, scope, subScope, countryFilter, tvSearch, activeState, activeTown]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -138,7 +480,12 @@ export function GenZVideoSection({
         hls = null;
       }
       if (Hls.isSupported() && streamUrl.includes(".m3u8")) {
-        hls = new Hls({ enableWorker: true, manifestLoadingTimeOut: 7000 });
+        hls = new Hls({
+          enableWorker: true,
+          manifestLoadingTimeOut: 7000,
+          maxBufferLength: 120,
+          maxMaxBufferLength: 240,
+        });
         hls.loadSource(streamUrl);
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -203,17 +550,17 @@ export function GenZVideoSection({
     <div className="bento-card flex h-[470px] flex-col rounded-2xl p-4">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <Tv className="h-4 w-4 text-cyan-400" />
-            <span className="font-mono text-xs font-bold tracking-wider text-cyan-300 uppercase">
-              LIVE TV & VIDEO STREAM
+            <span className="font-sans text-sm font-semibold tracking-tight text-white">
+              Live TV &amp; Offline DVR Cinema
             </span>
-            <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[8px] text-cyan-200">
-              ENGINE: HLS.JS + IPTV-ORG
+            <span className="rounded-full border border-cyan-500/25 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] text-cyan-200">
+              Media Chrome · HLS.js
             </span>
           </div>
-          <p className="text-[10px] text-slate-400">
-            Nigerian + Global News TV & Nollywood/Viral Video Pulse
+          <p className="font-sans text-xs text-zinc-400">
+            Free-to-Air Nigerian, Movies, MBC &amp; Global Streams with Offline DVR
           </p>
         </div>
 
@@ -231,13 +578,63 @@ export function GenZVideoSection({
               className="w-40 rounded-lg border border-slate-700 bg-slate-950 py-1 pl-7 pr-2 font-mono text-[10px] text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
             />
           </div>
+          <select
+            value={countryFilter}
+            onChange={(e) => {
+              setCountryFilter(e.target.value);
+              setTvLimit(20);
+            }}
+            aria-label="Filter TV by Country"
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[10px] text-cyan-200 focus:border-cyan-400 focus:outline-none"
+          >
+            <option value="ALL">🌍 ALL COUNTRIES</option>
+            <option value="ng">🇳🇬 NIGERIA</option>
+            <option value="uk">🇬🇧 UK</option>
+            <option value="usa">🇺🇸 USA</option>
+            <option value="canada">🇨🇦 CANADA</option>
+            <option value="ghana">🇬🇭 GHANA</option>
+            <option value="south africa">🇿🇦 SOUTH AFRICA</option>
+            <option value="kenya">🇰🇪 KENYA</option>
+            <option value="uae">🇦🇪 UAE / MBC</option>
+            <option value="saudi">🇸🇦 SAUDI / MBC</option>
+            <option value="india">🇮🇳 INDIA / BOLLYWOOD</option>
+            <option value="korea">🇰🇷 KOREA / K-DRAMA</option>
+            <option value="china">🇨🇳 CHINA / KUNG FU</option>
+            <option value="hong kong">🇭🇰 HONG KONG</option>
+            <option value="movies">🎬 MOVIES</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => setShowDigitalBoxGuide((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[9px] font-bold transition ${
+              showDigitalBoxGuide
+                ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
+                : "border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+            }`}
+          >
+            <Film className="h-3 w-3" />
+            LEGAL FAST &amp; FTA
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowFootballPlatforms((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[9px] font-bold transition ${
+              showFootballPlatforms
+                ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+                : "border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+            }`}
+          >
+            <Trophy className="h-3 w-3" />
+            OFFICIAL FOOTBALL
+          </button>
           <div className="flex flex-wrap rounded-lg border border-slate-800 bg-slate-950 p-0.5 font-mono text-[9px]">
-            {(["ALL", "LOCAL_TV", "NAIJA", "NEWS", "SPORTS", "MUSIC", "MY_VIDEOS"] as const).map((s) => (
+            {(["ALL", "LOCAL_TV", "NAIJA", "MOVIES", "MBC", "NEWS", "SPORTS", "MUSIC", "COMEDY", "DOCU", "KIDS", "LIFESTYLE", "FAITH", "MY_VIDEOS"] as const).map((s) => (
               <button
                 key={s}
                 type="button"
                 onClick={() => {
                   setScope(s);
+                  setSubScope("ALL");
                   setTvLimit(20);
                 }}
                 className={`rounded-md px-2 py-0.5 font-semibold ${
@@ -249,25 +646,62 @@ export function GenZVideoSection({
                 {s === "LOCAL_TV"
                   ? `📍 ${(activeTown || activeState || "LOCAL").toUpperCase()} (${localTvCount})`
                   : s === "MY_VIDEOS"
-                  ? `MY VIDEOS (${localVideos.length})`
+                  ? `OFFLINE DVR (${offlineClips.length + localVideos.length})`
                   : s}
               </button>
             ))}
           </div>
+          {TV_SUBSECTIONS[scope] && (
+            <div className="flex flex-wrap items-center gap-1">
+              {TV_SUBSECTIONS[scope].map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => {
+                    setSubScope(sub.id);
+                    setTvLimit(20);
+                  }}
+                  className={`rounded-md px-2 py-0.5 font-mono text-[9px] font-bold transition ${
+                    subScope === sub.id
+                      ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/40"
+                      : "border border-white/10 bg-white/5 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* 16:9 Cinema TV Display */}
-      <div className="relative overflow-hidden rounded-2xl border border-cyan-500/35 bg-black">
+      {/* 16:9 Cinema TV Display (Mux Media Chrome Player) */}
+      <div className="relative overflow-hidden rounded-2xl border border-cyan-500/35 bg-black shadow-2xl">
         {activeTv ? (
           <>
-            <div className="relative aspect-video max-h-48 w-full bg-black">
-              <video
-                ref={videoRef}
-                controls
-                playsInline
-                className="h-full w-full object-contain"
-              />
+            <div className="relative aspect-video max-h-52 w-full bg-black">
+              <media-controller className="h-full w-full block">
+                <video
+                  ref={videoRef}
+                  slot="media"
+                  playsInline
+                  crossOrigin="anonymous"
+                  onPause={() => setIsPaused(true)}
+                  onPlay={() => setIsPaused(false)}
+                  className="h-full w-full object-contain"
+                />
+                <media-control-bar className="w-full bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 py-1">
+                  <media-play-button />
+                  <media-seek-backward-button seekoffset="10" />
+                  <media-seek-forward-button seekoffset="10" />
+                  <media-time-range />
+                  <media-time-display showduration />
+                  <media-mute-button />
+                  <media-volume-range />
+                  <media-pip-button />
+                  <media-fullscreen-button />
+                </media-control-bar>
+              </media-controller>
               {tvState === "BUFFERING" && (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/65 font-mono text-xs text-cyan-300">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -283,11 +717,33 @@ export function GenZVideoSection({
                 </div>
               )}
             </div>
-            <div className="flex items-center justify-between bg-slate-950 px-3 py-1 font-mono text-[10px]">
-              <span className="text-cyan-300">
-                📺 {activeTv.name} ({activeTv.country}) · {tvState}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950 px-3 py-1.5 font-mono text-[10px]">
+              <span className="text-cyan-300 truncate">
+                📺 {activeTv.name} ({activeTv.country}) · {isPaused ? "PAUSED (BUFFERING)" : tvState}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={togglePausePlay}
+                  className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-cyan-200 hover:bg-cyan-500/25"
+                >
+                  {isPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                  {isPaused ? "RESUME" : "PAUSE"}
+                </button>
+                {activeTv.country !== "OFFLINE" && (
+                  <button
+                    type="button"
+                    onClick={isRecording ? stopDvrRecording : startDvrRecording}
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-bold transition ${
+                      isRecording
+                        ? "border-rose-400 bg-rose-500/25 text-rose-200 animate-pulse"
+                        : "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                    }`}
+                  >
+                    {isRecording ? <Square className="h-2.5 w-2.5 fill-current" /> : <Circle className="h-2.5 w-2.5 fill-rose-500 text-rose-500" />}
+                    {isRecording ? `STOP (${recSeconds}s)` : "RECORD OFFLINE"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => videoRef.current?.requestPictureInPicture?.().catch(() => {})}
@@ -325,8 +781,133 @@ export function GenZVideoSection({
         )}
       </div>
 
+      {showDigitalBoxGuide && (
+        <div className="mt-2 rounded-xl border border-amber-500/35 bg-slate-950/90 p-2.5 max-h-44 overflow-y-auto space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[10px] font-bold text-amber-300">
+              📺 100% LEGAL FREE-TO-AIR (FTA) &amp; LICENSED FAST MOVIE PLATFORMS
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {FAST_FTA_MOVIE_GUIDE.map((grp) => (
+              <div key={grp.category} className="rounded-lg border border-white/10 bg-white/5 p-2 space-y-1">
+                <p className="font-mono text-[9px] font-bold text-amber-200">{grp.category}</p>
+                {grp.channels.map((ch) => (
+                  <a
+                    key={ch.name}
+                    href={ch.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between gap-2 rounded px-1.5 py-1 hover:bg-white/10 transition"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-sans text-[11px] font-semibold text-white">{ch.name}</p>
+                      <p className="truncate font-mono text-[8px] text-slate-400">{ch.platform} · {ch.lang}</p>
+                    </div>
+                    <ExternalLink className="h-3 w-3 shrink-0 text-amber-300" />
+                  </a>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {showFootballPlatforms && (
+        <div className="mt-2 rounded-xl border border-emerald-500/35 bg-slate-950/90 p-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold text-emerald-300">
+              <Globe className="h-3.5 w-3.5" />
+              OFFICIAL LICENSED LIVE FOOTBALL PLATFORMS (GEO-LICENSED BY TERRITORY)
+            </span>
+            <div className="flex flex-wrap gap-1">
+              {Object.keys(FOOTBALL_PLATFORMS).map((reg) => (
+                <button
+                  key={reg}
+                  type="button"
+                  onClick={() => setFootballRegion(reg)}
+                  className={`rounded px-2 py-0.5 font-mono text-[9px] font-bold transition ${
+                    footballRegion === reg
+                      ? "bg-emerald-500 text-slate-950"
+                      : "bg-slate-900 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {reg}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 md:grid-cols-3 max-h-32 overflow-y-auto pr-1">
+            {(FOOTBALL_PLATFORMS[footballRegion] ?? []).map((p) => (
+              <a
+                key={p.name}
+                href={p.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 hover:border-emerald-400/50 hover:bg-emerald-500/10 transition"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-sans text-[11px] font-semibold text-white">{p.name}</p>
+                  <p className="truncate font-mono text-[9px] text-slate-400">{p.note}</p>
+                </div>
+                <ExternalLink className="h-3 w-3 shrink-0 text-emerald-400" />
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
       {scope === "MY_VIDEOS" && (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="mt-2 space-y-2">
+          {offlineClips.length > 0 && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-2 space-y-1.5">
+              <p className="font-mono text-[9px] font-bold text-emerald-300">
+                💾 SAVED OFFLINE DVR RECORDINGS ({offlineClips.length} — PLAYS WITHOUT INTERNET)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {offlineClips.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-slate-950/80 px-2 py-1 font-mono text-[9px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveTv({
+                          name: c.name,
+                          logo: "",
+                          group: "Offline DVR",
+                          url: c.url,
+                          scope: "NAIJA",
+                          country: "OFFLINE",
+                        })
+                      }
+                      className="text-emerald-200 hover:underline font-bold"
+                    >
+                      ▶ {c.name} ({c.durationSec}s)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadClipBlob(c.blob, c.name)}
+                      className="text-cyan-300 hover:text-white"
+                      title="Download WebM video"
+                    >
+                      <Download className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteOfflineClip(c.id)}
+                      className="text-rose-400 hover:text-rose-300"
+                      title="Delete offline recording"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={async () => {
@@ -378,6 +959,7 @@ export function GenZVideoSection({
               }}
             />
           </label>
+          </div>
         </div>
       )}
 

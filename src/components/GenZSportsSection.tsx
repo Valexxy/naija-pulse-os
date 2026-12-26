@@ -14,6 +14,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import NumberFlow from "@number-flow/react";
 import { ReaderTarget } from "./InAppReaderModal";
 import { ReceiptShareButton } from "./ReceiptShareButton";
 
@@ -377,13 +378,13 @@ export function GenZSportsSection({
       {/* Header */}
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <Trophy className="h-4 w-4 text-amber-400" />
-            <span className="font-mono text-xs font-bold tracking-wider text-amber-300 uppercase">
-              AURASCORE STADIUM COMMAND
+            <span className="font-sans text-sm font-semibold tracking-tight text-white">
+              AuraScore Stadium Hub
             </span>
-            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[8px] text-amber-200">
-              {pushPerm === "granted" ? "WEB PUSH ACTIVE" : "30S LIVE POLL"}
+            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+              {pushPerm === "granted" ? "Web Push Live" : "Live 30s"}
             </span>
           </div>
           <p className="text-[10px] text-slate-400">
@@ -514,11 +515,22 @@ export function GenZSportsSection({
                   </div>
                 </div>
 
-                <div className="text-center">
-                  <div className="font-mono text-xl font-extrabold text-emerald-300 tabular-nums sm:text-2xl">
-                    {spotlight.state === "pre"
-                      ? "VS"
-                      : `${spotlight.home.score} — ${spotlight.away.score}`}
+                <div className="text-center space-y-1">
+                  <div className="font-mono text-xl font-extrabold text-emerald-300 tabular-nums sm:text-2xl flex items-center justify-center gap-1.5">
+                    {spotlight.state === "pre" ? (
+                      "VS"
+                    ) : (
+                      <>
+                        <NumberFlow value={Number(spotlight.home.score) || 0} />
+                        <span>—</span>
+                        <NumberFlow value={Number(spotlight.away.score) || 0} />
+                      </>
+                    )}
+                  </div>
+                  <div className="h-1.5 w-28 mx-auto flex overflow-hidden rounded-full bg-white/10">
+                    <div className="bg-emerald-400 transition-all duration-500" style={{ width: `${spotlight.ai.homeWinProb}%` }} />
+                    <div className="bg-zinc-400 transition-all duration-500" style={{ width: `${spotlight.ai.drawProb}%` }} />
+                    <div className="bg-violet-400 transition-all duration-500" style={{ width: `${spotlight.ai.awayWinProb}%` }} />
                   </div>
                   <div className="font-mono text-[9px] font-bold text-cyan-300">
                     AI PICK: {topPick}
@@ -721,7 +733,7 @@ export function GenZSportsSection({
 
           {/* Timeline + League Filter Pills */}
           <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex gap-1 overflow-x-auto pb-0.5 font-mono text-[9px]">
+            <div className="flex flex-wrap gap-1 pb-0.5 font-sans text-[11px] font-medium">
               {LEAGUE_TABS.map((l) => (
                 <button
                   key={l}
@@ -927,7 +939,7 @@ export function GenZSportsSection({
       {/* STANDINGS TABLE VIEW */}
       {view === "STANDINGS" && (
         <div className="flex flex-1 flex-col min-h-0 space-y-2">
-          <div className="flex gap-1 overflow-x-auto font-mono text-[9px]">
+          <div className="flex flex-wrap gap-1 font-sans text-[11px] font-medium">
             {(["EPL", "LA LIGA", "UCL", "SERIE A", "NPFL"] as const).map((lg) => (
               <button
                 key={lg}
