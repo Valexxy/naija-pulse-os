@@ -1,6 +1,7 @@
 "use client";
 
 import { Car, AlertTriangle, Clock, MapPin, TrendingUp, RotateCcw, Navigation, BellRing, Route } from "lucide-react";
+import NumberFlow from "@number-flow/react";
 import { useEffect, useState } from "react";
 import { TrafficRoad } from "./LiveNigeriaMap";
 
@@ -284,15 +285,15 @@ export function TrafficTrackerPanel({
         <div className="grid grid-cols-3 gap-1.5">
           <div className="min-w-0 rounded-lg bg-rose-500/15 border border-rose-500/30 p-2">
             <div className="truncate text-[7px] text-rose-300">HOLD-UP</div>
-            <div className="text-[14px] font-bold text-rose-200 tabular-nums">{trafficStats.holdUpPct}%</div>
+            <div className="text-[14px] font-bold text-rose-200 tabular-nums"><NumberFlow value={trafficStats.holdUpPct} />%</div>
           </div>
           <div className="min-w-0 rounded-lg bg-amber-500/15 border border-amber-500/30 p-2">
             <div className="truncate text-[7px] text-amber-300">AVG SPD</div>
-            <div className="text-[14px] font-bold text-amber-200 tabular-nums">{trafficStats.avgSpeedKmh} km/h</div>
+            <div className="text-[14px] font-bold text-amber-200 tabular-nums"><NumberFlow value={trafficStats.avgSpeedKmh} /> km/h</div>
           </div>
           <div className="min-w-0 rounded-lg bg-cyan-500/15 border border-cyan-500/30 p-2">
             <div className="truncate text-[7px] text-cyan-300">ROADS</div>
-            <div className="text-[14px] font-bold text-cyan-200 tabular-nums">{trafficStats.roads}</div>
+            <div className="text-[14px] font-bold text-cyan-200 tabular-nums"><NumberFlow value={trafficStats.roads} /></div>
           </div>
         </div>
 

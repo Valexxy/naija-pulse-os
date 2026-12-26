@@ -2,8 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react";
 import confetti from "canvas-confetti";
+import NumberFlow from "@number-flow/react";
+import { toast } from "sonner";
 import { motion } from "motion/react";
-import { CheckCircle2, Flame, Gamepad2, Sparkles, Trophy, Users, Zap } from "lucide-react";
+import { CheckCircle2, Flame, Gamepad2, Sparkles, Trophy, Users, Zap, ArrowUpDown } from "lucide-react";
+import {
+  createColumnHelper,
+  flexRender,
+  getCoreRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type SortingState,
+} from "@tanstack/react-table";
 import { useAuth, useGeo } from "@/contexts";
 import { awardServerXp, getRankInfo, getWatClock } from "@/lib/xp-engine";
 import { GroundTruthGameModal } from "./GroundTruthGameModal";
@@ -63,6 +73,44 @@ export function XpAndGamesArena() {
   const [triviaIdx, setTriviaIdx] = useState(0);
   const [quizChoice, setQuizChoice] = useState<number | null>(null);
   const [loadingTrivia, setLoadingTrivia] = useState(false);
+  const [lbSorting, setLbSorting] = useState<SortingState>([{ id: "xp", desc: true }]);
+
+  const lbColumnHelper = useMemo(() => createColumnHelper<LeaderboardEntry>(), []);
+  const lbColumns = useMemo(
+    () => [
+      lbColumnHelper.accessor("handle", {
+        header: "Scout",
+        cell: (info) => (
+          <span className="font-sans text-xs font-semibold text-white">
+            <span className="font-mono text-amber-300 mr-1">#{info.row.index + 1}</span>
+            {info.getValue()}
+          </span>
+        ),
+      }),
+      lbColumnHelper.accessor("town", {
+        header: "Area",
+        cell: (info) => <span className="text-[11px] text-zinc-400">{info.getValue()}</span>,
+      }),
+      lbColumnHelper.accessor("xp", {
+        header: "XP",
+        cell: (info) => (
+          <span className="font-mono text-[11px] font-bold text-emerald-300 tabular-nums">
+            {info.getValue().toLocaleString()} XP
+          </span>
+        ),
+      }),
+    ],
+    [lbColumnHelper]
+  );
+
+  const lbTable = useReactTable({
+    data: leaderboard,
+    columns: lbColumns,
+    state: { sorting: lbSorting },
+    onSortingChange: setLbSorting,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+  });
 
   const trivia = triviaList[triviaIdx % triviaList.length] || FALLBACK_TRIVIA[0];
 
@@ -176,6 +224,7 @@ export function XpAndGamesArena() {
       const res = await awardServerXp(`trivia:${trivia.id}`, correct ? 35 : 10, { state, town });
       if (res.user) {
         setUser(res.user);
+        toast.success(correct ? "+35 XP banked!" : "+10 XP participation banked!");
         void loadLeaderboard();
       }
     } else if (!user) {
@@ -215,7 +264,7 @@ export function XpAndGamesArena() {
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="rounded-2xl border border-amber-500/40 bg-gradient-to-br from-slate-950 via-amber-950/15 to-fuchsia-950/20 p-3.5 space-y-3 shadow-xl"
+      className="bento-card rounded-3xl p-4 space-y-3.5"
     >
       {/* Top XP + Rank + Game Launcher Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
@@ -226,8 +275,8 @@ export function XpAndGamesArena() {
             <span className="rounded-full bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-[9px] text-amber-200">
               <Flame className="inline h-3 w-3 mr-0.5" /> {user?.streak ?? 1}D STREAK
             </span>
-            <span className={`rounded-full bg-slate-900 border border-white/10 px-2 py-0.5 text-[9px] ${rank.colorClass}`}>
-              {rank.badge} {rank.title} · {user?.xp ?? 0} XP
+            <span className={`rounded-full bg-slate-900 border border-white/10 px-2 py-0.5 text-[9px] tabular-nums ${rank.colorClass}`}>
+              {rank.badge} {rank.title} · <NumberFlow value={user?.xp ?? 0} /> XP
             </span>
           </div>
           <p className="text-[10px] text-slate-400 mt-0.5">
@@ -387,43 +436,56 @@ export function XpAndGamesArena() {
           )}
         </div>
 
-        {/* 3. Live Scouts Leaderboard */}
-        <div className="rounded-xl border border-cyan-500/30 bg-slate-950/85 p-3 lg:col-span-4 space-y-2">
-          <div className="flex items-center justify-between font-mono text-[10px] font-bold text-cyan-300 uppercase">
-            <span className="inline-flex items-center gap-1">
-              <Users className="h-3.5 w-3.5" />
-              SCOUTS LEADERBOARD
+        {/* 3. Live Scouts Leaderboard (TanStack Table) */}
+        <div className="min-w-0 rounded-2xl border border-white/10 bg-zinc-950/75 p-3 lg:col-span-4 space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold text-white">
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5 text-emerald-400" />
+              Scouts Leaderboard
             </span>
-            <span className="inline-flex items-center gap-0.5 text-[8px] text-emerald-300">
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-300">
               <Zap className="h-2.5 w-2.5" /> LIVE
             </span>
           </div>
-          <div className="space-y-1 font-mono text-[10px]">
-            {leaderboard.length === 0 ? (
-              <p className="text-center text-[9px] text-slate-500 py-4">
-                Sign in &amp; complete a mission or game to claim #1!
-              </p>
-            ) : (
-              leaderboard.slice(0, 5).map((lb, idx) => {
-                const tier = getRankInfo(lb.xp).badge;
-                return (
-                  <div
-                    key={`${lb.handle}-${idx}`}
-                    className="flex items-center justify-between rounded-md bg-slate-900/80 px-2 py-1"
-                  >
-                    <span className="truncate text-slate-200">
-                      <strong className="text-amber-300">#{idx + 1}</strong> {lb.handle}{" "}
-                      <span className="text-[8px] text-slate-400">({lb.town})</span>
-                    </span>
-                    <span className="shrink-0 flex items-center gap-1">
-                      <span className="rounded bg-cyan-500/15 px-1 py-0.5 text-[8px] text-cyan-300">{tier}</span>
-                      <strong className="text-emerald-300">{lb.xp} XP</strong>
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </div>
+          {leaderboard.length === 0 ? (
+            <p className="text-center text-xs text-zinc-500 py-4">
+              Sign in &amp; complete a mission or game to claim #1!
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  {lbTable.getHeaderGroups().map((hg) => (
+                    <tr key={hg.id} className="border-b border-white/10 text-[10px] font-medium text-zinc-400">
+                      {hg.headers.map((header) => (
+                        <th key={header.id} className="py-1.5 pr-2">
+                          <button
+                            type="button"
+                            onClick={header.column.getToggleSortingHandler()}
+                            className="inline-flex items-center gap-1 hover:text-white transition"
+                          >
+                            {flexRender(header.column.columnDef.header, header.getContext())}
+                            <ArrowUpDown className="h-2.5 w-2.5 opacity-60" />
+                          </button>
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {lbTable.getRowModel().rows.slice(0, 6).map((row) => (
+                    <tr key={row.id} className="hover:bg-white/5 transition">
+                      {row.getVisibleCells().map((cell) => (
+                        <td key={cell.id} className="py-1.5 pr-2">
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
     </motion.div>

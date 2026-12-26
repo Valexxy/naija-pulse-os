@@ -4,7 +4,7 @@ export interface SearchableItem {
   id: string;
   title: string;
   subtitle?: string;
-  category: "state" | "business" | "emergency" | "radio" | "news" | "music" | "movie" | "command";
+  category: "state" | "business" | "emergency" | "radio" | "news" | "music" | "movie" | "command" | "function";
   location?: string;
   tags?: string[];
   action?: () => void;
