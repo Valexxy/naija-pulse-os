@@ -2,7 +2,7 @@
 
 import Hls from "hls.js";
 import { get as idbGet, set as idbSet } from "idb-keyval";
-import { AlertCircle, Circle, Download, ExternalLink, Film, Globe, Loader2, Maximize2, Pause, Play, Search, SkipForward, Square, Trash2, Trophy, Tv, Upload, X } from "lucide-react";
+import { AlertCircle, Circle, Download, ExternalLink, Film, Globe, Loader2, Maximize2, Pause, Play, RotateCcw, RotateCw, Search, SkipForward, Square, Trash2, Trophy, Tv, Upload, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ReaderTarget } from "./InAppReaderModal";
@@ -199,6 +199,8 @@ export function GenZVideoSection({
   );
   const [offlineUrls, setOfflineUrls] = useState<Record<string, boolean>>({});
   const [isPaused, setIsPaused] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
   const [isRecording, setIsRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
   const [offlineClips, setOfflineClips] = useState<
@@ -695,33 +697,24 @@ export function GenZVideoSection({
         </div>
       </div>
 
-      {/* 16:9 Cinema TV Display (Mux Media Chrome Player) */}
+      {/* 16:9 Cinema TV Display (Native Controls + Always-Visible Cinema Control Bar) */}
       <div className="relative overflow-hidden rounded-2xl border border-cyan-500/35 bg-black shadow-2xl">
         {activeTv ? (
           <>
-            <div className="relative aspect-video max-h-52 w-full bg-black">
-              <media-controller className="h-full w-full block">
-                <video
-                  ref={videoRef}
-                  slot="media"
-                  playsInline
-                  crossOrigin="anonymous"
-                  onPause={() => setIsPaused(true)}
-                  onPlay={() => setIsPaused(false)}
-                  className="h-full w-full object-contain"
-                />
-                <media-control-bar className="w-full bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 py-1">
-                  <media-play-button />
-                  <media-seek-backward-button seekoffset="10" />
-                  <media-seek-forward-button seekoffset="10" />
-                  <media-time-range />
-                  <media-time-display showduration />
-                  <media-mute-button />
-                  <media-volume-range />
-                  <media-pip-button />
-                  <media-fullscreen-button />
-                </media-control-bar>
-              </media-controller>
+            <div className="relative aspect-video max-h-64 sm:max-h-80 w-full bg-black">
+              <video
+                ref={videoRef}
+                controls
+                playsInline
+                crossOrigin="anonymous"
+                onPause={() => setIsPaused(true)}
+                onPlay={() => setIsPaused(false)}
+                onVolumeChange={(e) => {
+                  setIsMuted(e.currentTarget.muted);
+                  setVolume(e.currentTarget.volume);
+                }}
+                className="h-full w-full object-contain"
+              />
               {tvState === "BUFFERING" && (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/65 font-mono text-xs text-cyan-300">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -753,37 +746,99 @@ export function GenZVideoSection({
                 </div>
               )}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950 px-3 py-1.5 font-mono text-[10px]">
-              <span className="text-cyan-300 truncate">
-                📺 {activeTv.name} ({activeTv.country}) · {isPaused ? "PAUSED (BUFFERING)" : tvState}
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col gap-2 bg-slate-950 px-3 py-2 font-mono text-[10px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-cyan-300 truncate">
+                  📺 {activeTv.name} ({activeTv.country}) · {isPaused ? "PAUSED" : tvState}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = videoRef.current;
+                      if (!v) return;
+                      v.muted = !v.muted;
+                      setIsMuted(v.muted);
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 p-1 text-slate-200 hover:text-white"
+                    title={isMuted ? "Unmute" : "Mute"}
+                  >
+                    {isMuted || volume === 0 ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5 text-cyan-300" />}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={isMuted ? 0 : volume}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      const v = videoRef.current;
+                      if (v) {
+                        v.volume = val;
+                        v.muted = val === 0;
+                      }
+                      setVolume(val);
+                      setIsMuted(val === 0);
+                    }}
+                    aria-label="TV volume"
+                    className="h-1.5 w-14 sm:w-20 cursor-pointer accent-cyan-400"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const v = videoRef.current;
+                    if (v && Number.isFinite(v.currentTime)) {
+                      v.currentTime = Math.max(0, v.currentTime - 10);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 hover:bg-slate-800"
+                  title="Seek back 10s"
+                >
+                  <RotateCcw className="h-3 w-3" /> -10s
+                </button>
                 <button
                   type="button"
                   onClick={togglePausePlay}
-                  className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-cyan-200 hover:bg-cyan-500/25"
+                  className="inline-flex items-center gap-1 rounded border border-cyan-500/45 bg-cyan-500/15 px-2.5 py-1 font-bold text-cyan-200 hover:bg-cyan-500/25"
                 >
                   {isPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-                  {isPaused ? "RESUME" : "PAUSE"}
+                  {isPaused ? "PLAY" : "PAUSE"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const v = videoRef.current;
+                    if (v && Number.isFinite(v.currentTime)) {
+                      v.currentTime = v.currentTime + 10;
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 hover:bg-slate-800"
+                  title="Seek forward 10s"
+                >
+                  <RotateCw className="h-3 w-3" /> +10s
                 </button>
                 {activeTv.country !== "OFFLINE" && (
                   <button
                     type="button"
                     onClick={isRecording ? stopDvrRecording : startDvrRecording}
-                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-bold transition ${
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-bold transition ${
                       isRecording
                         ? "border-rose-400 bg-rose-500/25 text-rose-200 animate-pulse"
                         : "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
                     }`}
                   >
                     {isRecording ? <Square className="h-2.5 w-2.5 fill-current" /> : <Circle className="h-2.5 w-2.5 fill-rose-500 text-rose-500" />}
-                    {isRecording ? `STOP (${recSeconds}s)` : "RECORD OFFLINE"}
+                    {isRecording ? `STOP (${recSeconds}s)` : "REC"}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => videoRef.current?.requestPictureInPicture?.().catch(() => {})}
-                  className="inline-flex items-center gap-1 text-cyan-300 hover:text-white"
+                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-cyan-300 hover:text-white"
                   title="Pop out mini floating video"
                 >
                   PIP
@@ -791,7 +846,7 @@ export function GenZVideoSection({
                 <button
                   type="button"
                   onClick={() => videoRef.current?.requestFullscreen?.()}
-                  className="inline-flex items-center gap-1 text-slate-300 hover:text-white"
+                  className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200 hover:text-white"
                 >
                   <Maximize2 className="h-3 w-3" />
                   FULL
@@ -799,7 +854,7 @@ export function GenZVideoSection({
                 <button
                   type="button"
                   onClick={nextTvChannel}
-                  className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-cyan-200 hover:bg-cyan-500/25"
+                  className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2 py-1 text-cyan-200 hover:bg-cyan-500/25"
                   title="Switch to next working TV channel"
                 >
                   <SkipForward className="h-3 w-3" /> NEXT
@@ -807,7 +862,7 @@ export function GenZVideoSection({
                 <button
                   type="button"
                   onClick={closeTv}
-                  className="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 font-bold text-rose-200 hover:bg-rose-500/30"
+                  className="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/15 px-2 py-1 font-bold text-rose-200 hover:bg-rose-500/30"
                 >
                   <X className="h-3 w-3" /> CLOSE
                 </button>

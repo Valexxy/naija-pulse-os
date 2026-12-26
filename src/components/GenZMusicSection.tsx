@@ -140,6 +140,8 @@ export function GenZMusicSection({
     "IDLE" | "BUFFERING" | "ON_AIR" | "ERROR"
   >("IDLE");
   const [radioMuted, setRadioMuted] = useState(false);
+  const [radioPaused, setRadioPaused] = useState(false);
+  const [audioVolume, setAudioVolume] = useState(1);
 
   const [playingTrack, setPlayingTrack] = useState<DynamicTrack | null>(null);
   const [fullYoutubeId, setFullYoutubeId] = useState<string | null>(null);
@@ -531,7 +533,7 @@ export function GenZMusicSection({
 
       {playingTrack && (
         <div className="mb-3 rounded-xl border border-fuchsia-500/40 bg-slate-950/90 p-2.5 shadow-lg">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
               {playingTrack.cover ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -539,7 +541,7 @@ export function GenZMusicSection({
               ) : (
                 <Disc3 className={`h-10 w-10 shrink-0 text-fuchsia-400 ${trackPlaying ? "animate-spin" : ""}`} />
               )}
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate text-xs font-bold text-white">{playingTrack.title}</span>
                   {playingTrack.releaseDate && (
@@ -554,7 +556,7 @@ export function GenZMusicSection({
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               <button type="button" onClick={() => skipTrack(-1)} className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-300 hover:text-white" title="Previous track">
                 <SkipBack className="h-3.5 w-3.5" />
               </button>
@@ -568,7 +570,41 @@ export function GenZMusicSection({
                 <Repeat className="h-3.5 w-3.5" />
               </button>
               <button type="button" onClick={() => setTrackMuted((m) => !m)} className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-300 hover:text-white" title="Mute">
-                {trackMuted ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5" />}
+                {trackMuted || audioVolume === 0 ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5" />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={trackMuted ? 0 : audioVolume}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (audioRef.current) {
+                    audioRef.current.volume = val;
+                    audioRef.current.muted = val === 0;
+                  }
+                  setAudioVolume(val);
+                  setTrackMuted(val === 0);
+                }}
+                aria-label="Music volume"
+                className="h-1.5 w-14 sm:w-20 cursor-pointer accent-fuchsia-400"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (audioRef.current) {
+                    audioRef.current.pause();
+                    audioRef.current.removeAttribute("src");
+                    audioRef.current.load();
+                  }
+                  setPlayingTrack(null);
+                  setTrackPlaying(false);
+                }}
+                className="rounded-lg border border-rose-500/40 bg-rose-500/15 p-1.5 text-rose-300 hover:bg-rose-500/30"
+                title="Close player"
+              >
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
@@ -1152,7 +1188,7 @@ export function GenZMusicSection({
         <div className="flex flex-1 flex-col min-h-0 space-y-2">
           <div className="rounded-xl border border-emerald-500/35 bg-[#060a15] p-2.5">
             {activeRadio ? (
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   {radioState === "BUFFERING" ? (
                     <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-300" />
@@ -1166,7 +1202,7 @@ export function GenZMusicSection({
                       <span className="truncate font-sans text-xs font-semibold text-white">
                         {activeRadio.name}
                       </span>
-                      {radioState === "ON_AIR" && (
+                      {radioState === "ON_AIR" && !radioPaused && (
                         <span className="inline-flex items-end gap-0.5 h-3" aria-hidden="true">
                           <span className="w-0.5 h-1.5 bg-emerald-400 animate-pulse rounded-full" />
                           <span className="w-0.5 h-3 bg-emerald-300 animate-bounce rounded-full" />
@@ -1175,7 +1211,7 @@ export function GenZMusicSection({
                         </span>
                       )}
                       <span className="font-mono text-[10px] text-emerald-300">
-                        {radioState === "ON_AIR" ? "Live" : radioState}
+                        {radioPaused ? "Paused" : radioState === "ON_AIR" ? "Live" : radioState}
                       </span>
                     </div>
                     <p className="truncate font-sans text-[11px] text-zinc-400">
@@ -1183,21 +1219,40 @@ export function GenZMusicSection({
                     </p>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex flex-wrap shrink-0 items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
-                      if (!audioRef.current) return;
-                      audioRef.current.muted = !radioMuted;
-                      setRadioMuted((m) => !m);
+                      if (filteredRadio.length === 0) return;
+                      const idx = filteredRadio.findIndex((r) => r.id === activeRadio.id);
+                      const prev = filteredRadio[(idx - 1 + filteredRadio.length) % filteredRadio.length];
+                      if (prev) {
+                        setRadioPaused(false);
+                        toggleRadio(prev);
+                      }
                     }}
-                    className="rounded-lg border border-slate-700 bg-slate-900 p-1.5"
+                    className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:text-white"
+                    title="Previous radio station"
                   >
-                    {radioMuted ? (
-                      <VolumeX className="h-3.5 w-3.5 text-rose-400" />
-                    ) : (
-                      <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
-                    )}
+                    <SkipBack className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = audioRef.current;
+                      if (!el) return;
+                      if (el.paused) {
+                        el.play().catch(() => {});
+                        setRadioPaused(false);
+                      } else {
+                        el.pause();
+                        setRadioPaused(true);
+                      }
+                    }}
+                    className="rounded-lg border border-emerald-400/60 bg-emerald-500/20 p-1.5 text-emerald-200 hover:bg-emerald-500/35"
+                    title={radioPaused ? "Play radio" : "Pause radio"}
+                  >
+                    {radioPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
                   </button>
                   <button
                     type="button"
@@ -1205,7 +1260,10 @@ export function GenZMusicSection({
                       if (filteredRadio.length === 0) return;
                       const idx = filteredRadio.findIndex((r) => r.id === activeRadio.id);
                       const next = filteredRadio[(idx + 1) % filteredRadio.length];
-                      if (next) toggleRadio(next);
+                      if (next) {
+                        setRadioPaused(false);
+                        toggleRadio(next);
+                      }
                     }}
                     className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 font-mono text-[9px] font-bold text-cyan-200 hover:bg-cyan-500/30"
                     title="Switch to next radio station"
@@ -1214,7 +1272,44 @@ export function GenZMusicSection({
                   </button>
                   <button
                     type="button"
-                    onClick={() => toggleRadio(activeRadio)}
+                    onClick={() => {
+                      if (!audioRef.current) return;
+                      audioRef.current.muted = !radioMuted;
+                      setRadioMuted((m) => !m);
+                    }}
+                    className="rounded-lg border border-slate-700 bg-slate-900 p-1.5"
+                    title={radioMuted ? "Unmute" : "Mute"}
+                  >
+                    {radioMuted || audioVolume === 0 ? (
+                      <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+                    ) : (
+                      <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                    )}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={radioMuted ? 0 : audioVolume}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (audioRef.current) {
+                        audioRef.current.volume = val;
+                        audioRef.current.muted = val === 0;
+                      }
+                      setAudioVolume(val);
+                      setRadioMuted(val === 0);
+                    }}
+                    aria-label="Radio volume"
+                    className="h-1.5 w-14 sm:w-20 cursor-pointer accent-emerald-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRadioPaused(false);
+                      toggleRadio(activeRadio);
+                    }}
                     className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 py-1 font-mono text-[9px] font-bold text-rose-300 hover:bg-rose-500/30"
                   >
                     <X className="h-3 w-3" /> CLOSE
