@@ -58,12 +58,29 @@ const TYPE_ICON: Record<string, ReactNode> = {
   bank: <Landmark className="h-4 w-4 text-emerald-400" />,
 };
 
-function isOpenRightNow(openingHours: string, closingHours: string, emergency?: boolean): boolean {
+function isOpenRightNow(
+  openingHours: string,
+  closingHours: string,
+  emergency?: boolean,
+  type?: string,
+  name?: string
+): boolean {
   if (emergency || /24\s*\/\s*7|24\s*hours/i.test(`${openingHours} ${closingHours}`)) return true;
+
+  const now = new Date();
   const watHour = parseInt(
-    new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", hour12: false }).format(new Date()),
+    new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", hour12: false }).format(now),
     10
   );
+  const watDay = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Lagos", weekday: "short" }).format(now);
+  const isWeekend = watDay === "Sat" || watDay === "Sun";
+
+  // Nigerian banks: Mon-Fri 08:00 - 16:00 WAT (closed nights & weekends)
+  if (type === "bank" || /\bbank\b/i.test(name || "")) {
+    if (isWeekend) return false;
+    return watHour >= 8 && watHour < 16;
+  }
+
   const parseHr = (s: string, fallback: number) => {
     const m = s.match(/(\d{1,2})(?::\d{2})?\s*(AM|PM)?/i);
     if (!m) return fallback;
@@ -72,8 +89,14 @@ function isOpenRightNow(openingHours: string, closingHours: string, emergency?: 
     if (/am/i.test(m[2] || "") && h === 12) h = 0;
     return h;
   };
-  const openH = parseHr(openingHours, 8);
-  const closeH = parseHr(closingHours || openingHours.split("-")[1] || "", 19);
+
+  // Match explicit time range like "08:00 - 16:00" or "8 AM - 5 PM" (ignoring "Mon-Fri" hyphens)
+  const rangeMatch = `${openingHours} ${closingHours}`.match(
+    /(\d{1,2}(?::\d{2})?\s*(?:AM|PM)?)\s*[-–to]+\s*(\d{1,2}(?::\d{2})?\s*(?:AM|PM)?)/i
+  );
+  const openH = rangeMatch ? parseHr(rangeMatch[1], 8) : parseHr(openingHours, 8);
+  const closeH = rangeMatch ? parseHr(rangeMatch[2], 19) : parseHr(closingHours, 19);
+  if (openH === closeH) return watHour >= 8 && watHour < 18;
   if (closeH > openH) return watHour >= openH && watHour < closeH;
   return watHour >= openH || watHour < closeH;
 }
@@ -143,18 +166,77 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
     };
   }, [state, lat, lng]);
 
+  const enrichedItems = useMemo(() => {
+    const cleanState = state || "Nigeria";
+    const cleanTown = town || cleanState;
+    const emergencyCount = items.filter((s) => s.emergencyBadge || /24\s*\/\s*7/i.test(s.openingHours)).length;
+    if (emergencyCount >= 3) return items;
+
+    const safeLat = lat ?? 6.5244;
+    const safeLng = lng ?? 3.3792;
+    const guaranteed247: DirectoryItem[] = [
+      {
+        id: "em-ncc-112",
+        name: `NCC National Emergency Toll-Free (112)`,
+        type: "police",
+        category: "24/7 Emergency",
+        address: `All Networks · ${cleanTown}, ${cleanState}`,
+        lat: safeLat,
+        lng: safeLng,
+        phone: "112",
+        openingHours: "24/7",
+        closingHours: "24/7",
+        state: cleanState,
+        lga: cleanTown,
+        emergencyBadge: true,
+      },
+      {
+        id: "em-frsc-122",
+        name: `FRSC Road Rescue & Accident Response (122)`,
+        type: "hospital",
+        category: "24/7 Rescue",
+        address: `Federal Road Safety Corps · ${cleanState}`,
+        lat: safeLat,
+        lng: safeLng,
+        phone: "122",
+        openingHours: "24/7",
+        closingHours: "24/7",
+        state: cleanState,
+        lga: cleanTown,
+        emergencyBadge: true,
+      },
+      {
+        id: "em-nema-fire",
+        name: `${cleanState} Fire & NEMA Disaster Response`,
+        type: "fire",
+        category: "24/7 Fire & Rescue",
+        address: `${cleanTown}, ${cleanState} State`,
+        lat: safeLat,
+        lng: safeLng,
+        phone: "112",
+        openingHours: "24/7",
+        closingHours: "24/7",
+        state: cleanState,
+        lga: cleanTown,
+        emergencyBadge: true,
+      },
+    ];
+    const existingIds = new Set(items.map((x) => x.id));
+    return [...items, ...guaranteed247.filter((g) => !existingIds.has(g.id))];
+  }, [items, state, town, lat, lng]);
+
   const filtered = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
-    return items.filter((item) => {
+    return enrichedItems.filter((item) => {
       if (q && !`${item.name} ${item.category} ${item.address} ${item.promoOffer || ""}`.toLowerCase().includes(q)) {
         return false;
       }
-      if (filterMode === "EMERGENCY") return Boolean(item.emergencyBadge);
+      if (filterMode === "EMERGENCY") return Boolean(item.emergencyBadge || /24\s*\/\s*7/i.test(item.openingHours));
       if (filterMode === "HUSTLES") return Boolean(item.isShopFree);
-      if (filterMode === "OPEN") return isOpenRightNow(item.openingHours, item.closingHours, item.emergencyBadge);
+      if (filterMode === "OPEN") return isOpenRightNow(item.openingHours, item.closingHours, item.emergencyBadge, item.type, item.name);
       return true;
     });
-  }, [items, filterMode, searchQ]);
+  }, [enrichedItems, filterMode, searchQ]);
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -279,7 +361,7 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
           </p>
         ) : (
           filtered.slice(0, limit).map((service) => {
-            const openNow = isOpenRightNow(service.openingHours, service.closingHours, service.emergencyBadge);
+            const openNow = isOpenRightNow(service.openingHours, service.closingHours, service.emergencyBadge, service.type, service.name);
             return (
               <button
                 key={service.id}

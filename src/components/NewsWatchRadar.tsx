@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { Bell, RefreshCw, Clock3, ChevronDown, ChevronUp, BookOpen } from "lucide-react";
+import { Bell, RefreshCw, Clock3, ChevronDown, ChevronUp, BookOpen, ExternalLink } from "lucide-react";
 import type { NewsIntelItem, SocialTrendItem } from "@/lib/types";
 import type { ReaderTarget } from "./InAppReaderModal";
 import { EmojiReactionBar } from "./EmojiReactionBar";
@@ -61,6 +61,28 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
   const [expanded, setExpanded] = useState(false);
   const [sectionCollapsed, setSectionCollapsed] = useState(false);
   const [openArticleIds, setOpenArticleIds] = useState<Record<string, boolean>>({});
+  const [fullBodyCache, setFullBodyCache] = useState<Record<string, string>>({});
+  const [loadingFullId, setLoadingFullId] = useState<string | null>(null);
+
+  const toggleExpandStory = async (n: NewsIntelItem) => {
+    const nextOpen = !openArticleIds[n.id];
+    setOpenArticleIds((prev) => ({ ...prev, [n.id]: nextOpen }));
+    if (nextOpen && (!n.fullContent || n.fullContent.length < 350) && !fullBodyCache[n.id]) {
+      setLoadingFullId(n.id);
+      try {
+        const res = await fetch(`/api/read?url=${encodeURIComponent(n.link)}`);
+        if (res.ok) {
+          const d = (await res.json()) as { textContent?: string; content?: string; excerpt?: string };
+          const full = (d.textContent || d.excerpt || "").replace(/\s+/g, " ").trim();
+          if (full.length > 100) {
+            setFullBodyCache((prev) => ({ ...prev, [n.id]: full }));
+          }
+        }
+      } catch {} finally {
+        setLoadingFullId((cur) => (cur === n.id ? null : cur));
+      }
+    }
+  };
 
   const loadIntl = useCallback(async () => {
     try {
@@ -234,7 +256,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
       <>
 
       {/* Region (Nigeria / International), Niche & Date/Backdate Filters */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[9px]">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 font-sans text-xs">
         <div className="flex flex-wrap items-center gap-1">
           {(["NIGERIA", "INTERNATIONAL"] as const).map((r) => (
             <button
@@ -244,14 +266,14 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                 setRegionScope(r);
                 if (r === "INTERNATIONAL" && intlNews.length === 0) void loadIntl();
               }}
-              className={`rounded-lg px-2 py-1 font-bold ${
-                regionScope === r ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50" : "border border-slate-800 bg-slate-950 text-slate-400"
+              className={`rounded-xl px-2.5 py-1 font-medium transition ${
+                regionScope === r ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/50" : "border border-white/10 bg-white/5 text-zinc-400 hover:text-white"
               }`}
             >
-              {r === "NIGERIA" ? "🇳🇬 NIGERIA" : "🌍 INTERNATIONAL"}
+              {r === "NIGERIA" ? "🇳🇬 Nigeria" : "🌍 International"}
             </button>
           ))}
-          <span className="mx-1 h-3.5 w-px bg-slate-800" />
+          <span className="mx-1 h-3.5 w-px bg-white/10" />
           {(["ALL", "BREAKING", "BUSINESS", "TECH", "SPORTS", "GIST", "HUSTLE", "HEALTH", "FX", "WAVE"] as const).map((c) => (
             <button
               key={c}
@@ -262,11 +284,11 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                   void loadTopic(c, regionScope);
                 }
               }}
-              className={`rounded-lg px-2 py-1 font-bold ${
-                niche === c ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/40" : "text-slate-400 hover:text-white"
+              className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                niche === c ? "bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40" : "text-zinc-400 hover:text-white"
               }`}
             >
-              {c}
+              {c === "ALL" ? "All" : c[0] + c.slice(1).toLowerCase()}
             </button>
           ))}
         </div>
@@ -277,17 +299,17 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
               key={d}
               type="button"
               onClick={() => setDateFilter(d)}
-              className={`rounded-lg px-2 py-1 font-bold ${
-                dateFilter === d ? "bg-amber-500/25 text-amber-200" : "border border-slate-800 bg-slate-950 text-slate-400"
+              className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                dateFilter === d ? "bg-amber-500/20 text-amber-200" : "border border-white/10 bg-white/5 text-zinc-400 hover:text-white"
               }`}
             >
-              {d}
+              {d === "ALL" ? "All Dates" : d[0] + d.slice(1).toLowerCase()}
             </button>
           ))}
         </div>
       </div>
 
-      <div className={`grid grid-cols-1 gap-2.5 md:grid-cols-2 ${expanded ? "max-h-[420px] overflow-y-auto pr-1" : ""}`}>
+      <div className="max-h-[460px] overflow-y-auto pr-1 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
         {items.length === 0 && (
           <div className="col-span-full rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-center">
             <p className="text-[10px] text-slate-400">
@@ -299,9 +321,15 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
         {items.map((n) => {
           const isToday = now - new Date(n.publishedAt).getTime() <= 24 * 60 * 60 * 1000;
           const isCardExpanded = Boolean(openArticleIds[n.id]);
-          const bodyPreview = n.fullContent
-            ? n.fullContent.split(/\n+/).slice(0, 3).join("\n\n")
-            : n.pidginSummary;
+          const cleanSummary = (n.pidginSummary || "")
+            .replace(/\s*Read More:\s*https?:\/\/\S+/gi, "")
+            .replace(/\.\.\.\s*$/, "")
+            .trim();
+          const bodyPreview =
+            fullBodyCache[n.id] ||
+            (n.fullContent && n.fullContent.length >= 250
+              ? n.fullContent.split(/\n+/).slice(0, 6).join("\n\n")
+              : cleanSummary);
           return (
             <motion.article
               key={n.id}
@@ -358,22 +386,22 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
 
                 <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2 text-[8px] font-mono text-slate-400">
-                    <span className="font-bold text-cyan-400">{n.source}</span>
+                    <span className="font-bold text-cyan-400">Source: {n.source}</span>
                     <span suppressHydrationWarning>{timeLabel(n.publishedAt)}</span>
                   </div>
                   <h4 className="mt-1 line-clamp-2 text-[13px] font-bold leading-snug text-white group-hover:text-cyan-200 transition">
                     {n.title}
                   </h4>
-                  <p className="mt-1 line-clamp-3 text-[10px] leading-relaxed text-slate-300">
-                    {n.pidginSummary}
+                  <p className="mt-1 line-clamp-3 text-[11px] leading-relaxed text-slate-300">
+                    {cleanSummary}
                   </p>
                 </div>
               </div>
 
-              {/* Collapsible Full Content Preview */}
+              {/* Collapsible Full Content Preview (Readability Complete Gist) */}
               {isCardExpanded && (
-                <div className="rounded-xl border border-white/10 bg-slate-900/75 p-2.5 text-[10px] leading-relaxed text-slate-200 whitespace-pre-line max-h-48 overflow-y-auto">
-                  {bodyPreview}
+                <div className="rounded-xl border border-white/10 bg-slate-900/75 p-3 font-sans text-xs leading-relaxed text-slate-200 whitespace-pre-line max-h-56 overflow-y-auto">
+                  {loadingFullId === n.id ? "Extracting complete story via Readability..." : bodyPreview}
                 </div>
               )}
 
@@ -383,9 +411,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() =>
-                        setOpenArticleIds((prev) => ({ ...prev, [n.id]: !isCardExpanded }))
-                      }
+                      onClick={() => void toggleExpandStory(n)}
                       className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 font-mono text-[8px] font-bold text-cyan-200 hover:bg-cyan-500/25"
                     >
                       {isCardExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
@@ -408,6 +434,15 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                     >
                       <BookOpen className="h-2.5 w-2.5" /> FULL READER
                     </button>
+                    <a
+                      href={n.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[8px] font-bold text-slate-200 hover:bg-white/15"
+                    >
+                      <ExternalLink className="h-2.5 w-2.5" /> {n.source}
+                    </a>
                   </div>
                   <ShareCardButton
                     compact

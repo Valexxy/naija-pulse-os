@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, Lock, Scale, ShieldAlert, ShieldCheck, Trash2, X } from "lucide-react";
 
@@ -15,6 +15,10 @@ export function PrivacyAndComplianceModal({
 }) {
   const [tab, setTab] = useState<"privacy" | "ncc" | "security" | "public">(initialTab);
   const [wiped, setWiped] = useState(false);
+
+  useEffect(() => {
+    if (open) setTab(initialTab);
+  }, [initialTab, open]);
 
   if (!open || typeof document === "undefined") return null;
 
@@ -93,8 +97,8 @@ export function PrivacyAndComplianceModal({
         {tab === "privacy" && (
           <div className="space-y-3 text-[11px] text-slate-200 leading-relaxed">
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
-              <strong className="text-emerald-300">Nigeria Data Protection Act (NDPA 2023) Alignment:</strong>{" "}
-              Naija Pulse OS never exposes your raw GPS coordinates to other users — proximity uses H3 hexagonal zones and rotating hourly pseudonyms unless you sign in and opt in.
+              <strong className="text-emerald-300">Nigeria Data Protection Act (NDPA 2023) &amp; Global GDPR Alignment:</strong>{" "}
+              Naija Pulse OS never exposes your raw GPS coordinates to other users — proximity uses H3 hexagonal zones and rotating hourly pseudonyms unless you sign in and opt in. You retain full right of access, portability (JSON export), and erasure.
             </div>
             <p className="text-slate-300">
               You have full control over your browser-stored Day Planner, device ID, and preferences:
@@ -123,12 +127,12 @@ export function PrivacyAndComplianceModal({
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 flex items-start gap-2">
               <Scale className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
               <div>
-                <strong className="text-amber-300">NCC Telecom &amp; Emergency Compliance:</strong>{" "}
-                National toll-free emergency code <strong>112</strong> (NCC) and <strong>122</strong> (FRSC) are prioritized at the top of the platform alongside verified state Police/Fire lines.
+                <strong className="text-amber-300">NCC Telecom, Nigerian Copyright Act 2022 &amp; DMCA Compliance:</strong>{" "}
+                National toll-free emergency code <strong>112</strong> (NCC) and <strong>122</strong> (FRSC) are prioritized at the top of the platform alongside verified state Police/Fire lines. All news &amp; job listings carry explicit publisher attribution and direct original links under fair-dealing / Berne / DMCA standards.
               </div>
             </div>
             <p className="text-slate-300">
-              All Radio &amp; TV streams are publicly indexed broadcasts (Radio Browser, Radio Garden, IPTV-org, official station portals) played directly in-app with attribution.
+              All Radio, TV &amp; Media streams come exclusively from verified public/licensed directories (Radio Browser, IPTV-org, Audius, Deezer previews, Internet Archive, TMDB official trailers) — zero pirated or unauthorized rebroadcasts.
             </p>
           </div>
         )}
@@ -155,9 +159,9 @@ export function PrivacyAndComplianceModal({
             <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-3 flex items-start gap-2">
               <ShieldAlert className="h-4 w-4 text-cyan-300 shrink-0 mt-0.5" />
               <div>
-                <strong className="text-cyan-300">Public Content &amp; Open-Source Attribution:</strong>
+                <strong className="text-cyan-300">Verified Sources, Job Safety &amp; Global Legal Standards:</strong>
                 <p className="mt-1 text-slate-300">
-                  Geospatial &amp; routing powered by <strong>OpenStreetMap</strong>, <strong>OSRM</strong>, <strong>Turf.js</strong>, and <strong>H3-js</strong>. News articles are verified via <strong>Mozilla Readability</strong> with full source attribution. Media streams use <strong>Audius</strong>, <strong>Deezer</strong>, <strong>Internet Archive</strong>, and <strong>HLS.js</strong>.
+                  Geospatial &amp; routing powered by <strong>OpenStreetMap</strong>, <strong>OSRM</strong>, <strong>Turf.js</strong>, and <strong>H3-js</strong>. News articles are verified via <strong>Mozilla Readability</strong> with explicit publisher attribution and original links. Remote &amp; Nigerian job boards (<strong>RemoteOK</strong>, <strong>Remotive</strong>, <strong>Arbeitnow</strong>, verified Nigerian portals) include direct apply links &amp; Scam-Shield checks — never pay any fee to apply for a job. Media streams use <strong>Audius</strong>, <strong>Deezer</strong>, <strong>Internet Archive</strong>, and <strong>HLS.js</strong> in compliance with Nigerian Cybercrimes Act 2015/2024, Nigerian Copyright Act 2022, NDPA 2023, and GDPR/DMCA.
                 </p>
               </div>
             </div>

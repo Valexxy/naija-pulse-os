@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
+import { useDropzone } from "react-dropzone";
 import { motion, AnimatePresence } from "motion/react";
 import confetti from "canvas-confetti";
 import {
@@ -406,6 +407,41 @@ export function PresencePulse() {
     setDropError("Select an image or short MP4/WebM video.");
   };
 
+  const onDropMedia = useCallback(async (acceptedFiles: File[]) => {
+    const file = acceptedFiles[0];
+    if (!file) return;
+    setDropError(null);
+    if (file.type.startsWith("image/")) {
+      try {
+        const compressed = await compressImageToDataUrl(file);
+        setDropMediaType("image");
+        setDropMediaUrl(compressed);
+      } catch {
+        setDropError("Could not process image.");
+      }
+      return;
+    }
+    if (file.type.startsWith("video/")) {
+      if (file.size > 2_500_000) {
+        setDropError("Video must be under 2.5 MB for instant live sync.");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        setDropMediaType("video");
+        setDropMediaUrl(String(reader.result));
+      };
+      reader.readAsDataURL(file);
+    }
+  }, []);
+
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop: (files) => void onDropMedia(files),
+    accept: { "image/*": [], "video/*": [] },
+    maxFiles: 1,
+    noClick: true,
+  });
+
   const handleAiPolish = async () => {
     if (!dropText.trim() || aiPolishing) return;
     setAiPolishing(true);
@@ -772,12 +808,12 @@ export function PresencePulse() {
         animate={{ opacity: 1, y: 0 }}
         className="rounded-xl border border-cyan-500/35 bg-gradient-to-r from-slate-900/95 via-sky-950/60 to-fuchsia-950/40 p-3 shadow-lg"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500/30 to-fuchsia-500/30 border border-cyan-400/40">
               <Sparkles className="h-4 w-4 text-cyan-300" />
             </span>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-cyan-300">
                 <span>AI AREA PULSE · {town.toUpperCase()}, {activeState.toUpperCase()}</span>
                 {dropsData?.telemetry?.nepaOnPct !== null && dropsData?.telemetry?.nepaOnPct !== undefined && (
@@ -794,12 +830,12 @@ export function PresencePulse() {
                   📸 {dropsData?.telemetry?.drops24h ?? 0} DROPS (24H)
                 </span>
               </div>
-              <p className="mt-0.5 text-[11px] text-slate-200 leading-snug">
+              <p className="mt-1 text-xs text-slate-200 leading-relaxed">
                 {dropsData?.aiPulse || `Syncing live AI street pulse for ${town}, ${activeState}...`}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-slate-950/75 px-2.5 py-1.5 font-mono text-[9px]">
+          <div className="flex w-fit shrink-0 items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-slate-950/75 px-2.5 py-1.5 font-mono text-[9px]">
             <span className="text-cyan-300 font-bold">
               {user ? `@${user.username.replace(/^@+/, "")}` : data?.myAlias || "YOU"}
             </span>
@@ -954,11 +990,21 @@ export function PresencePulse() {
         ))}
       </div>
 
-      {/* Drop Status, Picture & Video Composer */}
-      <div className="rounded-xl border border-fuchsia-500/30 bg-slate-950/80 p-2.5 space-y-2">
+      {/* Drop Status, Picture & Video Composer (React Dropzone) */}
+      <div
+        {...getRootProps()}
+        className={`rounded-2xl border p-3 space-y-2.5 transition ${
+          isDragActive
+            ? "border-emerald-400 bg-emerald-500/10"
+            : "border-white/10 bg-zinc-950/75"
+        }`}
+      >
+        <input {...getInputProps()} />
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <span className="font-mono text-[9px] font-bold uppercase text-fuchsia-300">
-            📸 DROP LIVE STATUS, PHOTO OR VIDEO ({town}, {activeState})
+          <span className="font-sans text-xs font-semibold text-white">
+            {isDragActive
+              ? "Drop photo or video here..."
+              : `Drop live status, photo or video (${town}, ${activeState})`}
           </span>
           <div className="flex flex-wrap gap-1">
             {DROP_TAGS.map((t) => (
