@@ -2,7 +2,7 @@ name: Keep Render Alive
 
 on:
   schedule:
-    - cron: "*/14 * * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 jobs:
@@ -10,4 +10,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Ping Render health endpoint
-        run: curl -fsS https://naija-pulse-os.onrender.com/api/health || true
+        run: curl -fsS --max-time 45 --retry 2 https://naija-pulse-os.onrender.com/api/health || true
+      - name: Warm Render home route
+        run: curl -fsS -o /dev/null --max-time 45 https://naija-pulse-os.onrender.com/ || true

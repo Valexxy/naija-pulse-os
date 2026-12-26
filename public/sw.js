@@ -1,13 +1,20 @@
-// Service Worker for Web Push Notifications & Off-Site Reminders
-// Pure JS (no TypeScript annotations or process.env) so browsers register cleanly.
+// Service Worker for Offline-First PWA Caching & Web Push Notifications
+// Pure JS so browsers register cleanly in both development and production.
 
-const CACHE_NAME = "naija-pulse-v2";
+const CACHE_NAME = "naija-pulse-offline-v3";
+const PRECACHE_URLS = ["/", "/offline", "/icon.svg", "/manifest.webmanifest"];
+const OFFLINE_API_PATHS = [
+  "/api/emergency-numbers",
+  "/api/opportunities",
+  "/api/proverbs",
+  "/api/daily-facts",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(["/", "/icon.svg"]).catch(() => {}))
+      .then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
   );
   self.skipWaiting();
 });
@@ -24,6 +31,60 @@ self.addEventListener("activate", (event) => {
     )
   );
   self.clients.claim();
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Stale-while-revalidate for Next.js static assets
+  if (url.pathname.startsWith("/_next/static/") || /\.(svg|png|ico|woff2?)$/i.test(url.pathname)) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        const fetched = fetch(req)
+          .then((res) => {
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+            }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || fetched;
+      })
+    );
+    return;
+  }
+
+  // Network-first with offline cache fallback for pages & offline-critical APIs
+  const isNav = req.mode === "navigate";
+  const isOfflineApi = OFFLINE_API_PATHS.some((p) => url.pathname.startsWith(p));
+  if (isNav || isOfflineApi) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(async () => {
+          const cached = await caches.match(req);
+          if (cached) return cached;
+          if (isNav) {
+            const offlinePage = await caches.match("/offline");
+            if (offlinePage) return offlinePage;
+          }
+          return new Response(JSON.stringify({ ok: false, offline: true }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          });
+        })
+    );
+  }
 });
 
 // Push event - show notification even when user is not on the website
