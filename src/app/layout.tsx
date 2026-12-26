@@ -17,6 +17,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
+  viewportFit: "cover",
 };
 
 export const metadata: Metadata = {
@@ -45,7 +46,7 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
-      <body className="min-h-full bg-telemetry-grid font-sans text-slate-100 selection:bg-emerald-500/30 selection:text-emerald-200">
+      <body className="min-h-full bg-telemetry-grid font-sans text-slate-100 touch-manipulation selection:bg-emerald-500/30 selection:text-emerald-200">
         {children}
       </body>
     </html>

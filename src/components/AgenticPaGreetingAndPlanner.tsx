@@ -3,6 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import confetti from "canvas-confetti";
+import NumberFlow from "@number-flow/react";
+import { toast } from "sonner";
+import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import {
   AlarmClock,
   BellRing,
@@ -11,6 +16,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  GripVertical,
   Mic,
   MicOff,
   Plus,
@@ -25,6 +31,9 @@ import { useAuth, useGeo, useNotifications } from "@/contexts";
 import { awardServerXp } from "@/lib/xp-engine";
 import { triggerBackgroundNotification } from "@/lib/media-session-lock";
 import { ShareCardButton } from "./SocialShareCard";
+import { SmartSchedulerModal } from "./SmartSchedulerModal";
+import { TwoNeuralOrb } from "./ui/TwoNeuralOrb";
+import { SmartTooltip } from "./ui/SmartTooltip";
 
 export interface PlannerTask {
   id: string;
@@ -63,6 +72,85 @@ function getWatNowMinutes(clock: string): number {
   return h * 60 + m;
 }
 
+function SortablePlannerItem({
+  task,
+  isLate,
+  onToggle,
+  onDelete,
+}: {
+  task: PlannerTask;
+  isLate: boolean;
+  onToggle: () => void;
+  onDelete: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.6 : 1,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 font-mono text-[10px] ${
+        task.done
+          ? "border-emerald-500/30 bg-emerald-500/10 text-slate-400 line-through"
+          : isLate
+            ? "border-rose-500/60 bg-rose-500/15 text-rose-100"
+            : "border-slate-800 bg-slate-900/80 text-white"
+      }`}
+    >
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        className="cursor-grab active:cursor-grabbing text-slate-500 hover:text-amber-300 shrink-0 touch-none"
+        title="Drag to reorder"
+      >
+        <GripVertical className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex items-center gap-2 min-w-0 text-left flex-1"
+      >
+        <CheckCircle2
+          className={`h-4 w-4 shrink-0 ${
+            task.done ? "text-emerald-400" : isLate ? "text-rose-400 animate-pulse" : "text-slate-500"
+          }`}
+        />
+        <div className="min-w-0">
+          <div className="truncate font-bold">{task.title}</div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[8px] text-slate-400">
+            <span className="inline-flex items-center gap-0.5 text-cyan-300">
+              <Clock className="h-2.5 w-2.5" /> {task.time} WAT
+            </span>
+            <span>· {task.category}</span>
+            <span className="inline-flex items-center gap-0.5 text-amber-300">
+              <BellRing className="h-2.5 w-2.5" /> -{task.notifyBeforeMin}m
+            </span>
+            {isLate && (
+              <span className="rounded bg-rose-500/30 px-1 text-rose-200 font-bold">
+                LATE / NOT ON TIME
+              </span>
+            )}
+          </div>
+        </div>
+      </button>
+      <button
+        type="button"
+        onClick={onDelete}
+        className="rounded p-1 text-slate-500 hover:bg-rose-500/20 hover:text-rose-300"
+        title="Delete task"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
 export function AgenticPaGreetingAndPlanner({
   lagosClock,
   lang,
@@ -99,9 +187,25 @@ export function AgenticPaGreetingAndPlanner({
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [chatOpen, setChatOpen] = useState(true);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const dndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+
+  const handleTaskDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const oldIndex = tasks.findIndex((t) => t.id === active.id);
+    const newIndex = tasks.findIndex((t) => t.id === over.id);
+    if (oldIndex < 0 || newIndex < 0) return;
+    const reordered = arrayMove(tasks, oldIndex, newIndex);
+    setTasks(reordered);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(reordered));
+    } catch {}
+    toast.success("Task order updated");
+  };
 
   // Day Planner
   const [plannerOpen, setPlannerOpen] = useState(true);
+  const [showAllTasks, setShowAllTasks] = useState(false);
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
   const [newTitle, setNewTitle] = useState("");
   const [newTime, setNewTime] = useState("10:00");
@@ -608,62 +712,61 @@ export function AgenticPaGreetingAndPlanner({
   const progressPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
 
   return (
-    <section className="relative overflow-hidden rounded-3xl border border-cyan-400/30 bg-[radial-gradient(circle_at_12%_0%,rgba(6,182,212,0.14),transparent_42%),radial-gradient(circle_at_88%_100%,rgba(217,70,239,0.12),transparent_45%),linear-gradient(165deg,rgba(7,12,24,0.96)_0%,rgba(3,7,15,0.98)_100%)] p-4 sm:p-5 shadow-[0_24px_64px_-24px_rgba(6,182,212,0.45)] backdrop-blur-2xl space-y-3.5">
+    <section className="bento-card relative overflow-hidden rounded-3xl p-4 sm:p-6 space-y-4">
       {/* Executive Digital Twin Top Row */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-start gap-3 min-w-0">
-          {/* Animated Neural Core Orb */}
-          <div className="relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-cyan-400 via-fuchsia-500 to-emerald-400 p-[2px] shadow-[0_0_24px_rgba(34,211,238,0.45)]">
-            <div className="flex h-full w-full items-center justify-center rounded-[14px] bg-slate-950">
-              <Sparkles className="h-4 w-4 text-cyan-300 animate-pulse" />
-            </div>
-            <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-slate-950 bg-emerald-400" />
-          </div>
+        <div className="flex items-start gap-3.5 min-w-0">
+          <TwoNeuralOrb busy={paBusy} size={42} />
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-extrabold uppercase tracking-wider text-white">
-              <span className="bg-gradient-to-r from-emerald-300 via-cyan-300 to-fuchsia-300 bg-clip-text text-transparent">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-sans text-sm sm:text-base font-bold tracking-tight text-white">
                 {greetingHeadline}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-300">
-                <span className="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-400" />
-                DIGITAL TWIN
+              </h2>
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-sans text-[11px] font-medium text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                Digital Twin
               </span>
             </div>
-            <p className="mt-1 font-mono text-[11px] text-slate-300/90">
+            <p className="mt-0.5 font-sans text-xs text-zinc-400">
               {locationIntel
-                ? `📍 ${locationIntel.pinpoint ? `${locationIntel.pinpoint} · ` : ""}${town}, ${
+                ? `${locationIntel.pinpoint ? `${locationIntel.pinpoint} · ` : ""}${town}, ${
                     locationIntel.lga ? `${locationIntel.lga}, ` : ""
-                  }${state} (${locationIntel.lat.toFixed(5)}, ${locationIntel.lng.toFixed(5)}) · ${
-                    locationIntel.weather?.temperatureC ?? "--"
-                  }°C · AQI ${locationIntel.airQuality?.usAqi ?? "--"}`
-                : `📍 ${town} · ${cityFallback.temperatureC ?? 30}°C · Detecting exact street & building...`}
+                  }${state} · `
+                : `${town} · `}
+              <span className="font-mono tabular-nums text-zinc-300">
+                {locationIntel
+                  ? `${locationIntel.weather?.temperatureC ?? "--"}°C · AQI ${locationIntel.airQuality?.usAqi ?? "--"}`
+                  : `${cityFallback.temperatureC ?? 30}°C`}
+              </span>
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-          <button
-            type="button"
-            onClick={speakBriefing}
-            className="inline-flex items-center gap-1 rounded-xl border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1.5 font-bold text-cyan-200 hover:bg-cyan-500/25 transition"
-            title="Hear your PA morning/day briefing aloud"
-          >
-            <Volume2 className="h-3.5 w-3.5" /> SPEAK BRIEF
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              try {
-                confetti({ particleCount: 55, spread: 80, origin: { y: 0.35 } });
-              } catch {}
-            }}
-            className="rounded-xl border border-fuchsia-400/45 bg-gradient-to-r from-fuchsia-500/20 via-amber-500/20 to-emerald-500/20 px-2.5 py-1.5 font-extrabold text-amber-200 hover:scale-105 transition"
-            title={nextHoliday ? `Next Nigerian Holiday: ${nextHoliday.name} (${nextHoliday.date})` : "Nigerian Holiday Countdown"}
-          >
-            {nextHoliday
-              ? `🎉 ${nextHoliday.name}: ${nextHoliday.daysLeft === 0 ? "TODAY!" : `${nextHoliday.daysLeft}d left`}`
-              : "🎄 DETTY DEC 2026 🎉"}
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5 font-sans text-xs">
+          <SmartTooltip content="Hear your live morning/day briefing aloud">
+            <button
+              type="button"
+              onClick={speakBriefing}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 font-medium text-zinc-200 hover:bg-white/10 transition"
+            >
+              <Volume2 className="h-3.5 w-3.5 text-emerald-400" /> Brief
+            </button>
+          </SmartTooltip>
+          <SmartTooltip content={nextHoliday ? `Next Nigerian Holiday: ${nextHoliday.name} (${nextHoliday.date})` : "Nigerian Holiday Countdown"}>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  confetti({ particleCount: 45, spread: 70, origin: { y: 0.35 } });
+                } catch {}
+              }}
+              className="rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 font-medium text-zinc-200 hover:bg-white/10 transition"
+            >
+              {nextHoliday
+                ? `${nextHoliday.name}: ${nextHoliday.daysLeft === 0 ? "Today" : `${nextHoliday.daysLeft}d`}`
+                : "Detty Dec"}
+            </button>
+          </SmartTooltip>
           <ShareCardButton
             compact
             payload={{
@@ -674,66 +777,66 @@ export function AgenticPaGreetingAndPlanner({
               location: `${town}, ${state}`,
             }}
           />
-          <span className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-emerald-200 tabular-nums">
-            💵 ₦{usdNgn.toLocaleString()}
-          </span>
-          <span className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 text-cyan-200 tabular-nums">
-            ✈ {flightsCount}
-          </span>
-          <span className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-amber-200 tabular-nums">
-            📰 {newsCount}
-          </span>
+          <div className="inline-flex items-center gap-2.5 rounded-xl border border-white/10 bg-zinc-900/80 px-3 py-1.5 font-mono text-[11px] text-zinc-300 tabular-nums">
+            <span className="text-emerald-300 font-semibold">₦<NumberFlow value={usdNgn} /></span>
+            <span className="text-zinc-600">·</span>
+            <span><NumberFlow value={flightsCount} /> air</span>
+            <span className="text-zinc-600">·</span>
+            <span><NumberFlow value={newsCount} /> news</span>
+          </div>
         </div>
       </div>
 
-      {/* World-Class Command Bar + Voice Mic */}
-      <div className="space-y-2">
+      {/* Command Bar + Voice Mic */}
+      <div className="space-y-2.5">
         <form onSubmit={(e) => void runPaCommand(e)} className="flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1 min-w-0">
-            <Sparkles className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fuchsia-400" />
+            <Sparkles className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-400" />
             <input
               type="text"
               value={paInput}
               onChange={(e) => setPaInput(e.target.value)}
-              placeholder={`Ask your Digital Twin anything in English or Pidgin...`}
-              className="w-full rounded-2xl border border-white/15 bg-slate-950/90 py-2.5 pl-10 pr-11 font-mono text-xs text-white shadow-inner placeholder:text-slate-500 focus:border-cyan-400/70 focus:outline-none"
+              placeholder="Ask your Digital Twin anything in English or Pidgin..."
+              className="w-full rounded-2xl border border-white/10 bg-zinc-950/85 py-2.5 pl-10 pr-11 font-sans text-sm text-white shadow-inner placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
             />
-            <button
-              type="button"
-              onClick={startVoiceInput}
-              className={`absolute right-2 top-1/2 -translate-y-1/2 rounded-xl p-1.5 transition ${
-                listening
-                  ? "bg-rose-500/30 text-rose-300 animate-pulse"
-                  : "text-slate-400 hover:bg-white/10 hover:text-cyan-300"
-              }`}
-              title={listening ? "Listening..." : "Speak to your AI PA"}
-            >
-              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            </button>
+            <SmartTooltip content={listening ? "Listening..." : "Speak to your AI PA"}>
+              <button
+                type="button"
+                onClick={startVoiceInput}
+                className={`absolute right-2 top-1/2 -translate-y-1/2 rounded-xl p-1.5 transition ${
+                  listening
+                    ? "bg-rose-500/25 text-rose-300"
+                    : "text-zinc-400 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
+            </SmartTooltip>
           </div>
-          <div className="flex flex-wrap gap-1.5 shrink-0">
+          <div className="flex flex-wrap gap-1.5 shrink-0 font-sans text-xs">
             <button
               type="submit"
               disabled={paBusy || !paInput.trim()}
-              className="inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-emerald-400 to-teal-400 px-4 py-2.5 font-mono text-[11px] font-extrabold text-slate-950 shadow-lg shadow-cyan-500/20 hover:brightness-110 disabled:opacity-45 transition"
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-white px-4 py-2.5 font-semibold text-zinc-950 hover:bg-zinc-200 disabled:opacity-45 transition"
             >
-              <Send className="h-3.5 w-3.5" /> {paBusy ? "THINKING..." : "ASK PA"}
+              <Send className="h-3.5 w-3.5" /> {paBusy ? "Thinking..." : "Ask"}
             </button>
-            <button
-              type="button"
-              onClick={() => setMemoryOpen((o) => !o)}
-              className="inline-flex items-center gap-1 rounded-2xl border border-fuchsia-400/35 bg-fuchsia-500/15 px-3 py-2.5 font-mono text-[10px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/25 transition"
-              title="View PA Long-Term Memory"
-            >
-              🧠 MEM ({memories.length})
-            </button>
+            <SmartTooltip content="View PA long-term memory">
+              <button
+                type="button"
+                onClick={() => setMemoryOpen((o) => !o)}
+                className="inline-flex items-center gap-1.5 rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5 font-medium text-zinc-200 hover:bg-white/10 transition"
+              >
+                Memory ({memories.length})
+              </button>
+            </SmartTooltip>
             <button
               type="button"
               onClick={() => setPlannerOpen((o) => !o)}
-              className="inline-flex items-center gap-1 rounded-2xl border border-amber-400/35 bg-amber-500/15 px-3 py-2.5 font-mono text-[10px] font-bold text-amber-200 hover:bg-amber-500/25 transition"
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5 font-medium text-zinc-200 hover:bg-white/10 transition"
             >
-              <CalendarClock className="h-3.5 w-3.5" />
-              PLANNER ({tasks.length})
+              <CalendarClock className="h-3.5 w-3.5 text-emerald-400" />
+              Planner ({tasks.length})
             </button>
           </div>
         </form>
@@ -818,11 +921,11 @@ export function AgenticPaGreetingAndPlanner({
 
       {/* Multi-Turn Digital Twin Chat Thread */}
       {chatOpen && (paHistory.length > 0 || paReply) && (
-        <div className="rounded-2xl border border-cyan-400/25 bg-slate-950/80 p-3 space-y-2.5">
-          <div className="flex items-center justify-between border-b border-white/10 pb-1.5 font-mono text-[10px]">
-            <span className="flex items-center gap-1.5 font-bold text-cyan-300">
-              <Sparkles className="h-3 w-3 text-fuchsia-400" />
-              DIGITAL TWIN CONVERSATION ({paHistory.length})
+        <div className="rounded-2xl border border-white/10 bg-zinc-950/75 p-3.5 space-y-2.5 backdrop-blur-xl">
+          <div className="flex items-center justify-between border-b border-white/10 pb-2 font-sans text-xs">
+            <span className="flex items-center gap-1.5 font-semibold text-cyan-300">
+              <Sparkles className="h-3.5 w-3.5 text-fuchsia-400" />
+              Digital Twin Conversation ({paHistory.length})
             </span>
             <div className="flex items-center gap-2">
               {paHistory.length > 0 && (
@@ -833,9 +936,9 @@ export function AgenticPaGreetingAndPlanner({
                     setPaReply(null);
                     setPaThought(null);
                   }}
-                  className="text-[9px] text-rose-300 hover:text-rose-200"
+                  className="text-[11px] text-rose-300 hover:text-rose-200"
                 >
-                  Clear Chat
+                  Clear
                 </button>
               )}
               <button
@@ -844,40 +947,40 @@ export function AgenticPaGreetingAndPlanner({
                   setChatOpen(false);
                   setPaReply(null);
                 }}
-                className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
 
-          <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+          <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
             {paHistory.slice(-6).map((msg, idx) => (
               <div
                 key={`${msg.role}-${idx}`}
                 className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
               >
                 <div
-                  className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-3 py-2 font-mono text-[11px] leading-relaxed ${
+                  className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-3.5 py-2.5 font-sans text-xs leading-relaxed ${
                     msg.role === "user"
-                      ? "bg-cyan-500/20 border border-cyan-400/35 text-cyan-50"
-                      : "bg-white/5 border border-fuchsia-400/25 text-slate-100"
+                      ? "bg-cyan-500/15 border border-cyan-400/30 text-cyan-50"
+                      : "bg-white/5 border border-white/10 text-zinc-100"
                   }`}
                 >
                   <div className="whitespace-pre-line">{msg.text.replace(/\*\*/g, "")}</div>
                   {msg.role === "pa" && (
-                    <div className="mt-1.5 flex items-center gap-2 border-t border-white/10 pt-1 text-[9px] text-slate-400">
+                    <div className="mt-1.5 flex items-center gap-3 border-t border-white/10 pt-1.5 text-[11px] text-zinc-400">
                       <button
                         type="button"
                         onClick={() => speakText(msg.text)}
-                        className="inline-flex items-center gap-1 hover:text-cyan-300"
+                        className="inline-flex items-center gap-1 hover:text-cyan-300 transition"
                       >
                         <Volume2 className="h-3 w-3" /> Speak
                       </button>
                       <button
                         type="button"
                         onClick={() => copyText(msg.text, idx)}
-                        className="inline-flex items-center gap-1 hover:text-emerald-300"
+                        className="inline-flex items-center gap-1 hover:text-emerald-300 transition"
                       >
                         {copiedIdx === idx ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                         {copiedIdx === idx ? "Copied" : "Copy"}
@@ -889,8 +992,8 @@ export function AgenticPaGreetingAndPlanner({
             ))}
             {paBusy && paReply && (
               <div className="flex justify-start">
-                <div className="max-w-[92%] sm:max-w-[85%] rounded-2xl border border-fuchsia-400/40 bg-fuchsia-500/10 px-3 py-2 font-mono text-[11px] text-fuchsia-100">
-                  {paThought && <div className="mb-1 text-[9px] text-cyan-300/80 italic">⚡ {paThought}</div>}
+                <div className="max-w-[92%] sm:max-w-[85%] rounded-2xl border border-fuchsia-400/35 bg-fuchsia-500/10 px-3.5 py-2.5 font-sans text-xs text-fuchsia-100">
+                  {paThought && <div className="mb-1 text-[11px] text-cyan-300/80 italic">{paThought}</div>}
                   <div className="whitespace-pre-line">{paReply}</div>
                 </div>
               </div>
@@ -900,29 +1003,47 @@ export function AgenticPaGreetingAndPlanner({
         </div>
       )}
 
-      {/* Upgraded Smart Day Planner */}
+      {/* Calm, Uncluttered Smart Day Planner (Initial 4 Tasks, 4-Col Bento, Scrollable) */}
       {plannerOpen && (
-        <div className="rounded-2xl border border-amber-500/25 bg-slate-950/85 p-3.5 space-y-3">
+        <div className="rounded-2xl border border-white/10 bg-zinc-950/75 p-3.5 space-y-3 backdrop-blur-xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase text-amber-300">
+            <div className="flex flex-wrap items-center gap-2 font-sans text-xs font-semibold text-white">
               <AlarmClock className="h-4 w-4 text-amber-400" />
-              <span>SMART DAY PLANNER · {doneCount}/{tasks.length}</span>
-              <span className="rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[8px] text-emerald-300">
-                🔔 AUTO LATE ALERTS
+              <span>Smart Day Planner · {doneCount}/{tasks.length}</span>
+              <span className="rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                Auto Alerts
               </span>
             </div>
-            <button
-              type="button"
-              disabled={aiPlanning}
-              onClick={() => void aiAutoPlanDay()}
-              className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-fuchsia-500/25 to-cyan-500/25 border border-fuchsia-400/40 px-3 py-1.5 font-mono text-[9px] font-bold text-fuchsia-200 hover:opacity-90 transition"
-            >
-              <Wand2 className="h-3 w-3" /> {aiPlanning ? "PLANNING..." : "AI AUTO-PLAN MY DAY"}
-            </button>
+            <div className="flex items-center gap-1.5">
+              {tasks.length > 4 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllTasks((s) => !s)}
+                  className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 font-sans text-[11px] font-medium text-zinc-300 hover:text-white transition"
+                >
+                  {showAllTasks ? "Show 4" : `All (${tasks.length})`}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event("np:open-scheduler"))}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-1 font-sans text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 transition"
+              >
+                <AlarmClock className="h-3.5 w-3.5" /> Calendar &amp; Alarms
+              </button>
+              <button
+                type="button"
+                disabled={aiPlanning}
+                onClick={() => void aiAutoPlanDay()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-400/35 bg-fuchsia-500/15 px-3 py-1 font-sans text-[11px] font-semibold text-fuchsia-200 hover:bg-fuchsia-500/25 transition"
+              >
+                <Wand2 className="h-3.5 w-3.5" /> {aiPlanning ? "Planning..." : "AI Plan Day"}
+              </button>
+            </div>
           </div>
 
           {tasks.length > 0 && (
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-amber-400 via-emerald-400 to-cyan-400 transition-all duration-500"
                 style={{ width: `${progressPct}%` }}
@@ -930,119 +1051,79 @@ export function AgenticPaGreetingAndPlanner({
             </div>
           )}
 
-          {/* Spacious Responsive Add Task Row */}
-          <form onSubmit={addTask} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-12 font-mono text-[10px]">
+          {/* Sleek Single-Bar Add Task */}
+          <form onSubmit={addTask} className="flex flex-wrap items-center gap-1.5 font-sans text-xs">
             <input
               type="text"
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
               placeholder="Add task (e.g. Deliver order, Call client)..."
-              className="sm:col-span-2 lg:col-span-5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              className="min-w-[180px] flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-white placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
             />
             <input
               type="time"
               value={newTime}
               onChange={(e) => setNewTime(e.target.value)}
-              className="lg:col-span-2 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-cyan-200"
+              className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 text-cyan-200"
             />
             <select
               value={newCat}
               onChange={(e) => setNewCat(e.target.value as PlannerTask["category"])}
-              className="lg:col-span-2 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-amber-200"
+              className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 text-amber-200"
             >
-              <option value="Hustle">💼 Hustle</option>
-              <option value="Transit">🚗 Transit</option>
-              <option value="Call">📞 Call</option>
-              <option value="Errand">🛒 Errand</option>
-              <option value="Self-Care">🌙 Chill</option>
+              <option value="Hustle">Hustle</option>
+              <option value="Transit">Transit</option>
+              <option value="Call">Call</option>
+              <option value="Errand">Errand</option>
+              <option value="Self-Care">Chill</option>
             </select>
             <select
               value={newNotifyMin}
               onChange={(e) => setNewNotifyMin(parseInt(e.target.value, 10) as 0 | 5 | 15)}
-              className="lg:col-span-2 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-emerald-200"
+              className="rounded-xl border border-white/10 bg-white/5 px-2 py-1.5 text-emerald-200"
               title="Notify me before"
             >
-              <option value={0}>🔔 Exact</option>
-              <option value={5}>🔔 -5m</option>
-              <option value={15}>🔔 -15m</option>
+              <option value={0}>Exact</option>
+              <option value={5}>-5m</option>
+              <option value={15}>-15m</option>
             </select>
             <button
               type="submit"
-              className="sm:col-span-2 lg:col-span-1 inline-flex items-center justify-center rounded-xl bg-amber-400 px-3 py-2 font-bold text-slate-950 hover:bg-amber-300 transition"
+              className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 font-semibold text-emerald-200 hover:bg-emerald-500/30 transition"
               title="Add to Day Planner"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-3.5 w-3.5" /> Add
             </button>
           </form>
 
-          {/* Task List */}
+          {/* Drag-and-Drop Sortable 4-Col Bento Task Grid (Scrollable, Initial 4) */}
           {tasks.length === 0 ? (
-            <p className="py-2 text-center font-mono text-[10px] text-slate-500">
-              No tasks yet — add one above or click <strong className="text-fuchsia-300">AI AUTO-PLAN MY DAY</strong>!
+            <p className="py-2 text-center font-sans text-xs text-zinc-500">
+              No tasks yet — add one above or click <strong className="text-fuchsia-300">AI Plan Day</strong>.
             </p>
           ) : (
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              <AnimatePresence>
-                {tasks.map((t) => {
-                  const isLate = !t.done && parseTimeToMinutes(t.time) < nowMins - 1;
-                  return (
-                    <motion.div
-                      key={t.id}
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 font-mono text-[10px] ${
-                        t.done
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-slate-400 line-through"
-                          : isLate
-                            ? "border-rose-500/60 bg-rose-500/15 text-rose-100"
-                            : "border-slate-800 bg-slate-900/80 text-white"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => void toggleDone(t.id)}
-                        className="flex items-center gap-2 min-w-0 text-left flex-1"
-                      >
-                        <CheckCircle2
-                          className={`h-4 w-4 shrink-0 ${
-                            t.done ? "text-emerald-400" : isLate ? "text-rose-400 animate-pulse" : "text-slate-500"
-                          }`}
-                        />
-                        <div className="min-w-0">
-                          <div className="truncate font-bold">{t.title}</div>
-                          <div className="flex flex-wrap items-center gap-1.5 text-[8px] text-slate-400">
-                            <span className="inline-flex items-center gap-0.5 text-cyan-300">
-                              <Clock className="h-2.5 w-2.5" /> {t.time} WAT
-                            </span>
-                            <span>· {t.category}</span>
-                            <span className="inline-flex items-center gap-0.5 text-amber-300">
-                              <BellRing className="h-2.5 w-2.5" /> -{t.notifyBeforeMin}m
-                            </span>
-                            {isLate && (
-                              <span className="rounded bg-rose-500/30 px-1 text-rose-200 font-bold">
-                                LATE / NOT ON TIME
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => deleteTask(t.id)}
-                        className="rounded p-1 text-slate-500 hover:bg-rose-500/20 hover:text-rose-300"
-                        title="Delete task"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </motion.div>
-                  );
-                })}
-              </AnimatePresence>
-            </div>
+            <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={handleTaskDragEnd}>
+              <SortableContext items={(showAllTasks ? tasks : tasks.slice(0, 4)).map((t) => t.id)} strategy={verticalListSortingStrategy}>
+                <div className="max-h-64 overflow-y-auto pr-1 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                  {(showAllTasks ? tasks : tasks.slice(0, 4)).map((t) => {
+                    const isLate = !t.done && parseTimeToMinutes(t.time) < nowMins - 1;
+                    return (
+                      <SortablePlannerItem
+                        key={t.id}
+                        task={t}
+                        isLate={isLate}
+                        onToggle={() => void toggleDone(t.id)}
+                        onDelete={() => deleteTask(t.id)}
+                      />
+                    );
+                  })}
+                </div>
+              </SortableContext>
+            </DndContext>
           )}
         </div>
       )}
+      <SmartSchedulerModal />
     </section>
   );
 }
