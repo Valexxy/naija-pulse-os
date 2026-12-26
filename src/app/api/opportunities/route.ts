@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { confirmForSection } from "@/lib/content-pipeline";
 import type { RemoteHustleItem } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -80,8 +81,26 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const confirmedItems = items.filter((it) =>
+    confirmForSection("OPPORTUNITIES", {
+      title: it.title,
+      summary: it.title,
+      url: it.link,
+      source: it.source,
+    }).ok
+  );
+
+  const confirmedJobs = remoteJobs.filter((j) =>
+    confirmForSection("JOBS", {
+      title: j.title,
+      summary: `${j.company} ${j.location} ${j.tags.join(" ")}`,
+      url: j.url,
+      source: j.source,
+    }).ok
+  );
+
   return NextResponse.json(
-    { items, remoteJobs },
+    { items: confirmedItems, remoteJobs: confirmedJobs },
     { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } }
   );
 }

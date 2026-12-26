@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cleanRssText, confirmForSection } from "@/lib/content-pipeline";
 import {
   fetchInternationalRssIntel,
   fetchNigeriaRssIntel,
@@ -50,14 +51,22 @@ export async function GET(req: Request) {
           const pubDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || "").trim();
           const source = (block.match(/<source[^>]*>([\s\S]*?)<\/source>/)?.[1] || "Google News").trim();
           if (title && link) {
+            const cleanTitle = cleanRssText(title).replace(/\s+-\s+[^-]+$/, "");
+            const check = confirmForSection("NEWS", {
+              title: cleanTitle,
+              summary: `${source} live update on ${q}.`,
+              url: link,
+              source,
+            });
+            if (!check.ok) continue;
             items.push({
               id: `topic-${q}-${idx}-${Date.now()}`,
-              title: title.replace(/\s+-\s+[^-]+$/, ""),
-              source,
+              title: check.title,
+              source: cleanRssText(source),
               category: q.toUpperCase(),
               publishedAt: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
               url: link,
-              pidginSummary: `${source} live update on ${q}.`,
+              pidginSummary: check.summary,
             });
             idx++;
           }
@@ -72,10 +81,19 @@ export async function GET(req: Request) {
     fetchNigeriaSocialTrends(),
   ]);
 
+  const confirmedNews = newsRes.news.filter((n) =>
+    confirmForSection("NEWS", {
+      title: n.title,
+      summary: n.pidginSummary,
+      url: n.link,
+      source: n.source,
+    }).ok
+  );
+
   return NextResponse.json({
     ok: true,
     scope,
-    news: newsRes.news,
+    news: confirmedNews,
     socialTrends: socialRes.trends,
     isLive: newsRes.isLive && socialRes.isLive,
   });

@@ -311,7 +311,7 @@ export async function GET(req: NextRequest) {
         durationMin: mins,
         cover: v.thumbnail_480_url || "",
         trailerUrl: "",
-        embedUrl: `https://www.dailymotion.com/embed/video/${v.id}?autoplay=1`,
+        embedUrl: `https://geo.dailymotion.com/player.html?video=${v.id}&autoplay=1`,
         summary:
           (v.description || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 150) ||
           `Stream recent ${label} ${isThriller ? "thriller" : "release"} in-app`,
@@ -364,7 +364,7 @@ export async function GET(req: NextRequest) {
         isThriller: /thriller|mystery|noir|crime|action|sci-fi/i.test(`${doc.title} ${desc || ""}`),
         cover: `https://archive.org/services/img/${doc.identifier}`,
         trailerUrl: "",
-        embedUrl: `https://archive.org/embed/${doc.identifier}?autoplay=1`,
+        embedUrl: `https://archive.org/embed/${doc.identifier}`,
         summary: (desc || "Free legal full-length feature film via Internet Archive.").replace(/<[^>]+>/g, " ").trim().slice(0, 160),
         releaseDate: String(doc.year || "Full Movie"),
         url: `https://archive.org/details/${doc.identifier}`,

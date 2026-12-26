@@ -44,8 +44,9 @@ function parseM3u(m3u: string, scope: "NAIJA" | "INTL", countryLabel: string): P
       const groupMatch = line.match(/group-title="([^"]*)"/);
       const commaIdx = line.lastIndexOf(",");
       const rawName = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : "Live TV";
-      // Skip explicitly marked offline/geo-blocked feeds before even probing
-      if (/not 24\/7|geo-blocked/i.test(rawName)) continue;
+      // Skip explicitly marked offline/geo-blocked feeds for international channels,
+      // but always preserve Nigerian (NAIJA) stations
+      if (scope !== "NAIJA" && /not 24\/7|geo-blocked/i.test(rawName)) continue;
 
       const nextUrl = lines[i + 1]?.trim();
       if (nextUrl && nextUrl.startsWith("http")) {
@@ -174,11 +175,30 @@ export async function GET() {
     newsTvRes,
     sportsTvRes,
     musicTvRes,
+    moviesTvRes,
+    inTvRes,
+    krTvRes,
+    cnTvRes,
+    hkTvRes,
+    aeTvRes,
+    saTvRes,
     ukTvRes,
     usTvRes,
+    caTvRes,
     ghTvRes,
     zaTvRes,
+    keTvRes,
     entTvRes,
+    comedyTvRes,
+    docuTvRes,
+    eduTvRes,
+    kidsTvRes,
+    lifestyleTvRes,
+    scienceTvRes,
+    bizTvRes,
+    faithTvRes,
+    cookingTvRes,
+    animeTvRes,
     musicRes,
     sports,
     edu,
@@ -186,7 +206,7 @@ export async function GET() {
     tech,
   ] = await Promise.allSettled([
     fetchRadioBrowser(
-      "/json/stations/search?countrycode=NG&lastcheckok=1&hidebroken=true&order=votes&reverse=true&limit=250"
+      "/json/stations/search?countrycode=NG&hidebroken=true&order=votes&reverse=true&limit=500"
     ),
     fetchRadioBrowser(
       "/json/stations/search?lastcheckok=1&hidebroken=true&order=clickcount&reverse=true&limit=2250"
@@ -206,10 +226,34 @@ export async function GET() {
     fetch("https://iptv-org.github.io/iptv/categories/music.m3u", {
       signal: AbortSignal.timeout(5000),
     }),
+    fetch("https://iptv-org.github.io/iptv/categories/movies.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/countries/in.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/countries/kr.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/countries/cn.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/countries/hk.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/countries/ae.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/countries/sa.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
     fetch("https://iptv-org.github.io/iptv/countries/uk.m3u", {
       signal: AbortSignal.timeout(5000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/us.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/countries/ca.m3u", {
       signal: AbortSignal.timeout(5000),
     }),
     fetch("https://iptv-org.github.io/iptv/countries/gh.m3u", {
@@ -218,7 +262,40 @@ export async function GET() {
     fetch("https://iptv-org.github.io/iptv/countries/za.m3u", {
       signal: AbortSignal.timeout(5000),
     }),
+    fetch("https://iptv-org.github.io/iptv/countries/ke.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
     fetch("https://iptv-org.github.io/iptv/categories/entertainment.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/categories/comedy.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/categories/documentary.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/categories/education.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/categories/kids.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/categories/lifestyle.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/categories/science.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/categories/business.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/categories/religious.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/categories/cooking.m3u", {
+      signal: AbortSignal.timeout(5000),
+    }),
+    fetch("https://iptv-org.github.io/iptv/categories/animation.m3u", {
       signal: AbortSignal.timeout(5000),
     }),
     fetch("https://itunes.apple.com/search?term=afrobeats&country=ng&media=music&entity=song&limit=16", {
@@ -341,6 +418,41 @@ export async function GET() {
       collectTv(parseM3u(await musicTvRes.value.text(), "INTL", "MUSIC"));
     } catch {}
   }
+  if (moviesTvRes.status === "fulfilled" && moviesTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await moviesTvRes.value.text(), "INTL", "MOVIES"));
+    } catch {}
+  }
+  if (inTvRes.status === "fulfilled" && inTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await inTvRes.value.text(), "INTL", "INDIA"));
+    } catch {}
+  }
+  if (krTvRes.status === "fulfilled" && krTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await krTvRes.value.text(), "INTL", "KOREA"));
+    } catch {}
+  }
+  if (cnTvRes.status === "fulfilled" && cnTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await cnTvRes.value.text(), "INTL", "CHINA"));
+    } catch {}
+  }
+  if (hkTvRes.status === "fulfilled" && hkTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await hkTvRes.value.text(), "INTL", "HONG KONG"));
+    } catch {}
+  }
+  if (aeTvRes.status === "fulfilled" && aeTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await aeTvRes.value.text(), "INTL", "UAE"));
+    } catch {}
+  }
+  if (saTvRes.status === "fulfilled" && saTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await saTvRes.value.text(), "INTL", "SAUDI"));
+    } catch {}
+  }
   if (ukTvRes.status === "fulfilled" && ukTvRes.value.ok) {
     try {
       collectTv(parseM3u(await ukTvRes.value.text(), "INTL", "UK"));
@@ -349,6 +461,11 @@ export async function GET() {
   if (usTvRes.status === "fulfilled" && usTvRes.value.ok) {
     try {
       collectTv(parseM3u(await usTvRes.value.text(), "INTL", "USA"));
+    } catch {}
+  }
+  if (caTvRes.status === "fulfilled" && caTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await caTvRes.value.text(), "INTL", "CANADA"));
     } catch {}
   }
   if (ghTvRes.status === "fulfilled" && ghTvRes.value.ok) {
@@ -361,9 +478,64 @@ export async function GET() {
       collectTv(parseM3u(await zaTvRes.value.text(), "INTL", "SOUTH AFRICA"));
     } catch {}
   }
+  if (keTvRes.status === "fulfilled" && keTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await keTvRes.value.text(), "INTL", "KENYA"));
+    } catch {}
+  }
   if (entTvRes.status === "fulfilled" && entTvRes.value.ok) {
     try {
       collectTv(parseM3u(await entTvRes.value.text(), "INTL", "ENTERTAINMENT"));
+    } catch {}
+  }
+  if (comedyTvRes.status === "fulfilled" && comedyTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await comedyTvRes.value.text(), "INTL", "COMEDY"));
+    } catch {}
+  }
+  if (docuTvRes.status === "fulfilled" && docuTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await docuTvRes.value.text(), "INTL", "DOCUMENTARY"));
+    } catch {}
+  }
+  if (eduTvRes.status === "fulfilled" && eduTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await eduTvRes.value.text(), "INTL", "EDUCATION"));
+    } catch {}
+  }
+  if (kidsTvRes.status === "fulfilled" && kidsTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await kidsTvRes.value.text(), "INTL", "KIDS"));
+    } catch {}
+  }
+  if (lifestyleTvRes.status === "fulfilled" && lifestyleTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await lifestyleTvRes.value.text(), "INTL", "LIFESTYLE"));
+    } catch {}
+  }
+  if (scienceTvRes.status === "fulfilled" && scienceTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await scienceTvRes.value.text(), "INTL", "SCIENCE"));
+    } catch {}
+  }
+  if (bizTvRes.status === "fulfilled" && bizTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await bizTvRes.value.text(), "INTL", "BUSINESS"));
+    } catch {}
+  }
+  if (faithTvRes.status === "fulfilled" && faithTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await faithTvRes.value.text(), "INTL", "FAITH"));
+    } catch {}
+  }
+  if (cookingTvRes.status === "fulfilled" && cookingTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await cookingTvRes.value.text(), "INTL", "COOKING"));
+    } catch {}
+  }
+  if (animeTvRes.status === "fulfilled" && animeTvRes.value.ok) {
+    try {
+      collectTv(parseM3u(await animeTvRes.value.text(), "INTL", "ANIMATION"));
     } catch {}
   }
   if (engTvRes.status === "fulfilled" && engTvRes.value.ok) {
@@ -384,10 +556,14 @@ export async function GET() {
     .filter((r): r is PromiseFulfilledResult<ParsedTv | null> => r.status === "fulfilled" && r.value !== null)
     .map((r) => r.value as ParsedTv);
   const activeUrls = new Set(activeTop.map((c) => c.url));
+  // Never drop any Nigerian (NAIJA) station or VERIFIED_LEGAL_TV even if server probe timed out
+  const naijaKeep = rawCandidates.filter((c) => c.scope === "NAIJA" && !activeUrls.has(c.url));
+  for (const n of naijaKeep) activeUrls.add(n.url);
   const verifiedLegalKeep = VERIFIED_LEGAL_TV.filter((v) => !activeUrls.has(v.url));
   for (const v of verifiedLegalKeep) activeUrls.add(v.url);
   const tvChannels: ParsedTv[] = [
     ...activeTop,
+    ...naijaKeep,
     ...verifiedLegalKeep,
     ...rawCandidates.slice(48).filter((c) => !activeUrls.has(c.url)),
   ];
@@ -438,7 +614,7 @@ export async function GET() {
 
   const data = {
     radioStations: sortedRadios.slice(0, 2500),
-    tvChannels: tvChannels.slice(0, 2500),
+    tvChannels: tvChannels.slice(0, 6000),
     topSongs,
     everyday: {
       sports: sports.status === "fulfilled" ? sports.value : [],
