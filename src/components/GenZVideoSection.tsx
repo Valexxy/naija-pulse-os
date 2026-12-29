@@ -341,8 +341,8 @@ export function GenZVideoSection({
   }, []);
 
   useEffect(() => {
-    const t = activeTown || activeState || "Onitsha";
-    const s = activeState || "Anambra";
+    const t = activeTown || activeState || "Nigeria";
+    const s = activeState || "Nigeria";
     fetch(`/api/local-media?town=${encodeURIComponent(t)}&state=${encodeURIComponent(s)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { tvStations?: TvChannelItem[] } | null) => {

@@ -49,7 +49,7 @@ interface LocalSocialPulseProps {
 }
 
 const PLATFORM_CONFIG = {
-  bluesky: { name: "Bluesky", color: "text-sky-400", icon: <Globe className="h-3 w-3" />, bg: "bg-sky-500/10 border-sky-500/20" },
+  bluesky: { name: "Open Microblog", color: "text-sky-400", icon: <Globe className="h-3 w-3" />, bg: "bg-sky-500/10 border-sky-500/20" },
   mastodon: { name: "Mastodon", color: "text-amber-400", icon: <Radio className="h-3 w-3" />, bg: "bg-amber-500/10 border-amber-500/20" },
   nostr: { name: "Nostr", color: "text-violet-400", icon: <Zap className="h-3 w-3" />, bg: "bg-violet-500/10 border-violet-500/20" },
   rss: { name: "Local RSS", color: "text-emerald-400", icon: <MessageSquare className="h-3 w-3" />, bg: "bg-emerald-500/10 border-emerald-500/20" },
@@ -173,7 +173,7 @@ export function LocalSocialPulse({ userCoordinate, activeState, activeTown, onOp
         <div className="mt-4 h-32 flex items-center justify-center">
           <div className="text-slate-400 text-center">
             <MessageSquare className="h-12 w-12 mx-auto mb-2 opacity-30" />
-            <p className="font-mono text-sm">Scanning Bluesky, Mastodon, Nostr & local feeds...</p>
+            <p className="font-mono text-sm">Scanning decentralized microblogs & local feeds...</p>
           </div>
         </div>
       </div>

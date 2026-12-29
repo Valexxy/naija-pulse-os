@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { CheckCircle2, XCircle, AlertTriangle, HelpCircle, ThumbsUp, ThumbsDown, RotateCcw, Send } from "lucide-react";
+import { CheckCircle2, XCircle, AlertTriangle, HelpCircle, ThumbsUp, ThumbsDown, RotateCcw, Send, Download } from "lucide-react";
 import { useGeo, useAuth } from "@/contexts";
 import { GroundTruthGameModal } from "./GroundTruthGameModal";
+import { SpeakButton } from "./SpeakButton";
 import { awardServerXp } from "@/lib/xp-engine";
 import { playUiSuccess, playUiTap } from "@/lib/ui-sounds";
 
@@ -19,6 +20,8 @@ interface Claim {
   denials: number;
   confidence: number;
   status: "verified" | "likely" | "disputed" | "unverified";
+  sourcePlatform?: string;
+  sourceUrl?: string;
 }
 
 const CATEGORY_EMOJI: Record<Claim["category"], string> = {
@@ -211,38 +214,18 @@ export function GroundTruthBoard() {
       )}
 
       <p className="mt-1.5 text-[9px] leading-relaxed text-slate-400">
-        Real ground reports from members on the spot. Confirm what&apos;s true,
-        dispute what&apos;s not — every voice is a rotating alias, one vote per hour.
+        Automated coordinate truth &amp; telemetry for {town || "your area"}. Click CONFIRM or DISPUTE to validate accuracy (one vote per hour).
       </p>
 
-      {/* Post Live Ground Truth Claim */}
-      <form onSubmit={(e) => void submitClaim(e)} className="mt-2.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-        <select
-          value={newCategory}
-          onChange={(e) => setNewCategory(e.target.value as Claim["category"])}
-          className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-amber-200"
+      <div className="mt-2 flex items-center justify-end">
+        <a
+          href={`/api/civic-intel?state=${encodeURIComponent(locationIntel?.state || "Nigeria")}&lga=${encodeURIComponent(locationIntel?.lga || "")}&town=${encodeURIComponent(town || "")}&lat=${locationIntel?.lat ?? 6.5244}&lng=${locationIntel?.lng ?? 3.3792}&format=csv`}
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 font-mono text-[9px] font-bold text-emerald-200 hover:bg-emerald-500/30"
+          title="Download NDPA-compliant Civic & Rural Intelligence CSV for Gov/NGO"
         >
-          <option value="road">🛣️ Road</option>
-          <option value="shop-status">🏪 NEPA/Shop</option>
-          <option value="price">💰 Fuel/Price</option>
-          <option value="safety">🚨 Safety</option>
-          <option value="event">📣 Event</option>
-        </select>
-        <input
-          type="text"
-          value={newText}
-          onChange={(e) => setNewText(e.target.value)}
-          placeholder={`Report live truth in ${town || "your area"}...`}
-          className="min-w-[140px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={submitting || newText.trim().length < 4}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1.5 font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-45"
-        >
-          <Send className="h-3 w-3" /> {submitting ? "..." : "REPORT"}
-        </button>
-      </form>
+          <Download className="h-3 w-3" /> EXPORT CIVIC CSV
+        </a>
+      </div>
 
       <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
         {claims.length === 0 && (
@@ -250,10 +233,15 @@ export function GroundTruthBoard() {
             No claims here yet — be the first to report the ground truth.
           </p>
         )}
-        {claims.slice(0, 6).map((c) => {
+        {claims
+          .filter((c) => !/pinterest|unmatch traffic|traffic to your blog|crypto signal/i.test(c.text || ""))
+          .slice(0, 6)
+          .map((c) => {
           const meta = STATUS_META[c.status];
           const total = c.confirmations + c.denials;
           const trustPct = Math.round(c.confidence * 100);
+          const mins = typeof c.firstSeenMinsAgo === "number" && Number.isFinite(c.firstSeenMinsAgo) ? c.firstSeenMinsAgo : 0;
+          const ageStr = mins < 1 ? "Just now" : mins < 60 ? `${mins}m ago` : mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
           return (
             <div
               key={c.id}
@@ -271,13 +259,24 @@ export function GroundTruthBoard() {
                     </span>
                   </div>
                   <span className="font-mono text-[10px] text-slate-400">
-                    {c.firstSeenMinsAgo}m ago
+                    {ageStr}
                   </span>
                 </div>
 
                 <p className="text-xs font-semibold leading-snug text-white">
                   {c.text}
                 </p>
+
+                {c.sourceUrl && (
+                  <a
+                    href={c.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1.5 inline-flex items-center gap-1 font-mono text-[9px] font-bold text-cyan-300 hover:underline"
+                  >
+                    Verify on {c.sourcePlatform || "Source"} ↗
+                  </a>
+                )}
 
                 {total > 0 && (
                   <div className="mt-2.5 space-y-1">
@@ -310,8 +309,9 @@ export function GroundTruthBoard() {
                     disabled={voted.has(c.id) || voting !== null}
                     className="flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/15 px-3 py-1 font-mono text-[10px] font-bold uppercase text-rose-300 transition hover:bg-rose-500/25 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    <XCircle className="h-3 w-3" /> Cap
+                    <XCircle className="h-3 w-3" /> Not True
                   </button>
+                  <SpeakButton text={c.text} compact />
                 </div>
                 {voted.has(c.id) && (
                   <span className="text-[10px] font-semibold text-emerald-400">Counted ✓</span>

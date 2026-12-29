@@ -24,6 +24,7 @@ import { NIGERIA_37_STATES } from "@/lib/nigeria-states";
 import { LangMode } from "@/lib/types";
 import { ReaderTarget } from "./InAppReaderModal";
 import { ReceiptShareButton } from "./ReceiptShareButton";
+import { SpeakButton } from "./SpeakButton";
 
 export interface LocationIntelData {
   lat: number;
@@ -134,6 +135,7 @@ export function LocalFirstIntelCard({
   const [pulseRadius, setPulseRadius] = useState<number>(5);
   const [nearbyScouts, setNearbyScouts] = useState<number>(0);
   const [areaFilter, setAreaFilter] = useState<string>("all");
+  const [showAreaExplorer, setShowAreaExplorer] = useState(false);
   const [routeEta, setRouteEta] = useState<{
     target: string;
     distanceKm: number;
@@ -186,6 +188,33 @@ export function LocalFirstIntelCard({
     setNewsDaysAgo(null);
     setArchiveNews(null);
   }, [intel?.lat, intel?.lng, intel?.state]);
+
+  const [ruralTruth, setRuralTruth] = useState<{
+    coordinate: { lat: number; lng: number; h3Cell: string };
+    flood: { riverDischarge: number | null; risk: "LOW" | "MODERATE" | "HIGH" };
+    agro: { soilMoisture: number | null; soilTempC: number | null; rain3dMm: number; advisory: string };
+    infrastructure12km: {
+      counts: { health: number; markets: number; schools: number; water: number; fuel: number };
+      nearest: Array<{ name: string; kind: string; distKm: number }>;
+    };
+    verifiedClaimsCount: number;
+  } | null>(null);
+  const [ruralConfirmNotice, setRuralConfirmNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!intel?.lat || !intel?.lng) return;
+    const ctrl = new AbortController();
+    fetch(
+      `/api/rural-truth?lat=${intel.lat}&lng=${intel.lng}&state=${encodeURIComponent(intel.state)}&lga=${encodeURIComponent(intel.lga)}&town=${encodeURIComponent(intel.town || intel.city)}`,
+      { signal: ctrl.signal }
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.ok) setRuralTruth(d);
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [intel?.lat, intel?.lng, intel?.state, intel?.lga, intel?.town, intel?.city]);
 
   const handleSelectNewsDay = async (day: number | null) => {
     vibrateTap();
@@ -494,6 +523,20 @@ export function LocalFirstIntelCard({
         )}
       </div>
 
+      <div className="mt-2.5 flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => setShowAreaExplorer((v) => !v)}
+          className="rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1 font-mono text-[9px] font-bold text-cyan-200 hover:bg-cyan-500/20"
+        >
+          {showAreaExplorer
+            ? "▲ Hide Nearby States, Towns & Places"
+            : `📍 Explore Nearby States, Towns & Places (${geoAreas.length || geoTowns.length || 10}+) ▼`}
+        </button>
+      </div>
+
+      {showAreaExplorer && (
+      <div>
       {/* Nearest States to Current Pinpoint */}
       <div className="mt-2.5 flex flex-wrap items-center gap-1">
         <span className="font-mono text-[9px] font-bold text-amber-300">
@@ -689,6 +732,8 @@ export function LocalFirstIntelCard({
           </div>
         );
       })()}
+      </div>
+      )}
 
       {intel ? (
         <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-12">
@@ -942,14 +987,98 @@ export function LocalFirstIntelCard({
                       : "border-emerald-500/30 bg-emerald-500/10 text-emerald-100"
                 }`}
               >
-                <div className="font-mono text-[9px] font-bold uppercase tracking-wide">
-                  {intel.weatherAdvisory.headline}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-mono text-[9px] font-bold uppercase tracking-wide">
+                    {intel.weatherAdvisory.headline}
+                  </div>
+                  <SpeakButton
+                    text={`${intel.weatherAdvisory.headline}. ${
+                      lang === "PIDGIN"
+                        ? intel.weatherAdvisory.pidginSummary
+                        : intel.weatherAdvisory.summary
+                    }`}
+                  />
                 </div>
                 <p className="mt-0.5 text-[10px] opacity-95">
                   {lang === "PIDGIN"
                     ? intel.weatherAdvisory.pidginSummary
                     : intel.weatherAdvisory.summary}
                 </p>
+              </div>
+            )}
+
+            {ruralTruth && (
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/20 p-2.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[9px]">
+                  <span className="font-bold uppercase text-emerald-300">
+                    🌾 Coordinate Rural &amp; LGA Truth
+                  </span>
+                  <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[8px] text-cyan-300">
+                    H3: {ruralTruth.coordinate.h3Cell.slice(0, 10)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 font-mono text-[9px]">
+                  <div className="rounded bg-slate-950/75 p-1.5">
+                    <div className="text-[8px] text-slate-400">RIVER / FLOOD RISK</div>
+                    <div
+                      className={`font-bold ${
+                        ruralTruth.flood.risk === "HIGH"
+                          ? "text-rose-300"
+                          : ruralTruth.flood.risk === "MODERATE"
+                          ? "text-amber-300"
+                          : "text-emerald-300"
+                      }`}
+                    >
+                      {ruralTruth.flood.risk}
+                      {ruralTruth.flood.riverDischarge !== null
+                        ? ` (${Math.round(ruralTruth.flood.riverDischarge)} m³/s)`
+                        : ""}
+                    </div>
+                  </div>
+                  <div className="rounded bg-slate-950/75 p-1.5">
+                    <div className="text-[8px] text-slate-400">SOIL &amp; 3D RAIN</div>
+                    <div className="font-bold text-cyan-200">
+                      {ruralTruth.agro.soilMoisture !== null
+                        ? `${Math.round(ruralTruth.agro.soilMoisture * 100)}% moist`
+                        : "Live"}{" "}
+                      · {ruralTruth.agro.rain3dMm}mm
+                    </div>
+                  </div>
+                </div>
+                <div className="rounded bg-slate-950/60 px-2 py-1 font-mono text-[8px] text-amber-200">
+                  🌱 {ruralTruth.agro.advisory}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[8px] text-slate-300">
+                  <span>
+                    12km: 🏥 {ruralTruth.infrastructure12km.counts.health} · 🛒{" "}
+                    {ruralTruth.infrastructure12km.counts.markets} · 💧{" "}
+                    {ruralTruth.infrastructure12km.counts.water} · 🏫{" "}
+                    {ruralTruth.infrastructure12km.counts.schools}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await fetch("/api/ground-truth/claims", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            town: intel.town || intel.city,
+                            category: "event",
+                            text: `Coordinate truth verified (${ruralTruth.coordinate.lat.toFixed(4)}, ${ruralTruth.coordinate.lng.toFixed(4)}): Flood ${ruralTruth.flood.risk}, ${ruralTruth.agro.advisory}.`,
+                          }),
+                        });
+                        if (res.ok) setRuralConfirmNotice("✓ Coordinate truth logged & verified!");
+                      } catch {}
+                    }}
+                    className="rounded border border-emerald-400/40 bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    ✓ CONFIRM COORDINATE TRUTH
+                  </button>
+                </div>
+                {ruralConfirmNotice && (
+                  <p className="font-mono text-[8px] font-bold text-emerald-300">{ruralConfirmNotice}</p>
+                )}
               </div>
             )}
           </div>
