@@ -1,5 +1,5 @@
 export type OpsLens = "ALL" | "GIST" | "FX" | "HUSTLE" | "WAVE";
-export type LangMode = "EN" | "PIDGIN";
+export type LangMode = "EN" | "PIDGIN" | "HAUSA" | "YORUBA" | "IGBO";
 
 export type AgentId =
   | "INGEST-CORE"
@@ -98,11 +98,18 @@ export interface NewsIntelItem {
 export interface SocialTrendItem {
   id: string;
   title: string;
-  platform: "Reddit r/Nigeria" | "Google Trends NG" | "HN Africa Tech";
+  platform:
+    | "Community Forum"
+    | "Open Microblog"
+    | "Grassroots Thread"
+    | "Daily Social Pulse"
+    | "Local Search Pulse"
+    | "Tech Forum";
   engagement: string;
   tag: string;
   url: string;
   publishedAt: string;
+  crawledAt?: string;
 }
 
 export interface HistoricalNewsItem {

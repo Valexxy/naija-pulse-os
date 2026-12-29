@@ -1,4 +1,5 @@
 import { XMLParser } from "fast-xml-parser";
+import * as cheerio from "cheerio";
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { decodeHtmlEntities, validatePremiumBatch } from "./validation-engine";
@@ -493,18 +494,26 @@ export async function fetchNigeriaRssIntel(): Promise<{
   isLive: boolean;
 }> {
   return withCache("news", 180_000, async () => {
-    // Verified 200 OK image-backed Nigerian & Africa RSS feeds (removed 403/dead feeds)
+    // 18+ Verified Nigerian, Regional, Rural/Agro, Business, Tech & Sports RSS feeds
     const feeds = [
       { name: "Channels TV", url: "https://www.channelstv.com/feed/" },
       { name: "Punch", url: "https://rss.punchng.com/v1/category/latest_news" },
       { name: "Premium Times", url: "https://www.premiumtimesng.com/feed" },
       { name: "Arise News", url: "https://www.arise.tv/feed/" },
+      { name: "Vanguard", url: "https://www.vanguardngr.com/feed/" },
+      { name: "The Nation", url: "https://thenationonlineng.net/feed/" },
+      { name: "The Cable", url: "https://www.thecable.ng/feed/" },
+      { name: "Guardian NG", url: "https://guardian.ng/feed/" },
+      { name: "Daily Trust", url: "https://dailytrust.com/rss/" },
+      { name: "Leadership NG", url: "https://leadership.ng/feed/" },
+      { name: "Blueprint NG", url: "https://blueprint.ng/feed/" },
       { name: "Legit.ng", url: "https://www.legit.ng/rss/all.rss" },
-      { name: "TechCabal", url: "https://techcabal.com/feed/" },
-      { name: "TechNext NG", url: "https://technext24.com/feed/" },
       { name: "BusinessDay", url: "https://businessday.ng/rss/" },
       { name: "Nairametrics", url: "https://nairametrics.com/feed/" },
-      { name: "Daily Trust", url: "https://dailytrust.com/rss/" },
+      { name: "TechCabal", url: "https://techcabal.com/feed/" },
+      { name: "TechNext NG", url: "https://technext24.com/feed/" },
+      { name: "Complete Sports", url: "https://www.completesports.com/feed/" },
+      { name: "Pulse NG", url: "https://www.pulse.ng/rss" },
     ];
 
     const results = await Promise.allSettled(
@@ -530,7 +539,7 @@ export async function fetchNigeriaRssIntel(): Promise<{
         const arr = Array.isArray(rawItems) ? rawItems : [rawItems];
         const now = Date.now();
         const DAY_MS = 24 * 60 * 60 * 1000;
-        return arr.slice(0, 6).map((item, idx) => {
+        return arr.slice(0, 12).map((item, idx) => {
           const title = stripHtml(item.title ?? "Nigeria Live Signal");
           const cls = classifyHeadline(title, f.name);
           const publishedAt = item.pubDate ?? new Date().toISOString();
@@ -554,7 +563,7 @@ export async function fetchNigeriaRssIntel(): Promise<{
             isToday,
             fullContent: bodyText.length >= 160 ? bodyText : undefined,
           } satisfies NewsIntelItem;
-        }).filter((i) => i.isToday || now - new Date(i.publishedAt).getTime() <= DAY_MS * 2); // prioritize TODAY, allow 48h buffer
+        }).filter((i) => i.isToday || now - new Date(i.publishedAt).getTime() <= DAY_MS * 14); // prioritize TODAY, keep 14d archive for Backdate/Past Days
       })
     );
 
@@ -983,23 +992,100 @@ export async function fetchNigeriaSocialTrends(): Promise<{
   trends: SocialTrendItem[];
   isLive: boolean;
 }> {
-  return withCache("social-trends", 120_000, async () => {
+  return withCache("social-trends", 60_000, async () => {
     const collected: SocialTrendItem[] = [];
+    const crawledAt = new Date().toISOString();
 
-    const [redditRes, gnewsRes, hnRes] = await Promise.allSettled([
-      fetch("https://www.reddit.com/r/Nigeria/hot.json?limit=7", {
+    const [nairalandRes, bskyRes, redditRes, socialIndexRes, gnewsRes] = await Promise.allSettled([
+      fetch("https://www.nairaland.com/", {
         signal: AbortSignal.timeout(4500),
-        headers: { "User-Agent": "NaijaPulseOS/1.0" },
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; NaijaPulseOS/2.0)",
+          Accept: "text/html",
+        },
+        cache: "no-store",
       }),
       fetch(
-        "https://news.google.com/rss/search?q=Nigeria+trending+OR+Lagos+OR+Afrobeats&hl=en-NG&gl=NG&ceid=NG:en",
-        { signal: AbortSignal.timeout(4500) }
+        "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=Nigeria%20OR%20Lagos%20OR%20Abuja%20OR%20Naira&limit=8&sort=latest",
+        { signal: AbortSignal.timeout(4500), cache: "no-store" }
+      ),
+      fetch("https://www.reddit.com/r/Nigeria/new.json?limit=7", {
+        signal: AbortSignal.timeout(4500),
+        headers: { "User-Agent": "NaijaPulseOS/2.0" },
+        cache: "no-store",
+      }),
+      fetch(
+        "https://news.google.com/rss/search?q=(site:x.com+OR+site:tiktok.com+OR+site:instagram.com+OR+site:facebook.com)+(Nigeria+OR+Lagos+OR+Abuja)+when:1d&hl=en-NG&gl=NG&ceid=NG:en",
+        { signal: AbortSignal.timeout(4500), cache: "no-store" }
       ),
       fetch(
-        "https://hn.algolia.com/api/v1/search_by_date?query=Nigeria%20OR%20Lagos&tags=story&hitsPerPage=4",
-        { signal: AbortSignal.timeout(4500) }
+        "https://news.google.com/rss/search?q=Nigeria+trending+OR+Lagos+OR+Abuja+when:1d&hl=en-NG&gl=NG&ceid=NG:en",
+        { signal: AbortSignal.timeout(4500), cache: "no-store" }
       ),
     ]);
+
+    if (nairalandRes.status === "fulfilled" && nairalandRes.value.ok) {
+      try {
+        const html = await nairalandRes.value.text();
+        const $ = cheerio.load(html);
+        const seenNl = new Set<string>();
+        $("td.featured a, table.boards a[href*='nairaland.com/']").each((idx, el) => {
+          if (collected.filter((c) => c.platform === "Community Forum").length >= 5) return false;
+          const title = stripHtml($(el).text() || "").trim();
+          const href = ($(el).attr("href") || "").trim();
+          if (!title || title.length < 16 || !href.startsWith("https://www.nairaland.com/")) return;
+          if (/\/(login|register|search|trending|recent|topics|news|links)\b/i.test(href)) return;
+          const key = title.toLowerCase().slice(0, 36);
+          if (seenNl.has(key)) return;
+          seenNl.add(key);
+          collected.push({
+            id: `nl-${idx}-${key.replace(/[^a-z0-9]/g, "")}`,
+            title,
+            platform: "Community Forum",
+            engagement: "FRONTPAGE LIVE",
+            tag: "GRASSROOTS NG",
+            url: href,
+            publishedAt: crawledAt,
+            crawledAt,
+          });
+        });
+      } catch {
+        // ignore parse error
+      }
+    }
+
+    if (bskyRes.status === "fulfilled" && bskyRes.value.ok) {
+      try {
+        const json = (await bskyRes.value.json()) as {
+          posts?: Array<{
+            uri?: string;
+            likeCount?: number;
+            replyCount?: number;
+            repostCount?: number;
+            author?: { handle?: string };
+            record?: { text?: string; createdAt?: string };
+          }>;
+        };
+        for (const p of (json.posts ?? []).slice(0, 6)) {
+          const text = stripHtml(p.record?.text || "").trim();
+          if (!text || text.length < 14) continue;
+          const rkey = p.uri?.split("/").pop() || "";
+          const handle = p.author?.handle || "bsky.social";
+          collected.push({
+            id: `bsky-${rkey || Math.random()}`,
+            title: text.slice(0, 140),
+            platform: "Open Microblog",
+            engagement: `${p.likeCount ?? 0}❤️ · ${p.repostCount ?? 0}🔁`,
+            tag: `@${handle}`,
+            url: rkey ? `https://bsky.app/profile/${handle}/post/${rkey}` : "https://bsky.app",
+            publishedAt: p.record?.createdAt || crawledAt,
+            crawledAt,
+          });
+        }
+      } catch {
+        // ignore parse error
+      }
+    }
 
     if (redditRes.status === "fulfilled" && redditRes.value.ok) {
       try {
@@ -1024,13 +1110,45 @@ export async function fetchNigeriaSocialTrends(): Promise<{
           collected.push({
             id: `rd-${d.id ?? Math.random()}`,
             title: d.title,
-            platform: "Reddit r/Nigeria",
+            platform: "Grassroots Thread",
             engagement: `${d.ups ?? 0}↑ · ${d.num_comments ?? 0}💬`,
             tag: d.link_flair_text || "NAIJA SOCIAL",
             url: `https://www.reddit.com${d.permalink ?? "/r/Nigeria"}`,
             publishedAt: new Date((d.created_utc ?? Date.now() / 1000) * 1000).toISOString(),
+            crawledAt,
           });
         }
+      } catch {
+        // ignore parse error
+      }
+    }
+
+    if (socialIndexRes.status === "fulfilled" && socialIndexRes.value.ok) {
+      try {
+        const xml = await socialIndexRes.value.text();
+        const parsed = xmlParser.parse(xml) as {
+          rss?: {
+            channel?: {
+              item?: Array<{ title?: string; link?: string; pubDate?: string }>;
+            };
+          };
+        };
+        const items = parsed?.rss?.channel?.item ?? [];
+        const arr = Array.isArray(items) ? items : [items];
+        arr.slice(0, 5).forEach((item, idx) => {
+          const title = stripHtml(item.title ?? "").replace(/\s+-\s+[^-]+$/, "").trim();
+          if (!title) return;
+          collected.push({
+            id: `soc-idx-${idx}-${title.slice(0, 10)}`,
+            title,
+            platform: "Daily Social Pulse",
+            engagement: "DAILY SOCIAL",
+            tag: "VIRAL NG",
+            url: typeof item.link === "string" ? item.link : "https://news.google.com",
+            publishedAt: item.pubDate ? new Date(item.pubDate).toISOString() : crawledAt,
+            crawledAt,
+          });
+        });
       } catch {
         // ignore parse error
       }
@@ -1048,17 +1166,18 @@ export async function fetchNigeriaSocialTrends(): Promise<{
         };
         const items = parsed?.rss?.channel?.item ?? [];
         const arr = Array.isArray(items) ? items : [items];
-        arr.slice(0, 5).forEach((item, idx) => {
-          const title = stripHtml(item.title ?? "");
+        arr.slice(0, 4).forEach((item, idx) => {
+          const title = stripHtml(item.title ?? "").replace(/\s+-\s+[^-]+$/, "").trim();
           if (!title) return;
           collected.push({
             id: `gn-${idx}-${title.slice(0, 10)}`,
             title,
-            platform: "Google Trends NG",
+            platform: "Local Search Pulse",
             engagement: "TRENDING NG",
             tag: "VIRAL SEARCH",
             url: typeof item.link === "string" ? item.link : "https://trends.google.com",
-            publishedAt: item.pubDate ?? new Date().toISOString(),
+            publishedAt: item.pubDate ? new Date(item.pubDate).toISOString() : crawledAt,
+            crawledAt,
           });
         });
       } catch {
@@ -1066,37 +1185,11 @@ export async function fetchNigeriaSocialTrends(): Promise<{
       }
     }
 
-    if (hnRes.status === "fulfilled" && hnRes.value.ok) {
-      try {
-        const json = (await hnRes.value.json()) as {
-          hits?: Array<{
-            objectID: string;
-            title?: string;
-            points?: number;
-            num_comments?: number;
-            url?: string;
-            created_at?: string;
-          }>;
-        };
-        for (const h of json.hits ?? []) {
-          if (!h.title) continue;
-          collected.push({
-            id: `hn-${h.objectID}`,
-            title: h.title,
-            platform: "HN Africa Tech",
-            engagement: `${h.points ?? 0} pts · ${h.num_comments ?? 0}💬`,
-            tag: "GLOBAL TECH",
-            url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
-            publishedAt: h.created_at ?? new Date().toISOString(),
-          });
-        }
-      } catch {
-        // ignore parse error
-      }
-    }
-
     if (collected.length > 0) {
-      return { trends: collected.slice(0, 14), isLive: true };
+      collected.sort(
+        (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
+      );
+      return { trends: collected.slice(0, 16), isLive: true };
     }
 
     return {
@@ -1104,7 +1197,7 @@ export async function fetchNigeriaSocialTrends(): Promise<{
         {
           id: "soc-fb-1",
           title: "Lagos tech & creative founders debate remote USD vs local startup equity",
-          platform: "Reddit r/Nigeria",
+          platform: "Grassroots Thread",
           engagement: "240↑ · 64💬",
           tag: "TECH & HUSTLE",
           url: "https://www.reddit.com/r/Nigeria",
@@ -1113,7 +1206,7 @@ export async function fetchNigeriaSocialTrends(): Promise<{
         {
           id: "soc-fb-2",
           title: "Afrobeats underground wave: Benin & Lagos street-hop dominating viral short clips",
-          platform: "Google Trends NG",
+          platform: "Local Search Pulse",
           engagement: "TRENDING NG",
           tag: "VIRAL AUDIO",
           url: "https://trends.google.com",

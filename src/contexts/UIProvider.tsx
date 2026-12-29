@@ -1,100 +1,108 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import type { LangMode } from "@/lib/types";
 
 interface UIContextType {
-  lang: "EN" | "PIDGIN";
-  setLang: (lang: "EN" | "PIDGIN" | ((prev: "EN" | "PIDGIN") => "EN" | "PIDGIN")) => void;
-  wakeLockActive: boolean;
-  toggleWakeLock: () => Promise<void>;
+  lang: LangMode;
+  setLang: (lang: LangMode | ((prev: LangMode) => LangMode)) => void;
+  easyMode: boolean;
+  setEasyMode: (v: boolean | ((prev: boolean) => boolean)) => void;
   dataSaver: boolean;
-  setDataSaver: (saver: boolean | ((prev: boolean) => boolean)) => void;
-  deviceInfo: { net: string; bat: string };
+  setDataSaver: (v: boolean) => void;
+  deviceInfo: {
+    label: string;
+    isMobile: boolean;
+    network: string;
+  };
   feedRotate: number;
-  setFeedRotate: (rotate: number | ((prev: number) => number)) => void;
-  browserPerm: NotificationPermission | "unsupported";
-  setBrowserPerm: (perm: NotificationPermission | "unsupported") => void;
+  activeDeck: "ALL" | "PA" | "NEWS" | "MARKET" | "MEDIA" | "LOCAL" | "SOS" | "EXPLORE";
+  setActiveDeck: (
+    deck: "ALL" | "PA" | "NEWS" | "MARKET" | "MEDIA" | "LOCAL" | "SOS" | "EXPLORE"
+  ) => void;
+  themeMode: "DARK" | "LIGHT";
+  setThemeMode: (mode: "DARK" | "LIGHT" | ((prev: "DARK" | "LIGHT") => "DARK" | "LIGHT")) => void;
+  isFocusMode: boolean;
+  setIsFocusMode: (focus: boolean) => void;
 }
 
 const UIContext = createContext<UIContextType | undefined>(undefined);
+const LANG_STORAGE_KEY = "np_lang_v1";
+const EASY_STORAGE_KEY = "np_easy_mode_v1";
 
 export function UIProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState<"EN" | "PIDGIN">("EN");
-  const [wakeLockActive, setWakeLockActive] = useState(false);
-  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
-  const [dataSaver, setDataSaver] = useState(false);
-  const [deviceInfo, setDeviceInfo] = useState<{ net: string; bat: string }>({ net: "ONLINE", bat: "" });
-  const [feedRotate, setFeedRotate] = useState(0);
-  const [browserPerm, setBrowserPerm] = useState<NotificationPermission | "unsupported">("default");
+  const [lang, setLangState] = useState<LangMode>("EN");
+  const [easyMode, setEasyModeState] = useState<boolean>(false);
+  const [dataSaver, setDataSaver] = useState<boolean>(false);
+  const [deviceInfo, setDeviceInfo] = useState<{ label: string; isMobile: boolean; network: string }>({
+    label: "Device",
+    isMobile: false,
+    network: "Online",
+  });
+  const [feedRotate] = useState<number>(0);
+  const [activeDeck, setActiveDeck] = useState<
+    "ALL" | "PA" | "NEWS" | "MARKET" | "MEDIA" | "LOCAL" | "SOS" | "EXPLORE"
+  >("ALL");
+  const [themeMode, setThemeMode] = useState<"DARK" | "LIGHT">("DARK");
+  const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
 
-  const toggleWakeLock = async () => {
-    if (typeof navigator === "undefined" || !("wakeLock" in navigator)) return;
+  useEffect(() => {
     try {
-      if (wakeLockActive && wakeLockRef.current) {
-        await wakeLockRef.current.release();
-        wakeLockRef.current = null;
-        setWakeLockActive(false);
-      } else {
-        const wl = await (navigator as unknown as { wakeLock: { request: (t: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock.request("screen");
-        wakeLockRef.current = wl;
-        setWakeLockActive(true);
+      const saved = localStorage.getItem(LANG_STORAGE_KEY) as LangMode | null;
+      if (saved === "EN" || saved === "PIDGIN" || saved === "HAUSA" || saved === "YORUBA" || saved === "IGBO") {
+        setLangState(saved);
       }
+      const savedEasy = localStorage.getItem(EASY_STORAGE_KEY);
+      if (savedEasy === "1") setEasyModeState(true);
+      const isMob = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+      const nav = navigator as unknown as { connection?: { effectiveType?: string; saveData?: boolean } };
+      const net = nav.connection?.effectiveType?.toUpperCase() || "4G/WIFI";
+      if (nav.connection?.saveData) setDataSaver(true);
+      setDeviceInfo({
+        label: isMob ? "Mobile" : "Desktop",
+        isMobile: isMob,
+        network: net,
+      });
     } catch {}
+  }, []);
+
+  const setLang: UIContextType["setLang"] = (next) => {
+    setLangState((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      try {
+        localStorage.setItem(LANG_STORAGE_KEY, resolved);
+      } catch {}
+      return resolved;
+    });
   };
 
-  useEffect(() => {
-    const rotId = setInterval(() => setFeedRotate((r) => r + 1), 3500);
-    return () => clearInterval(rotId);
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
-    const nav = navigator as unknown as {
-      connection?: { effectiveType?: string; saveData?: boolean };
-      getBattery?: () => Promise<{ level: number; charging: boolean }>;
-    };
-    const netType = nav.connection?.effectiveType?.toUpperCase() || "ONLINE";
-    if (nav.connection?.saveData || netType === "2G" || netType === "SLOW-2G") {
-      setDataSaver(true);
-    }
-    setDeviceInfo((prev) => ({ ...prev, net: netType }));
-    nav.getBattery?.().then((b: { level: number; charging: boolean; addEventListener?: (e: string, cb: () => void) => void }) => {
-      const updateBat = () => {
-        const pct = Math.round(b.level * 100);
-        if (pct <= 25 && !b.charging) setDataSaver(true);
-        setDeviceInfo((prev) => ({ ...prev, bat: `${pct}%${b.charging ? "⚡" : ""}` }));
-      };
-      updateBat();
-      b.addEventListener?.("levelchange", updateBat);
-      b.addEventListener?.("chargingchange", updateBat);
-    }).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      setBrowserPerm(Notification.permission);
-    } else {
-      setBrowserPerm("unsupported");
-    }
-  }, []);
+  const setEasyMode: UIContextType["setEasyMode"] = (next) => {
+    setEasyModeState((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      try {
+        localStorage.setItem(EASY_STORAGE_KEY, resolved ? "1" : "0");
+      } catch {}
+      return resolved;
+    });
+  };
 
   return (
     <UIContext.Provider
       value={{
         lang,
         setLang,
-        wakeLockActive,
-        toggleWakeLock,
+        easyMode,
+        setEasyMode,
         dataSaver,
         setDataSaver,
         deviceInfo,
         feedRotate,
-        setFeedRotate,
-        browserPerm,
-        setBrowserPerm,
+        activeDeck,
+        setActiveDeck,
+        themeMode,
+        setThemeMode,
+        isFocusMode,
+        setIsFocusMode,
       }}
     >
       {children}
