@@ -133,7 +133,13 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const res = await fetch("https://ipwho.is/", {
+    const fwd = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || "";
+    const clientIp = fwd.split(",")[0].trim();
+    const ipUrl =
+      clientIp && !/^(127\.|10\.|192\.168\.|::1)/.test(clientIp)
+        ? `https://ipwho.is/${encodeURIComponent(clientIp)}`
+        : "https://ipwho.is/";
+    const res = await fetch(ipUrl, {
       signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) throw new Error("ipwho.is failed");

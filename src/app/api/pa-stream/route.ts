@@ -3,6 +3,9 @@ import { streamText, tool } from "ai";
 import { groq } from "@ai-sdk/groq";
 import { google } from "@ai-sdk/google";
 import { z } from "zod";
+import { searchCredibleIntel1Year } from "@/app/api/ask-intel/route";
+import { LANG_LABELS } from "@/lib/naija-i18n";
+import type { LangMode } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +17,8 @@ export async function POST(req: NextRequest) {
       state?: string;
       lagosClock?: string;
       bossName?: string;
+      lang?: LangMode;
+      easyMode?: boolean;
       tempC?: number | null;
       usAqi?: number | null;
       usdNgn?: number | null;
@@ -30,16 +35,23 @@ export async function POST(req: NextRequest) {
     const city = body.city || "Nigeria";
     const state = body.state || "Nigeria";
     const bossName = body.bossName || "Boss";
+    const lang: LangMode = body.lang || "EN";
+    const easyMode = Boolean(body.easyMode);
+    const targetLangName = LANG_LABELS[lang]?.native || "English";
     const clock = body.lagosClock || "12:00";
     const memList = (body.memories ?? []).slice(0, 10);
     const taskList = (body.tasks ?? []).slice(0, 8);
 
     const system = `You are ${bossName}'s ultra-fast Agentic Digital Twin inside Naija Pulse OS.
-Combine Nigerian street/hustle fluency with crisp executive clarity.
+Combine Nigerian street/hustle fluency with crystal-clear, everyday simplicity.
 
 RULES:
-1. SPEED & STYLE: Be concise (max 4-6 short lines), warm, and actionable. NEVER use markdown asterisks (**) — use plain text and crisp bullets (•).
-2. AGENTIC TOOLS: Use tools proactively whenever the user wants to schedule/remind a task, mark a task done, remember a preference, auto-plan their day, or jump to a section (#sec-globe for 3D map/traffic, #sec-media for music/TV/sports, #sec-arena for games/leaderboard, #sec-news for online scouts/news, #sec-market-places for market/places, #sec-sos for 24/7 emergency).
+1. LANGUAGE & CLARITY: Reply in natural, everyday spoken ${targetLangName}. ${
+      easyMode || lang !== "EN"
+        ? "Use VERY SIMPLE, short spoken sentences (max 2-3 crisp lines) so anyone—including non-literate or first-time phone users—can understand immediately when read aloud. Avoid technical jargon."
+        : "Be concise (max 4-6 short lines), warm, and actionable."
+    } NEVER use markdown asterisks (**) — use plain text and crisp bullets (•).
+2. AGENTIC TOOLS: Use tools proactively whenever the user wants to schedule/remind a task, mark a task done, remember a preference, auto-plan their day, jump to a section (#sec-map for live map/traffic, #sec-media for music/TV/sports, #sec-news for news radar, #sec-market for market/businesses, #sec-local for local area updates, #sec-sos for 24/7 emergency), OR search_credible_intel whenever the user asks a factual, news, policy, or historical question from the past 1 year — ALWAYS include the returned clickable source URLs in your reply!
 3. MEDICAL SAFETY: Never prescribe or name specific drugs/dosages. If sick, show empathy, suggest safe rest/water, and direct to a licensed doctor/clinic in ${city}, ${state} (or dial 112).
 
 LIVE CONTEXT:
@@ -84,10 +96,24 @@ LIVE CONTEXT:
       navigate_section: tool({
         description: "Scroll the user directly to a section in Naija Pulse OS.",
         inputSchema: z.object({
-          sectionId: z.enum(["#sec-globe", "#sec-media", "#sec-arena", "#sec-news", "#sec-market-places", "#sec-local", "#sec-sos"]),
+          sectionId: z.enum(["#sec-pa", "#sec-news", "#sec-market", "#sec-map", "#sec-media", "#sec-local", "#sec-sos"]),
           label: z.string().describe("Human-readable section name"),
         }),
         execute: async (args) => ({ navigated: true, ...args }),
+      }),
+      search_credible_intel: tool({
+        description: "Search up to 1 year (365 days) of credible Nigerian & global news, ReliefWeb reports, and Wikipedia references to answer user questions with 100% real clickable source URLs.",
+        inputSchema: z.object({
+          query: z.string().describe("Search query for credible 1-year archive"),
+        }),
+        execute: async ({ query }) => {
+          const sources = await searchCredibleIntel1Year(query, state, city);
+          return {
+            ok: true,
+            count: sources.length,
+            sources: sources.slice(0, 6),
+          };
+        },
       }),
       auto_plan_day: tool({
         description: "Automatically generate a full smart day schedule for the user.",

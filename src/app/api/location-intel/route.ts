@@ -617,11 +617,19 @@ export async function GET(req: NextRequest) {
 
   try {
     const cleanState = state.replace(/\s+state$/i, "").trim();
-    const todayStateQuery = cleanState && cleanState.toLowerCase() !== "nigeria" ? `${cleanState} Nigeria when:12h` : `Nigeria breaking news when:6h`;
+    const todayStateQuery = cleanState && cleanState.toLowerCase() !== "nigeria" ? `${cleanState} Nigeria when:3d` : `Nigeria breaking news when:1d`;
+    const deepLgaQuery = lga && cleanState ? `${lga} ${cleanState} Nigeria when:7d` : `${localQuery} when:7d`;
+    const ruralCivicQuery = cleanState && cleanState.toLowerCase() !== "nigeria"
+      ? `(agriculture OR flood OR road OR clinic OR power OR security OR market) ${cleanState} Nigeria when:14d`
+      : `(agriculture OR flood OR rural OR road OR clinic) Nigeria when:14d`;
     const urls = [
       `https://news.google.com/rss/search?q=${encodeURIComponent(`${localQuery} ${gnDateFilter}`)}&hl=en-NG&gl=NG&ceid=NG:en`,
       ...(newsDaysAgo === null || newsDaysAgo === 0
-        ? [`https://news.google.com/rss/search?q=${encodeURIComponent(todayStateQuery)}&hl=en-NG&gl=NG&ceid=NG:en`]
+        ? [
+            `https://news.google.com/rss/search?q=${encodeURIComponent(todayStateQuery)}&hl=en-NG&gl=NG&ceid=NG:en`,
+            `https://news.google.com/rss/search?q=${encodeURIComponent(deepLgaQuery)}&hl=en-NG&gl=NG&ceid=NG:en`,
+            `https://news.google.com/rss/search?q=${encodeURIComponent(ruralCivicQuery)}&hl=en-NG&gl=NG&ceid=NG:en`,
+          ]
         : []),
     ];
     const gnResponses = await Promise.allSettled(
