@@ -3,7 +3,9 @@
 import { useEffect, useState, useCallback } from "react";
 import { motion } from "motion/react";
 import { Check, Copy, MapPin, PhoneCall, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
-import { useGeo } from "@/contexts";
+import { useGeo, useUI } from "@/contexts";
+import { tStrings } from "@/lib/naija-i18n";
+import { SpeakButton } from "./SpeakButton";
 
 interface EmergencyItem {
   id: string;
@@ -38,7 +40,9 @@ const NIGERIA_STATES = [
 
 export function EmergencyNumbersTopBar() {
   const { locationIntel } = useGeo();
-  const detectedState = (locationIntel?.state || "Anambra").replace(/\s+state$/i, "").trim();
+  const { lang } = useUI();
+  const strings = tStrings(lang);
+  const detectedState = (locationIntel?.state || "Nigeria").replace(/\s+state$/i, "").trim();
   const detectedCity = locationIntel?.town || locationIntel?.city || detectedState;
 
   const [selectedState, setSelectedState] = useState<string>("");
@@ -93,6 +97,9 @@ export function EmergencyNumbersTopBar() {
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
+          <SpeakButton
+            text={`${strings.emergencyVoicePrefix} ${activeState} numbers: ${numbers.slice(0, 3).map((n) => `${n.agency}: ${n.phone}`).join(". ")}`}
+          />
           <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-300">
             <ShieldAlert className="h-4 w-4 animate-pulse" />
           </span>

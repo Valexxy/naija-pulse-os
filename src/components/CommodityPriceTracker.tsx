@@ -4,7 +4,9 @@ import {
   TrendingUp,
   Search,
   ArrowUpDown,
+  Download,
 } from "lucide-react";
+import { SpeakButton } from "./SpeakButton";
 import { useEffect, useState, useRef, useMemo } from "react";
 import {
   createColumnHelper,
@@ -26,6 +28,8 @@ interface CommodityPrice {
   maxPriceNgn?: number;
   distanceKm?: number;
   sourcesCompared?: Array<{ name: string; priceNgn: number }>;
+  confidencePct?: number;
+  consensusStatus?: "VERIFIED_CONSENSUS" | "CORROBORATED" | "SINGLE_SOURCE_WATCH";
   unit: string;
   date: string;
   source: string;
@@ -60,6 +64,14 @@ export function CommodityPriceTracker({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPrice, setSelectedPrice] = useState<CommodityPrice | null>(null);
   const [showDetails, setShowDetails] = useState(false);
+  const [socialSignalsCount, setSocialSignalsCount] = useState<number>(0);
+  const [socialPlatforms, setSocialPlatforms] = useState<string[]>([]);
+  const [showReportForm, setShowReportForm] = useState(false);
+  const [repCommodity, setRepCommodity] = useState("PETROL (per litre)");
+  const [repPrice, setRepPrice] = useState("");
+  const [repMarket, setRepMarket] = useState("");
+  const [repSubmitting, setRepSubmitting] = useState(false);
+  const [repNotice, setRepNotice] = useState<string | null>(null);
 
   // Initial fetch or use provided data
   useEffect(() => {
@@ -111,8 +123,15 @@ export function CommodityPriceTracker({
 
       const res = await fetch(`/api/commodity-prices?${params.toString()}`, { signal });
       if (!res.ok) throw new Error("Failed to fetch prices");
-      const data = (await res.json()) as { prices: CommodityPrice[]; lastScan: string };
+      const data = (await res.json()) as {
+        prices: CommodityPrice[];
+        lastScan: string;
+        socialSignalsCount?: number;
+        socialPlatforms?: string[];
+      };
       setPrices(data.prices);
+      if (typeof data.socialSignalsCount === "number") setSocialSignalsCount(data.socialSignalsCount);
+      if (Array.isArray(data.socialPlatforms)) setSocialPlatforms(data.socialPlatforms);
       try {
         localStorage.setItem("naija_pulse_cached_prices", JSON.stringify(data.prices));
       } catch {}
@@ -187,6 +206,42 @@ export function CommodityPriceTracker({
     return symbols[commodity] || "₦";
   };
 
+  const submitUserPrice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = Number(repPrice.replace(/,/g, ""));
+    if (!num || num <= 0 || repSubmitting) return;
+    setRepSubmitting(true);
+    setRepNotice(null);
+    try {
+      const res = await fetch("/api/commodity-prices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commodity: repCommodity,
+          priceNgn: num,
+          market: repMarket.trim() || `${initialTown || initialState || "Local"} Market`,
+          state: initialState || "Nigeria",
+          lga: initialTown || "Local",
+          lat: initialLocation?.lat,
+          lng: initialLocation?.lng,
+        }),
+      });
+      if (res.ok) {
+        setRepPrice("");
+        setRepMarket("");
+        setShowReportForm(false);
+        setRepNotice(`Saved live price for ${repCommodity} (₦${num.toLocaleString()})`);
+        void fetchPrices({
+          location: initialLocation ? `${initialLocation.lat},${initialLocation.lng}` : undefined,
+          state: initialState,
+          town: initialTown,
+        });
+      }
+    } catch {} finally {
+      setRepSubmitting(false);
+    }
+  };
+
   return (
     <section className="bento-card rounded-2xl border-emerald-500/30 p-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -213,7 +268,55 @@ export function CommodityPriceTracker({
           </p>
         </div>
 
-        <div className="flex rounded-xl border border-slate-800 bg-slate-950 p-2 font-mono text-[9px]">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950 p-2 font-mono text-[9px]">
+          <SpeakButton
+            text={filteredPrices
+              .slice(0, 5)
+              .map((p) => `${p.commodity} in ${p.state}: ${p.priceNgn} Naira`)
+              .join(". ")}
+          />
+          {socialSignalsCount > 0 && (
+            <span
+              className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-amber-200"
+              title={`Daily social scan: ${socialPlatforms.join(", ")}`}
+            >
+              📡 {socialSignalsCount} SOCIAL
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (filteredPrices.length === 0) return;
+              const csv = [
+                ["commodity", "state", "lga", "market", "price_ngn", "unit", "source", "date"].join(","),
+                ...filteredPrices.map((p) =>
+                  [
+                    `"${p.commodity}"`,
+                    `"${p.state}"`,
+                    `"${p.lga}"`,
+                    `"${p.market}"`,
+                    p.priceNgn,
+                    `"${p.unit}"`,
+                    `"${p.source}"`,
+                    `"${p.date}"`,
+                  ].join(",")
+                ),
+              ].join("\n");
+              const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+              const u = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = u;
+              a.download = `naija-pulse-market-prices-${(initialState || "ng").toLowerCase().replace(/\s+/g, "-")}.csv`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              URL.revokeObjectURL(u);
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 font-bold text-cyan-200 hover:bg-cyan-500/30"
+            title="Export market prices CSV for NGOs, Gov & Agribusiness"
+          >
+            <Download className="h-3 w-3" /> CSV
+          </button>
           <button
             type="button"
             onClick={() => setFilter({})}
@@ -386,11 +489,27 @@ function CommodityPricesTable({
         cell: (info) => {
           const p = info.row.original;
           return (
-            <span className="font-mono text-xs font-bold text-emerald-300 tabular-nums">
-              {p.minPriceNgn && p.maxPriceNgn
-                ? `₦${p.minPriceNgn.toLocaleString()}–₦${p.maxPriceNgn.toLocaleString()}`
-                : `${getCurrencySymbol(p.commodity)}${p.priceNgn.toLocaleString()}`}
-            </span>
+            <div className="space-y-0.5">
+              <span className="font-mono text-xs font-bold text-emerald-300 tabular-nums block">
+                {p.minPriceNgn && p.maxPriceNgn
+                  ? `₦${p.minPriceNgn.toLocaleString()}–₦${p.maxPriceNgn.toLocaleString()}`
+                  : `${getCurrencySymbol(p.commodity)}${p.priceNgn.toLocaleString()}`}
+              </span>
+              {typeof p.confidencePct === "number" && (
+                <span
+                  className={`inline-block rounded px-1 py-0.2 font-mono text-[8px] font-bold ${
+                    p.consensusStatus === "VERIFIED_CONSENSUS"
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-cyan-500/15 text-cyan-200"
+                  }`}
+                  title={
+                    p.sourcesCompared?.map((s) => `${s.name}: ₦${s.priceNgn.toLocaleString()}`).join(" | ") || ""
+                  }
+                >
+                  ✓ {p.confidencePct}% · {p.sourcesCompared?.length ?? 1} SRC
+                </span>
+              )}
+            </div>
           );
         },
       }),

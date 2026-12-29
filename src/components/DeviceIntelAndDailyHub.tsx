@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UAParser } from "ua-parser-js";
+import { LiveDeviceSensorsPanel } from "./LiveDeviceSensorsPanel";
 import confetti from "canvas-confetti";
 import { LocationIntelData } from "./LocalFirstIntelCard";
 import { ReceiptShareButton } from "./ReceiptShareButton";
@@ -820,6 +821,7 @@ export function DeviceIntelAndDailyHub({
             </div>
             <canvas ref={canvasRef} width={280} height={28} className="h-7 w-full rounded" />
           </div>
+          <LiveDeviceSensorsPanel />
         </div>
       </div>
     </section>
