@@ -72,6 +72,47 @@ export function GeoProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const resolveBrowserIpLocation = async () => {
+    try {
+      const r1 = await fetch("https://ipwho.is/", { signal: AbortSignal.timeout(3500) });
+      if (r1.ok) {
+        const j = (await r1.json()) as {
+          success?: boolean;
+          latitude?: number;
+          longitude?: number;
+          city?: string;
+          region?: string;
+        };
+        if (j.success && typeof j.latitude === "number" && typeof j.longitude === "number") {
+          await fetchLocationIntel(
+            { lat: j.latitude, lng: j.longitude },
+            `AUTO IP: ${(j.city || j.region || "LOCAL").toUpperCase()}`
+          );
+          return true;
+        }
+      }
+    } catch {}
+    try {
+      const r2 = await fetch("https://ipapi.co/json/", { signal: AbortSignal.timeout(3500) });
+      if (r2.ok) {
+        const j = (await r2.json()) as {
+          latitude?: number;
+          longitude?: number;
+          city?: string;
+          region?: string;
+        };
+        if (typeof j.latitude === "number" && typeof j.longitude === "number") {
+          await fetchLocationIntel(
+            { lat: j.latitude, lng: j.longitude },
+            `AUTO IP: ${(j.city || j.region || "LOCAL").toUpperCase()}`
+          );
+          return true;
+        }
+      }
+    } catch {}
+    return false;
+  };
+
   const requestDeviceLocation = (
     onDone?: () => void,
     isManualClick = false
@@ -172,18 +213,26 @@ export function GeoProvider({ children }: { children: ReactNode }) {
                         `BEACONDB (±${(bd.beaconLocation.accuracy / 1000).toFixed(1)}km)`
                       );
                     } else {
-                      fetchLocationIntel(
-                        { lat: 6.5244, lng: 3.3792 },
-                        "DEFAULT: LAGOS — CLICK GPS OR PICK STATE"
-                      );
+                      void resolveBrowserIpLocation().then((ok) => {
+                        if (!ok) {
+                          void fetchLocationIntel(
+                            { lat: 9.0765, lng: 7.3986 },
+                            "NIGERIA CENTER — CLICK GPS OR PICK STATE"
+                          );
+                        }
+                      });
                     }
                   }
                 )
                 .catch(() => {
-                  fetchLocationIntel(
-                    { lat: 6.5244, lng: 3.3792 },
-                    "DEFAULT: LAGOS — CLICK GPS OR PICK STATE"
-                  );
+                  void resolveBrowserIpLocation().then((ok) => {
+                    if (!ok) {
+                      void fetchLocationIntel(
+                        { lat: 9.0765, lng: 7.3986 },
+                        "NIGERIA CENTER — CLICK GPS OR PICK STATE"
+                      );
+                    }
+                  });
                 });
             }
             onDone?.();
@@ -218,11 +267,13 @@ export function GeoProvider({ children }: { children: ReactNode }) {
         return;
       }
     }
+    let hasSaved = false;
     try {
       const saved = localStorage.getItem("naija_pulse_location");
       if (saved) {
         const parsed = JSON.parse(saved) as { lat: number; lng: number; label?: string };
         if (typeof parsed.lat === "number" && typeof parsed.lng === "number") {
+          hasSaved = true;
           fetchLocationIntel(
             { lat: parsed.lat, lng: parsed.lng },
             parsed.label || "SAVED DEVICE LOCATION"
@@ -230,6 +281,10 @@ export function GeoProvider({ children }: { children: ReactNode }) {
         }
       }
     } catch {}
+    if (!hasSaved) {
+      // Immediately resolve user's real city/state via browser IP while GPS refines to street level
+      void resolveBrowserIpLocation();
+    }
     requestDeviceLocation(undefined, false);
   }, []);
 

@@ -113,8 +113,8 @@ export function VisualSwarmLab({
           label: { color: "#e2e8f0", fontSize: 10 },
           lineStyle: { color: "gradient", curveness: 0.5, opacity: 0.45 },
           data: [
-            { name: "Google Trends NG" },
-            { name: "Reddit r/Nigeria" },
+            { name: "Local Search Pulse" },
+            { name: "Grassroots Thread" },
             { name: "X / Social Gist" },
             { name: "Lagos Node" },
             { name: "Onitsha Node" },
@@ -123,10 +123,10 @@ export function VisualSwarmLab({
             { name: "Market Demand" },
           ],
           links: [
-            { source: "Google Trends NG", target: "Lagos Node", value: 35 },
-            { source: "Google Trends NG", target: "Abuja Node", value: 22 },
-            { source: "Reddit r/Nigeria", target: "Lagos Node", value: 20 },
-            { source: "Reddit r/Nigeria", target: "Onitsha Node", value: 18 },
+            { source: "Local Search Pulse", target: "Lagos Node", value: 35 },
+            { source: "Local Search Pulse", target: "Abuja Node", value: 22 },
+            { source: "Grassroots Thread", target: "Lagos Node", value: 20 },
+            { source: "Grassroots Thread", target: "Onitsha Node", value: 18 },
             { source: "X / Social Gist", target: "Onitsha Node", value: 26 },
             { source: "X / Social Gist", target: "Abuja Node", value: 19 },
             { source: "Lagos Node", target: "Viral Content", value: 32 },
@@ -172,7 +172,7 @@ export function VisualSwarmLab({
       { id: "Afrobeats", group: "trend", color: "#e879f9", r: 10 },
       { id: "Solar/NEPA", group: "trend", color: "#fbbf24", r: 10 },
       { id: "FX / Naira", group: "trend", color: "#fb7185", r: 10 },
-      { id: "Google Trends", group: "source", color: "#818cf8", r: 9 },
+      { id: "Search Pulse", group: "source", color: "#818cf8", r: 9 },
       { id: "Open-Meteo", group: "source", color: "#818cf8", r: 9 },
     ];
 
@@ -184,9 +184,9 @@ export function VisualSwarmLab({
       { source: "Lagos", target: "FX / Naira" },
       { source: "Onitsha", target: "Solar/NEPA" },
       { source: "Onitsha", target: "FX / Naira" },
-      { source: "Abuja", target: "Google Trends" },
+      { source: "Abuja", target: "Search Pulse" },
       { source: "Abuja", target: "Open-Meteo" },
-      { source: "Google Trends", target: "Afrobeats" },
+      { source: "Search Pulse", target: "Afrobeats" },
       { source: "Open-Meteo", target: "Solar/NEPA" },
     ];
 

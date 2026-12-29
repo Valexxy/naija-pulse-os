@@ -64,8 +64,8 @@ export function XpAndGamesArena() {
   const watClock = useMemo(() => getWatClock(), []);
   const rank = getRankInfo(user?.xp ?? 0);
 
-  const town = locationIntel?.town || locationIntel?.city || "Onitsha";
-  const state = (locationIntel?.state || "Anambra").replace(/\s+state$/i, "").trim();
+  const town = locationIntel?.town || locationIntel?.city || "Nigeria";
+  const state = (locationIntel?.state || "Nigeria").replace(/\s+state$/i, "").trim();
 
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [authNotice, setAuthNotice] = useState<string>("");

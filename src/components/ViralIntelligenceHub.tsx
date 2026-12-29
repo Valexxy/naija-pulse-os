@@ -534,7 +534,7 @@ export function ViralIntelligenceHub({
                   {kwDetail?.redditPosts && kwDetail.redditPosts.length > 0 && (
                     <div className="space-y-1.5">
                       <p className="font-mono text-[10px] font-bold uppercase text-orange-300">
-                        💬 Reddit Discussions
+                        💬 Community Discussions
                       </p>
                       {kwDetail.redditPosts.map((rp, i) => (
                         <a

@@ -138,8 +138,8 @@ const STATE_FILTERS = ["ALL", "MY_STATE", "Lagos", "Abuja", "Port Harcourt", "An
 
 export function TownGistAndGlowHub({ onOpenReader }: { onOpenReader?: (t: ReaderTarget) => void }) {
   const { locationIntel } = useGeo();
-  const town = locationIntel?.town || locationIntel?.city || "Atani";
-  const state = (locationIntel?.state || "Anambra").replace(/\s+state$/i, "").trim();
+  const town = locationIntel?.town || locationIntel?.city || "Nigeria";
+  const state = (locationIntel?.state || "Nigeria").replace(/\s+state$/i, "").trim();
   const tempC = locationIntel?.weather?.temperatureC ?? 31;
 
   const [tab, setTab] = useState<"GISTS" | "UPCOMING" | "GLOW" | "AURA">("GISTS");
@@ -165,6 +165,10 @@ export function TownGistAndGlowHub({ onOpenReader }: { onOpenReader?: (t: Reader
     weekend: [48, 34, 29],
     glow: [52, 41, 38],
   });
+  const [showPostEvent, setShowPostEvent] = useState(false);
+  const [evTitle, setEvTitle] = useState("");
+  const [evVenue, setEvVenue] = useState("");
+  const [evLink, setEvLink] = useState("");
   const [userVoted, setUserVoted] = useState<Record<string, number>>({});
   const [clipUrl, setClipUrl] = useState("");
   const [clipAudioOnly, setClipAudioOnly] = useState(false);
@@ -585,18 +589,25 @@ export function TownGistAndGlowHub({ onOpenReader }: { onOpenReader?: (t: Reader
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1">
-              {["ALL", "IG / TikTok", "X / Twitter", "Tix / Eventbrite", "YouTube", "Reddit NG"].map((ch) => (
+              {[
+                { id: "ALL", label: "🌐 All Social Channels" },
+                { id: "IG / TikTok", label: "🎬 Short Video" },
+                { id: "X / Twitter", label: "⚡ Microblog" },
+                { id: "Tix / Eventbrite", label: "🎟️ Ticketing" },
+                { id: "YouTube", label: "📺 Video Stream" },
+                { id: "Reddit NG", label: "💬 Community" },
+              ].map((ch) => (
                 <button
-                  key={ch}
+                  key={ch.id}
                   type="button"
-                  onClick={() => setSocialChannel(ch)}
+                  onClick={() => setSocialChannel(ch.id)}
                   className={`rounded-lg px-2 py-1 font-mono text-[10px] font-bold transition ${
-                    socialChannel === ch
+                    socialChannel === ch.id
                       ? "bg-amber-500 text-slate-950"
                       : "border border-white/10 bg-white/5 text-zinc-300 hover:text-white"
                   }`}
                 >
-                  {ch === "ALL" ? "🌐 All Social Channels" : ch}
+                  {ch.label}
                 </button>
               ))}
             </div>
@@ -865,12 +876,12 @@ export function TownGistAndGlowHub({ onOpenReader }: { onOpenReader?: (t: Reader
         onSubmit={(e) => void extractClip(e)}
         className="flex flex-wrap items-center gap-1.5 rounded-xl border border-pink-400/25 bg-zinc-950/75 p-2.5 font-mono text-[10px]"
       >
-        <span className="font-bold text-pink-300 shrink-0">🎬 SAVE TIKTOK / YT / IG CLIP:</span>
+        <span className="font-bold text-pink-300 shrink-0">🎬 SAVE SOCIAL CLIP:</span>
         <input
           type="url"
           value={clipUrl}
           onChange={(e) => setClipUrl(e.target.value)}
-          placeholder="Paste TikTok, YouTube, IG or X link..."
+          placeholder="Paste any social video or clip link..."
           className="min-w-[160px] flex-1 rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-white placeholder:text-zinc-500 focus:border-pink-400 focus:outline-none"
         />
         <label className="inline-flex items-center gap-1 text-zinc-300 cursor-pointer shrink-0 px-1">
