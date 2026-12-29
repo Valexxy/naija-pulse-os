@@ -180,7 +180,7 @@ export function BusinessDirectory({
     setRegError("");
     setRegBusy(true);
     try {
-      const cleanState = (initialState || "Anambra").replace(/\s+state$/i, "").trim();
+      const cleanState = (initialState || "Nigeria").replace(/\s+state$/i, "").trim();
       const res = await fetch("/api/business-directory/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

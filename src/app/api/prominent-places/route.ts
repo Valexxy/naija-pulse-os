@@ -732,9 +732,12 @@ function buildLocalTownPlaces(town: string, state: string, lat: number, lng: num
     places = places.filter((p) => p.sponsored?.tier === tier);
   }
 
-  // Sort: proximity (by coordinate relevance), then sponsored tier priority
+  // Deterministic daily rotation so Prominent Places refresh every 24h while keeping tier priority
+  const daySeed = Math.floor(Date.now() / 86_400_000);
   const tierPriority: Record<string, number> = { government: 0, sponsor: 1, premium: 2, standard: 3, undefined: 4 };
-  places = [...places].sort((a, b) => {
+  const rotateOffset = places.length > 1 ? daySeed % places.length : 0;
+  const rotated = [...places.slice(rotateOffset), ...places.slice(0, rotateOffset)];
+  places = rotated.sort((a, b) => {
     const aP = tierPriority[a.sponsored?.tier || "undefined"] ?? 4;
     const bP = tierPriority[b.sponsored?.tier || "undefined"] ?? 4;
     return aP - bP;
@@ -746,6 +749,7 @@ function buildLocalTownPlaces(town: string, state: string, lat: number, lng: num
     town,
     category,
     tier,
+    daySeed,
     generatedAt: new Date().toISOString(),
   });
 }

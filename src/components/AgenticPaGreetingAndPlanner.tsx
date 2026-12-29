@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { LangMode } from "@/lib/types";
+import { tStrings } from "@/lib/naija-i18n";
+import { speakAloud } from "@/lib/tts";
 import { motion, AnimatePresence } from "motion/react";
 import confetti from "canvas-confetti";
 import NumberFlow from "@number-flow/react";
@@ -27,7 +30,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { useAuth, useGeo, useNotifications } from "@/contexts";
+import { useAuth, useGeo, useNotifications, useUI } from "@/contexts";
 import { awardServerXp } from "@/lib/xp-engine";
 import { triggerBackgroundNotification } from "@/lib/media-session-lock";
 import { ShareCardButton } from "./SocialShareCard";
@@ -76,11 +79,13 @@ function SortablePlannerItem({
   task,
   isLate,
   onToggle,
+  onSpeak,
   onDelete,
 }: {
   task: PlannerTask;
   isLate: boolean;
   onToggle: () => void;
+  onSpeak: () => void;
   onDelete: () => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
@@ -141,6 +146,14 @@ function SortablePlannerItem({
       </button>
       <button
         type="button"
+        onClick={onSpeak}
+        className="rounded p-1 text-cyan-300 hover:bg-cyan-500/20"
+        title="Hear task aloud"
+      >
+        <Volume2 className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
         onClick={onDelete}
         className="rounded p-1 text-slate-500 hover:bg-rose-500/20 hover:text-rose-300"
         title="Delete task"
@@ -160,7 +173,7 @@ export function AgenticPaGreetingAndPlanner({
   cityFallback,
 }: {
   lagosClock: string;
-  lang: "EN" | "PIDGIN";
+  lang: LangMode;
   usdNgn: number;
   flightsCount: number;
   newsCount: number;
@@ -169,6 +182,7 @@ export function AgenticPaGreetingAndPlanner({
   const { user, setUser } = useAuth();
   const { locationIntel } = useGeo();
   const { pushToast } = useNotifications();
+  const { easyMode } = useUI();
 
   const town = locationIntel?.town || locationIntel?.city || cityFallback.name;
   const state = (locationIntel?.state || "Nigeria").replace(/\s+state$/i, "").trim();
@@ -312,31 +326,21 @@ export function AgenticPaGreetingAndPlanner({
 
   const greetingHeadline = useMemo(() => {
     const hr = parseInt(lagosClock.split(":")[0] || "12", 10);
-    if (lang === "PIDGIN") {
-      if (hr < 12) return `GOOD MORNING, ${bossName.toUpperCase()}! YOUR PA DEY ACTIVE!`;
-      if (hr < 17) return `GOOD AFTERNOON, ${bossName.toUpperCase()}! HUSTLE DEY PAY!`;
-      if (hr < 21) return `GOOD EVENING, ${bossName.toUpperCase()}! AREA DEY UNDER WATCH!`;
-      return `NIGHT SHIFT OPS, ${bossName.toUpperCase()}! STAY SHARP!`;
-    }
-    if (hr < 12) return `GOOD MORNING, ${bossName.toUpperCase()} — YOUR AI PA IS ONLINE`;
-    if (hr < 17) return `GOOD AFTERNOON, ${bossName.toUpperCase()} — REAL-TIME PA BRIEF`;
-    if (hr < 21) return `GOOD EVENING, ${bossName.toUpperCase()} — NIGHTFALL PA OPS`;
-    return `LATE NIGHT PA OPS, ${bossName.toUpperCase()} — 24/7 MONITORING`;
+    const s = tStrings(lang);
+    const base = hr < 12 ? s.greetingMorning : hr < 17 ? s.greetingAfternoon : s.greetingEvening;
+    return `${base.toUpperCase()}, ${bossName.toUpperCase()} — AI PA READY`;
   }, [lagosClock, lang, bossName]);
 
   const speakBriefing = () => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
     const pending = tasks.filter((t) => !t.done);
     const nextTask = pending[0];
-    const script = `Good day ${user ? user.username : "Boss"}. You are in ${town}, ${state}. Weather is ${
+    const s = tStrings(lang);
+    const script = `${s.greetingMorning}, ${user ? user.username : "friend"}. ${town}, ${state}. ${
       locationIntel?.weather?.temperatureC ?? cityFallback.temperatureC ?? 30
-    } degrees Celsius. Dollar is ${usdNgn} Naira. You have ${pending.length} pending tasks today${
-      nextTask ? `, starting with ${nextTask.title} at ${nextTask.time}` : ""
-    }.`;
-    const utter = new SpeechSynthesisUtterance(script);
-    utter.rate = 1.02;
-    window.speechSynthesis.speak(utter);
+    } degrees. Dollar is ${usdNgn} Naira. ${pending.length} tasks today${
+      nextTask ? `, first: ${nextTask.title} at ${nextTask.time}` : ""
+    }. ${s.emergencyVoicePrefix}`;
+    speakAloud(script, lang);
   };
 
   const addTask = (e?: React.FormEvent) => {
@@ -426,13 +430,7 @@ export function AgenticPaGreetingAndPlanner({
   };
 
   const speakText = (text: string) => {
-    try {
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text.replace(/[*#`_]/g, ""));
-      u.rate = 1.04;
-      window.speechSynthesis.speak(u);
-    } catch {}
+    speakAloud(text, lang);
   };
 
   const copyText = (text: string, idx: number) => {
@@ -524,6 +522,8 @@ export function AgenticPaGreetingAndPlanner({
           city: town,
           state,
           lagosClock,
+          lang,
+          easyMode,
           tempC: locationIntel?.weather?.temperatureC ?? cityFallback.temperatureC ?? 30,
           usAqi: locationIntel?.airQuality?.usAqi ?? null,
           usdNgn,
@@ -614,6 +614,7 @@ export function AgenticPaGreetingAndPlanner({
         if (cleanReply || streamedActions.length > 0) {
           const finalMsg = cleanReply || "Done! Executed your request.";
           persistHistory([...paHistory, { role: "user", text: q }, { role: "pa", text: finalMsg }]);
+          if (easyMode) speakAloud(finalMsg, lang);
           setPaReply(null);
           setPaBusy(false);
           return;
@@ -630,6 +631,8 @@ export function AgenticPaGreetingAndPlanner({
           city: town,
           state,
           lagosClock,
+          lang,
+          easyMode,
           tempC: locationIntel?.weather?.temperatureC ?? cityFallback.temperatureC ?? 30,
           usAqi: null,
           usdNgn,
@@ -747,9 +750,9 @@ export function AgenticPaGreetingAndPlanner({
             <button
               type="button"
               onClick={speakBriefing}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 font-medium text-zinc-200 hover:bg-white/10 transition"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3.5 py-2 font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
             >
-              <Volume2 className="h-3.5 w-3.5 text-emerald-400" /> Brief
+              <Volume2 className="h-4 w-4 text-emerald-300" /> {tStrings(lang).listenLabel}
             </button>
           </SmartTooltip>
           <SmartTooltip content={nextHoliday ? `Next Nigerian Holiday: ${nextHoliday.name} (${nextHoliday.date})` : "Nigerian Holiday Countdown"}>
@@ -1014,7 +1017,22 @@ export function AgenticPaGreetingAndPlanner({
                 Auto Alerts
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const pending = tasks.filter((t) => !t.done);
+                  const msg =
+                    pending.length === 0
+                      ? "You have no pending tasks right now."
+                      : `You have ${pending.length} tasks: ` +
+                        pending.slice(0, 4).map((t) => `${t.title} at ${t.time}`).join(". ");
+                  speakAloud(msg, lang);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-1 font-sans text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/25 transition"
+              >
+                <Volume2 className="h-3.5 w-3.5" /> Hear Tasks
+              </button>
               {tasks.length > 4 && (
                 <button
                   type="button"
@@ -1050,6 +1068,45 @@ export function AgenticPaGreetingAndPlanner({
               />
             </div>
           )}
+
+          {/* 1-Tap Visual Icon Reminders (Zero Typing Needed) */}
+          <div className="flex flex-wrap items-center gap-1.5 font-sans text-xs">
+            <span className="font-mono text-[9px] font-bold uppercase text-slate-400">
+              1-TAP REMINDER:
+            </span>
+            {(
+              [
+                { label: "💊 Medicine", title: "💊 Take Medicine", cat: "Self-Care" as const },
+                { label: "🛒 Market", title: "🛒 Go to Market", cat: "Errand" as const },
+                { label: "📞 Call Family", title: "📞 Call Family", cat: "Call" as const },
+                { label: "🕌/⛪ Worship", title: "🕌/⛪ Prayer & Worship", cat: "Self-Care" as const },
+                { label: "🌾 Farm / Work", title: "🌾 Work & Hustle", cat: "Hustle" as const },
+              ] as const
+            ).map((tile) => (
+              <button
+                key={tile.label}
+                type="button"
+                onClick={() => {
+                  const d = new Date(Date.now() + 3600_000);
+                  const hh = String(d.getHours()).padStart(2, "0");
+                  const mm = String(d.getMinutes()).padStart(2, "0");
+                  const nextTask: PlannerTask = {
+                    id: `tap-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                    title: tile.title,
+                    time: `${hh}:${mm}`,
+                    category: tile.cat,
+                    notifyBeforeMin: 5,
+                    done: false,
+                  };
+                  persistTasks([nextTask, ...tasks]);
+                  speakAloud(`Saved ${tile.title} for ${hh}:${mm}`, lang);
+                }}
+                className="min-h-[38px] rounded-xl border border-white/15 bg-white/5 px-2.5 py-1 font-semibold text-white hover:border-emerald-400/50 hover:bg-emerald-500/15 transition"
+              >
+                {tile.label}
+              </button>
+            ))}
+          </div>
 
           {/* Sleek Single-Bar Add Task */}
           <form onSubmit={addTask} className="flex flex-wrap items-center gap-1.5 font-sans text-xs">
@@ -1088,8 +1145,42 @@ export function AgenticPaGreetingAndPlanner({
               <option value={15}>-15m</option>
             </select>
             <button
+              type="button"
+              onClick={() => {
+                if (typeof window === "undefined") return;
+                const SpeechRec =
+                  (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any }).SpeechRecognition ||
+                  (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
+                if (!SpeechRec) return;
+                try {
+                  const rec = new SpeechRec();
+                  rec.lang = "en-NG";
+                  rec.interimResults = false;
+                  rec.onresult = (ev: any) => {
+                    const spoken = String(ev?.results?.[0]?.[0]?.transcript ?? "").trim();
+                    if (!spoken) return;
+                    const nextTask: PlannerTask = {
+                      id: `mic-${Date.now()}`,
+                      title: spoken,
+                      time: newTime || "12:00",
+                      category: newCat,
+                      notifyBeforeMin: newNotifyMin,
+                      done: false,
+                    };
+                    persistTasks([nextTask, ...tasks]);
+                    speakAloud(`Saved reminder: ${spoken}`, lang);
+                  };
+                  rec.start();
+                } catch {}
+              }}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-cyan-400/40 bg-cyan-500/20 px-3 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-500/30 transition"
+              title="Speak your reminder aloud"
+            >
+              <Mic className="h-3.5 w-3.5" /> Speak
+            </button>
+            <button
               type="submit"
-              className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 font-semibold text-emerald-200 hover:bg-emerald-500/30 transition"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 font-semibold text-emerald-200 hover:bg-emerald-500/30 transition"
               title="Add to Day Planner"
             >
               <Plus className="h-3.5 w-3.5" /> Add
@@ -1113,6 +1204,7 @@ export function AgenticPaGreetingAndPlanner({
                         task={t}
                         isLate={isLate}
                         onToggle={() => void toggleDone(t.id)}
+                        onSpeak={() => speakAloud(`${t.title} at ${t.time}`, lang)}
                         onDelete={() => deleteTask(t.id)}
                       />
                     );

@@ -149,11 +149,6 @@ export async function GET(req: NextRequest) {
 
     if (townProverbs[townLower]) {
       filtered = townProverbs[townLower];
-    } else {
-      filtered = filtered.filter((p) => {
-        const locationTerms = ["river", "market", "land", "sea", "hill"];
-        return locationTerms.some((term) => p.text.toLowerCase().includes(term));
-      });
     }
   }
 
@@ -193,12 +188,18 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const shuffled = filtered.sort(() => 0.5 - Math.random());
-  const randomProverb = shuffled[0];
+  // Deterministic daily rotation so the proverb changes every day (with optional refresh)
+  const daySeed = Math.floor(Date.now() / 86_400_000);
+  const idx = daySeed % filtered.length;
+  const dailyProverb = {
+    ...filtered[idx],
+    lastRefreshed: new Date().toISOString(),
+  };
 
   return NextResponse.json({
-    proverbs: [randomProverb],
+    proverbs: [dailyProverb],
     total: filtered.length,
+    daySeed,
     language,
     category,
     town,

@@ -122,69 +122,49 @@ export async function GET(req: NextRequest) {
   const roads: RoadTrafficSegment[] = [];
 
   const scoreRoad = (
-    idNum: number,
-    name: string,
+    _idNum: number,
+    _name: string,
     hw: string,
     mid: [number, number]
   ): { status: RoadTrafficSegment["status"]; speedKmh: number; delayMin: number; reason: string } => {
     const nearCrowdHotspot = nearbyTrafficAlerts.find(
-      (a) => (a.kind === "TRAFFIC" || a.kind === "FLOOD") && haversineKm(mid[1], mid[0], a.lat, a.lng) <= 1.2
+      (a) => (a.kind === "TRAFFIC" || a.kind === "FLOOD") && haversineKm(mid[1], mid[0], a.lat, a.lng) <= 1.5
     );
     const nearClear = nearbyTrafficAlerts.find(
-      (a) => a.kind === "CLEAR" && haversineKm(mid[1], mid[0], a.lat, a.lng) <= 1.2
+      (a) => a.kind === "CLEAR" && haversineKm(mid[1], mid[0], a.lat, a.lng) <= 1.5
     );
-
-    const isMajorChoke = /bridge|upper iweka|market|junction|roundabout|owerri|third mainland|oshodi|mile 2|berger|carter/i.test(
-      name
-    );
-    const isExpress = /express|motorway|ring road|bypass|borromeo/i.test(name) || hw === "motorway";
-    const jitter = (idNum + wave) % 7;
+    const isExpress = hw === "motorway" || hw === "trunk";
+    const baseSpeed = isExpress ? 60 : hw === "primary" ? 48 : 38;
 
     if (nearCrowdHotspot) {
       return {
         status: "HOLD-UP",
-        speedKmh: 7 + (jitter % 5),
-        delayMin: 18 + (jitter % 12),
-        reason: `Crowd report (${nearCrowdHotspot.kind}): ${nearCrowdHotspot.message.slice(0, 60)}`,
+        speedKmh: 12,
+        delayMin: 15,
+        reason: `Verified report (${nearCrowdHotspot.kind}): ${nearCrowdHotspot.message.slice(0, 60)}`,
       };
     }
     if (nearClear) {
       return {
         status: "CLEAR",
-        speedKmh: 54 + jitter,
+        speedKmh: baseSpeed,
         delayMin: 0,
-        reason: `Crowd verified CLEAR`,
+        reason: `Verified CLEAR report (${watClock})`,
       };
     }
-    if (isLateNight) {
-      return {
-        status: isRaining && isMajorChoke ? "SLOW" : "CLEAR",
-        speedKmh: isRaining && isMajorChoke ? 28 + jitter : (isExpress ? 66 : 48) + jitter,
-        delayMin: isRaining && isMajorChoke ? 5 : 0,
-        reason: isRaining ? `Light rain at ${watClock}` : `Free flow (${watClock})`,
-      };
-    }
-    if ((isPeak && isMajorChoke) || (isRaining && isMajorChoke)) {
-      return {
-        status: "HOLD-UP",
-        speedKmh: 9 + (jitter % 6),
-        delayMin: 15 + (jitter % 11),
-        reason: isRaining ? `Rain + junction bottleneck (${watClock})` : `Peak rush bottleneck (${watClock})`,
-      };
-    }
-    if ((isMorningBuild || isMiddayMarket || isEveningRush) && (isMajorChoke || (idNum + wave) % 4 === 0)) {
+    if (isRaining) {
       return {
         status: "SLOW",
-        speedKmh: 21 + jitter,
-        delayMin: 6 + (jitter % 6),
-        reason: isMiddayMarket ? `Market & commercial buildup (${watClock})` : `Moderate flow (${watClock})`,
+        speedKmh: Math.round(baseSpeed * 0.78),
+        delayMin: 3,
+        reason: `Verified Open-Meteo rain (${rainMm}mm/h) at ${watClock}`,
       };
     }
     return {
       status: "CLEAR",
-      speedKmh: (isExpress ? 60 : 45) + jitter,
-      delayMin: 1,
-      reason: `Clear corridor (${watClock})`,
+      speedKmh: baseSpeed,
+      delayMin: 0,
+      reason: `No verified incidents · Free-flow baseline (${watClock})`,
     };
   };
 
