@@ -62,7 +62,7 @@ const MESH_NODES: MeshNodeDef[] = [
   {
     id: "RSS-SOCIAL",
     label: "RSS-SOCIAL",
-    role: "NG News+Reddit",
+    role: "NG News + Social",
     x: 0,
     y: 198,
     accent: "#f59e0b",

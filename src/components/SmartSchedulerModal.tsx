@@ -30,8 +30,8 @@ import {
 
 export function SmartSchedulerModal() {
   const { locationIntel } = useGeo();
-  const town = locationIntel?.town || locationIntel?.city || "Onitsha";
-  const state = (locationIntel?.state || "Anambra").replace(/\s+state$/i, "").trim();
+  const town = locationIntel?.town || locationIntel?.city || "Nigeria";
+  const state = (locationIntel?.state || "Nigeria").replace(/\s+state$/i, "").trim();
 
   const [open, setOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());

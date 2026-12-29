@@ -80,36 +80,45 @@ export function ShareCardButton({
     }
   };
 
+  const safeEncode = (s: string, maxChars?: number) => {
+    const sliced = maxChars ? Array.from(s).slice(0, maxChars).join("") : s;
+    const wellFormed =
+      typeof (sliced as unknown as { toWellFormed?: () => string }).toWellFormed === "function"
+        ? (sliced as unknown as { toWellFormed: () => string }).toWellFormed()
+        : sliced.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+    return encodeURIComponent(wellFormed);
+  };
+
   const platforms = [
     {
       name: "WhatsApp",
       emoji: "💬",
       cls: "border-emerald-400/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/35",
-      href: `https://wa.me/?text=${encodeURIComponent(fullCaption)}`,
+      href: `https://wa.me/?text=${safeEncode(fullCaption)}`,
     },
     {
-      name: "X / Twitter",
+      name: "Microblog Share",
       emoji: "𝕏",
       cls: "border-slate-500/50 bg-slate-800 text-white hover:bg-slate-700",
-      href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(fullCaption.slice(0, 260))}`,
+      href: `https://twitter.com/intent/tweet?text=${safeEncode(fullCaption, 260)}`,
     },
     {
-      name: "Facebook",
+      name: "Social Feed Share",
       emoji: "📘",
       cls: "border-blue-400/50 bg-blue-500/20 text-blue-200 hover:bg-blue-500/35",
-      href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}&quote=${encodeURIComponent(payload.title + " — " + payload.body)}`,
+      href: `https://www.facebook.com/sharer/sharer.php?u=${safeEncode(shareUrl)}&quote=${safeEncode(payload.title + " — " + payload.body)}`,
     },
     {
       name: "Telegram",
       emoji: "✈️",
       cls: "border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/35",
-      href: `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(fullCaption)}`,
+      href: `https://t.me/share/url?url=${safeEncode(shareUrl)}&text=${safeEncode(fullCaption)}`,
     },
     {
       name: "LinkedIn",
       emoji: "💼",
       cls: "border-indigo-400/50 bg-indigo-500/20 text-indigo-200 hover:bg-indigo-500/35",
-      href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`,
+      href: `https://www.linkedin.com/sharing/share-offsite/?url=${safeEncode(shareUrl)}`,
     },
   ];
 
@@ -203,7 +212,7 @@ export function ShareCardButton({
                     onClick={() => void nativeAutoShare()}
                     className="inline-flex items-center gap-1 rounded-lg border border-pink-400/50 bg-pink-500/20 px-2.5 py-1.5 font-mono text-[10px] font-bold text-pink-200 hover:bg-pink-500/35"
                   >
-                    📱 IG / TikTok / More
+                    📱 More Share Apps
                   </button>
                 </div>
               </div>

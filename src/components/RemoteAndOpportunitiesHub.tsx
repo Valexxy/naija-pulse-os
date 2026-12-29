@@ -24,13 +24,24 @@ import { RemoteHustleItem } from "@/lib/types";
 import { addScheduledItem } from "@/lib/scheduler-engine";
 import { ReaderTarget } from "./InAppReaderModal";
 import { ReceiptShareButton } from "./ReceiptShareButton";
+import { NIGERIA_STATES_LGAS } from "@/lib/nigeria-states-lgas";
 
 interface OppItem {
   title: string;
   link: string;
   pubDate: string;
   source: string;
+  company?: string;
+  description?: string;
+  salary?: string;
+  closingDate?: string;
+  experience?: string;
+  scope?: "NEAREST" | "STATE" | "NIGERIA";
+  jobType?: "TECH" | "HEALTH" | "FINANCE" | "TRADE" | "GOV" | "INTERNSHIP" | "GENERAL";
+  locationLabel?: string;
 }
+
+const QUICK_APPLY_KEY = "np_quick_apply_profile_v1";
 
 type TrackStage = "SAVED" | "APPLIED" | "INTERVIEW";
 
@@ -50,7 +61,27 @@ export function RemoteAndOpportunitiesHub({
   onOpenReader: (target: ReaderTarget) => void;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<"remote" | "nigeria" | "tracker">("remote");
+  const [tab, setTab] = useState<"nigeria" | "remote" | "tracker">("nigeria");
+  const [jobScope, setJobScope] = useState<"ALL" | "NEAREST" | "STATE" | "NIGERIA">("ALL");
+  const [jobTypeFilter, setJobTypeFilter] = useState<string>("ALL");
+  const [jobState, setJobState] = useState<string>(() => {
+    const clean = (activeState || "Lagos").replace(/\s+state$/i, "").trim().toLowerCase();
+    const hit = NIGERIA_STATES_LGAS.find((s) =>
+      clean.includes("abuja") || clean.includes("fct") ? s.state === "FCT Abuja" : s.state.toLowerCase() === clean
+    );
+    return hit ? hit.state : "Lagos";
+  });
+  const [jobLga, setJobLga] = useState<string>(activeCity || "");
+  const [quickProfile, setQuickProfile] = useState<{ name: string; phone: string; email: string }>({
+    name: "",
+    phone: "",
+    email: "",
+  });
+  const [showPostJob, setShowPostJob] = useState(false);
+  const [postJobTitle, setPostJobTitle] = useState("");
+  const [postJobCompany, setPostJobCompany] = useState("");
+  const [postJobType, setPostJobType] = useState<"TECH" | "HEALTH" | "FINANCE" | "TRADE" | "GOV" | "INTERNSHIP">("TRADE");
+  const [postJobUrl, setPostJobUrl] = useState("");
   const [showAllRemote, setShowAllRemote] = useState(false);
   const [filterChip, setFilterChip] = useState<string>("ALL");
   const [query, setQuery] = useState("");
@@ -73,6 +104,9 @@ export function RemoteAndOpportunitiesHub({
     source: string;
     url: string;
     tags: string[];
+    description?: string;
+    closingDate?: string;
+    experience?: string;
     ngSyncScore?: number;
     isNigeriaOpp?: boolean;
   } | null>(null);
@@ -128,11 +162,28 @@ export function RemoteAndOpportunitiesHub({
         if (d) setTracker(d);
       })
       .catch(() => {});
+    try {
+      const savedProf = localStorage.getItem(QUICK_APPLY_KEY);
+      if (savedProf) setQuickProfile(JSON.parse(savedProf) as typeof quickProfile);
+    } catch {}
   }, []);
+
+  const jobStateEntry = useMemo(
+    () => NIGERIA_STATES_LGAS.find((s) => s.state === jobState) || NIGERIA_STATES_LGAS[0],
+    [jobState]
+  );
+
+  useEffect(() => {
+    if (!jobStateEntry.lgas.includes(jobLga)) {
+      setJobLga(jobStateEntry.lgas[0] || "");
+    }
+  }, [jobStateEntry, jobLga]);
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/opportunities?state=${encodeURIComponent(activeState)}&city=${encodeURIComponent(activeCity)}`)
+    fetch(
+      `/api/opportunities?state=${encodeURIComponent(jobState)}&lga=${encodeURIComponent(jobLga)}&city=${encodeURIComponent(jobLga || activeCity)}`
+    )
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (active && d?.items) setOpps(d.items);
@@ -142,7 +193,7 @@ export function RemoteAndOpportunitiesHub({
     return () => {
       active = false;
     };
-  }, [activeState, activeCity]);
+  }, [jobState, jobLga, activeCity]);
 
   const cycleTracker = (id: string, meta: { title: string; subtitle: string; url: string; source: string }) => {
     setTracker((prev) => {
@@ -291,7 +342,7 @@ export function RemoteAndOpportunitiesHub({
               REMOTE HUSTLE, USD DROPS &amp; NIGERIAN OPPORTUNITIES
             </span>
             <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[8px] text-emerald-200">
-              JOBICY · HIMALAYAS · ARBEITNOW · REMOTEOK · NG OPPS
+              GLOBAL REMOTE · NG VERIFIED JOB BOARDS
             </span>
           </div>
           <p className="text-[11px] text-slate-400">
@@ -303,21 +354,21 @@ export function RemoteAndOpportunitiesHub({
           <div className="flex flex-wrap rounded-xl border border-slate-800 bg-slate-950 p-1 font-mono text-[10px]">
             <button
               type="button"
-              onClick={() => setTab("remote")}
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold ${
-                tab === "remote" ? "bg-emerald-500/25 text-emerald-200" : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Globe className="h-3 w-3" /> REMOTE USD ({filteredHustles.length})
-            </button>
-            <button
-              type="button"
               onClick={() => setTab("nigeria")}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold ${
                 tab === "nigeria" ? "bg-cyan-500/25 text-cyan-200" : "text-slate-400 hover:text-white"
               }`}
             >
-              <MapPin className="h-3 w-3" /> NIGERIA OPPS ({filteredOpps.length})
+              <MapPin className="h-3 w-3" /> LOCAL &amp; STATE ({opps.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("remote")}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-bold ${
+                tab === "remote" ? "bg-emerald-500/25 text-emerald-200" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Globe className="h-3 w-3" /> GLOBAL REMOTE ({filteredHustles.length})
             </button>
             <button
               type="button"
@@ -332,6 +383,89 @@ export function RemoteAndOpportunitiesHub({
           <ReceiptShareButton targetRef={cardRef} fileName="remote-nigeria-opps" />
         </div>
       </div>
+
+      {/* Coordinated State & LGA Job Selector + Job Type Pills */}
+      {tab === "nigeria" && (
+        <div className="space-y-2 rounded-xl border border-cyan-500/25 bg-slate-950/70 p-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+              <span className="font-bold text-cyan-300">📍 JOB AREA:</span>
+              <select
+                aria-label="Job State"
+                value={jobState}
+                onChange={(e) => setJobState(e.target.value)}
+                className="rounded-lg border border-white/15 bg-slate-900 px-2 py-1 font-sans text-[11px] text-white focus:border-cyan-400 focus:outline-none"
+              >
+                {NIGERIA_STATES_LGAS.map((s) => (
+                  <option key={s.state} value={s.state}>
+                    {s.state}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Job LGA"
+                value={jobLga}
+                onChange={(e) => setJobLga(e.target.value)}
+                className="max-w-[165px] rounded-lg border border-white/15 bg-slate-900 px-2 py-1 font-sans text-[11px] text-white focus:border-cyan-400 focus:outline-none"
+              >
+                {jobStateEntry.lgas.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 font-mono text-[9px]">
+              {([
+                { id: "ALL", label: "All Scopes" },
+                { id: "NEAREST", label: `📍 ${jobLga || "Nearest"}` },
+                { id: "STATE", label: `🗺️ ${jobState}` },
+                { id: "NIGERIA", label: "🇳🇬 All Nigeria" },
+              ] as const).map((sc) => (
+                <button
+                  key={sc.id}
+                  type="button"
+                  onClick={() => setJobScope(sc.id)}
+                  className={`rounded-full border px-2 py-0.5 font-bold transition ${
+                    jobScope === sc.id
+                      ? "border-cyan-400 bg-cyan-500/25 text-cyan-100"
+                      : "border-white/10 bg-white/5 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {sc.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 font-mono text-[9px]">
+            <span className="mr-1 text-slate-400">TYPE:</span>
+            {([
+              { id: "ALL", label: "All Types" },
+              { id: "TECH", label: "💻 Tech" },
+              { id: "HEALTH", label: "🏥 Health/NGO" },
+              { id: "FINANCE", label: "🏦 Finance" },
+              { id: "TRADE", label: "🔧 Trade/Ops" },
+              { id: "GOV", label: "🏛️ Gov/NYSC" },
+              { id: "INTERNSHIP", label: "🎓 Intern" },
+            ] as const).map((jt) => (
+              <button
+                key={jt.id}
+                type="button"
+                onClick={() => setJobTypeFilter(jt.id)}
+                className={`rounded-md border px-2 py-0.5 font-bold transition ${
+                  jobTypeFilter === jt.id
+                    ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
+                    : "border-white/10 bg-white/5 text-slate-400 hover:text-white"
+                }`}
+              >
+                {jt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Live Timezone Overlap + Filters + Search */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-slate-950/75 px-3 py-2">
@@ -522,13 +656,15 @@ export function RemoteAndOpportunitiesHub({
       )}
 
       {tab === "nigeria" && (
-        <div className="grid max-h-[340px] grid-cols-1 gap-2.5 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-4">
-          {filteredOpps.length === 0 ? (
+        <div className="grid max-h-[380px] grid-cols-1 gap-2.5 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-4">
+          {filteredOpps.filter((o) => (jobScope === "ALL" || o.scope === jobScope) && (jobTypeFilter === "ALL" || o.jobType === jobTypeFilter)).length === 0 ? (
             <p className="col-span-full py-4 text-center font-mono text-xs text-slate-400">
-              Syncing live Nigerian grants, NYSC, scholarships &amp; recruitment for {activeCity}...
+              Syncing live jobs for {jobLga || jobState}... Try &ldquo;All Scopes&rdquo; or &ldquo;All Types&rdquo;.
             </p>
           ) : (
-            filteredOpps.map((o, idx) => {
+            filteredOpps
+              .filter((o) => (jobScope === "ALL" || o.scope === jobScope) && (jobTypeFilter === "ALL" || o.jobType === jobTypeFilter))
+              .map((o, idx) => {
               const id = `ng-opp-${idx}-${o.title.slice(0, 12)}`;
               const st = tracker[id]?.stage;
               return (
@@ -537,30 +673,71 @@ export function RemoteAndOpportunitiesHub({
                   className="flex flex-col justify-between rounded-xl border border-slate-800/90 bg-slate-950/80 p-3 hover:border-cyan-400/50"
                 >
                   <div>
+                    <div className="mb-1 flex flex-wrap items-center gap-1 font-mono text-[8px]">
+                      <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 font-bold text-cyan-200">
+                        {o.locationLabel || jobState}
+                      </span>
+                      {o.jobType && (
+                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-200">
+                          {o.jobType}
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={() =>
-                        onOpenReader({
+                        openJobModal({
+                          id,
                           title: o.title,
-                          url: o.link,
+                          company: o.company || o.source,
+                          salary: o.salary || (o.closingDate ? `Closes ${o.closingDate}` : "Verified Role"),
+                          location: o.locationLabel || jobState,
                           source: o.source,
+                          url: o.link,
+                          tags: [o.jobType || "GENERAL", o.experience || o.scope || "NIGERIA"].filter(Boolean),
+                          description: o.description,
+                          closingDate: o.closingDate,
+                          experience: o.experience,
+                          isNigeriaOpp: true,
                         })
                       }
-                      className="text-left text-xs font-bold text-white hover:text-cyan-200 line-clamp-3"
+                      className="text-left text-xs font-bold text-white hover:text-cyan-200 line-clamp-2"
                     >
                       {o.title}
                     </button>
-                    <p className="mt-1 font-mono text-[9px] text-cyan-300">Source: {o.source}</p>
+                    <p className="mt-0.5 font-mono text-[9px] text-cyan-300">
+                      {o.company || o.source} · {o.source}
+                      {o.closingDate ? ` · Closes ${o.closingDate}` : ""}
+                    </p>
+                    {o.description && (
+                      <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-slate-300">
+                        {o.description}
+                      </p>
+                    )}
                   </div>
                   <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-slate-800/80 pt-2 font-mono text-[8px]">
-                    <a
-                      href={o.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openJobModal({
+                          id,
+                          title: o.title,
+                          company: o.company || o.source,
+                          salary: o.salary || (o.closingDate ? `Closes ${o.closingDate}` : "Verified Role"),
+                          location: o.locationLabel || jobState,
+                          source: o.source,
+                          url: o.link,
+                          tags: [o.jobType || "GENERAL", o.experience || o.scope || "NIGERIA"].filter(Boolean),
+                          description: o.description,
+                          closingDate: o.closingDate,
+                          experience: o.experience,
+                          isNigeriaOpp: true,
+                        })
+                      }
                       className="inline-flex items-center gap-1 rounded bg-gradient-to-r from-emerald-500 to-cyan-500 px-2 py-0.5 font-bold text-slate-950 hover:opacity-90"
                     >
-                      <ExternalLink className="h-2.5 w-2.5" /> APPLY
-                    </a>
+                      DETAILS &amp; APPLY
+                    </button>
                     <button
                       type="button"
                       onClick={() => downloadIcs(o.title, o.link, o.source)}
@@ -659,6 +836,8 @@ export function RemoteAndOpportunitiesHub({
                   </h4>
                   <p className="font-mono text-xs text-cyan-300">
                     {selectedJob.company} · {selectedJob.location}
+                    {selectedJob.experience ? ` · ${selectedJob.experience}` : ""}
+                    {selectedJob.closingDate ? ` · Closes ${selectedJob.closingDate}` : ""}
                   </p>
                 </div>
                 <button
@@ -670,7 +849,78 @@ export function RemoteAndOpportunitiesHub({
                 </button>
               </div>
 
-              <div className="mt-4 rounded-xl border border-cyan-500/30 bg-slate-950/80 p-3">
+              {selectedJob.description && (
+                <div className="mt-3 rounded-xl border border-cyan-500/25 bg-slate-900/75 p-3">
+                  <span className="block font-mono text-[9px] font-bold uppercase text-cyan-300">
+                    📋 Role Details &amp; Requirements
+                  </span>
+                  <p className="mt-1 font-sans text-xs leading-relaxed text-slate-200">
+                    {selectedJob.description}
+                  </p>
+                </div>
+              )}
+
+              <div className="mt-4 rounded-xl border border-emerald-500/35 bg-emerald-950/20 p-3 space-y-2">
+                <p className="font-mono text-[10px] font-bold uppercase text-emerald-300">
+                  ⚡ &lt;1-Minute Quick Apply Profile (Saved Locally)
+                </p>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    value={quickProfile.name}
+                    onChange={(e) => {
+                      const next = { ...quickProfile, name: e.target.value };
+                      setQuickProfile(next);
+                      try { localStorage.setItem(QUICK_APPLY_KEY, JSON.stringify(next)); } catch {}
+                    }}
+                    placeholder="Your Full Name"
+                    className="rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                  />
+                  <input
+                    type="tel"
+                    value={quickProfile.phone}
+                    onChange={(e) => {
+                      const next = { ...quickProfile, phone: e.target.value };
+                      setQuickProfile(next);
+                      try { localStorage.setItem(QUICK_APPLY_KEY, JSON.stringify(next)); } catch {}
+                    }}
+                    placeholder="Phone / WhatsApp"
+                    className="rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                  />
+                  <input
+                    type="email"
+                    value={quickProfile.email}
+                    onChange={(e) => {
+                      const next = { ...quickProfile, email: e.target.value };
+                      setQuickProfile(next);
+                      try { localStorage.setItem(QUICK_APPLY_KEY, JSON.stringify(next)); } catch {}
+                    }}
+                    placeholder="Email Address"
+                    className="rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const note = `Hi ${selectedJob.company} Hiring Team,\n\nI am ${quickProfile.name || "a qualified candidate"} based in ${jobLga || activeCity}, ${jobState}, applying for ${selectedJob.title}.\nContact: ${quickProfile.phone || "N/A"} | ${quickProfile.email || "N/A"}\nKey Skills: ${userSkills || selectedJob.tags.join(", ") || "Ready to start immediately"}.\n\n${aiPitch || "Looking forward to contributing immediately."}`;
+                    navigator.clipboard?.writeText(note).catch(() => {});
+                    setCopiedPitch(true);
+                    cycleTracker(selectedJob.id, {
+                      title: selectedJob.title,
+                      subtitle: `${selectedJob.salary} · ${selectedJob.location}`,
+                      url: selectedJob.url,
+                      source: selectedJob.source,
+                    });
+                    window.open(selectedJob.url, "_blank", "noopener,noreferrer");
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 font-mono text-xs font-bold text-slate-950 hover:bg-emerald-300"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  1-TAP COPY COVER NOTE &amp; APPLY NOW (&lt;1 MIN)
+                </button>
+              </div>
+
+              <div className="mt-3 rounded-xl border border-cyan-500/30 bg-slate-950/80 p-3">
                 <p className="font-mono text-[10px] font-bold uppercase text-cyan-300">
                   📋 How to Apply (Step-by-Step)
                 </p>

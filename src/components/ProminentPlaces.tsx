@@ -101,8 +101,8 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
     };
   }, [emblaApi]);
 
-  const town = locationIntel?.town || locationIntel?.city || "Onitsha";
-  const stateName = locationIntel?.state || "Anambra";
+  const town = locationIntel?.town || locationIntel?.city || "Nigeria";
+  const stateName = locationIntel?.state || "Nigeria";
   const lat = locationIntel?.lat ?? 6.1489;
   const lng = locationIntel?.lng ?? 6.7874;
 
