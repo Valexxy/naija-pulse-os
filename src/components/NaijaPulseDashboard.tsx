@@ -40,6 +40,7 @@ import { AuthModal } from "./AuthModal";
 import { StateLgaPickerModal } from "./StateLgaPickerModal";
 import { CrossEngineIntelligence } from "./CrossEngineIntelligence";
 import { PersistentMediaBar } from "./PersistentMediaBar";
+import { FuturisticAtmosphere } from "./FuturisticAtmosphere";
 import { pulseBus } from "@/lib/pulse-event-bus";
 import { NIGERIA_STATES_LGAS } from "@/lib/nigeria-states-lgas";
 import { AreaChampionsTicker } from "./AreaChampionsTicker";
@@ -61,28 +62,24 @@ const BentoSkeleton = () => (
   <div className="bento-card h-44 w-full animate-pulse rounded-2xl border border-white/10 bg-white/5" />
 );
 
-const XpAndGamesArena = dynamic(() => import("./XpAndGamesArena").then((m) => m.XpAndGamesArena), { ssr: false, loading: BentoSkeleton });
 const GlobeStage = dynamic(() => import("./GlobeStage").then((m) => m.GlobeStage), { ssr: false, loading: BentoSkeleton });
 const RemoteAndOpportunitiesHub = dynamic(() => import("./RemoteAndOpportunitiesHub").then((m) => m.RemoteAndOpportunitiesHub), { ssr: false, loading: BentoSkeleton });
-const ViralIntelligenceHub = dynamic(() => import("./ViralIntelligenceHub").then((m) => m.ViralIntelligenceHub), { ssr: false, loading: BentoSkeleton });
-const SwarmTopologyFlow = dynamic(() => import("./SwarmTopologyFlow").then((m) => m.SwarmTopologyFlow), { ssr: false, loading: BentoSkeleton });
-const ActivityHeatmap = dynamic(() => import("./TelemetryCharts").then((m) => m.ActivityHeatmap), { ssr: false, loading: BentoSkeleton });
-const MomentumSparkChart = dynamic(() => import("./TelemetryCharts").then((m) => m.MomentumSparkChart), { ssr: false, loading: BentoSkeleton });
-const SwarmHealthRings = dynamic(() => import("./TelemetryCharts").then((m) => m.SwarmHealthRings), { ssr: false, loading: BentoSkeleton });
 const GenZSportsSection = dynamic(() => import("./GenZSportsSection").then((m) => m.GenZSportsSection), { ssr: false, loading: BentoSkeleton });
-import { SectionRoadmap } from "./SectionRoadmap";
 import {
   isUiSoundEnabled,
   playUiSwitch,
   playUiTap,
   setUiSoundEnabled,
 } from "@/lib/ui-sounds";
-import { TownGistAndGlowHub } from "./TownGistAndGlowHub";
 import { NearestServiceCentres } from "./NearestServiceCentres";
-import { PresencePulse } from "./PresencePulse";
 import { ProminentPlaces } from "./ProminentPlaces";
 import { InAppReaderModal, ReaderTarget } from "./InAppReaderModal";
 import { LocalFirstIntelCard } from "./LocalFirstIntelCard";
+import { SpeakButton } from "./SpeakButton";
+import { tStrings } from "@/lib/naija-i18n";
+import { NaijaViralCoordinateHub } from "./NaijaViralCoordinateHub";
+import { CulturalHarmonyCard } from "./CulturalHarmonyCard";
+import { HomeVillageBridgeCard } from "./HomeVillageBridgeCard";
 import { NodeInspectorDrawer } from "./NodeInspectorDrawer";
 import { NotificationCenterModal } from "./NotificationCenterModal";
 import { PhoneGpsBeamModal } from "./PhoneGpsBeamModal";
@@ -91,7 +88,6 @@ import { NewsWatchRadar } from "./NewsWatchRadar";
 import { SwarmToastStack } from "./SwarmToastStack";
 import { GenZMusicSection } from "./GenZMusicSection";
 import { GenZVideoSection } from "./GenZVideoSection";
-import { DeviceIntelAndDailyHub } from "./DeviceIntelAndDailyHub";
 import {
   useAuth,
   useGeo,
@@ -106,7 +102,7 @@ export function NaijaPulseDashboard({
 }: {
   initialSnapshot: PulseSnapshot;
 }) {
-  const [activeDeck, setActiveDeck] = useState<"ALL" | "PA" | "WORLD" | "VIBE" | "ARENA" | "MARKET">("ALL");
+  const [activeDeck, setActiveDeck] = useState<"ALL" | "PA" | "NEWS" | "MARKET" | "MAP" | "MEDIA" | "LOCAL" | "SOS">("ALL");
   const [isOnline, setIsOnline] = useState(true);
   const [sfxOn, setSfxOn] = useState(true);
   const { scrollYProgress } = useScroll();
@@ -141,8 +137,8 @@ export function NaijaPulseDashboard({
   }, []);
   const { user: headerUser, setUser: setHeaderUser } = useAuth();
   const [showLocationPicker, setShowLocationPicker] = useState(false);
-  const [topState, setTopState] = useState<string>("Anambra");
-  const [topLga, setTopLga] = useState<string>("Ogbaru");
+  const [topState, setTopState] = useState<string>("");
+  const [topLga, setTopLga] = useState<string>("");
   const [topLocLoading, setTopLocLoading] = useState(false);
   const {
     geoLabel,
@@ -238,6 +234,8 @@ export function NaijaPulseDashboard({
   const {
     lang,
     setLang,
+    easyMode,
+    setEasyMode,
     dataSaver,
     deviceInfo,
     feedRotate,
@@ -278,18 +276,12 @@ export function NaijaPulseDashboard({
       lens === "ALL"
         ? liveSnap.news
         : liveSnap.news.filter((n) => n.category === lens);
-    const list = base.length > 0 ? base : liveSnap.news;
-    if (list.length <= 1) return list;
-    const offset = feedRotate % list.length;
-    return [...list.slice(offset), ...list.slice(0, offset)];
-  }, [liveSnap.news, lens, feedRotate]);
+    return base.length > 0 ? base : liveSnap.news;
+  }, [liveSnap.news, lens]);
 
   const rotatedSocial = useMemo(() => {
-    const list = liveSnap.socialTrends;
-    if (list.length <= 1) return list;
-    const offset = feedRotate % list.length;
-    return [...list.slice(offset), ...list.slice(0, offset)];
-  }, [liveSnap.socialTrends, feedRotate]);
+    return liveSnap.socialTrends;
+  }, [liveSnap.socialTrends]);
 
   useEffect(() => {
     const rawState = (locationIntel?.state || "").replace(/\s+state$/i, "").trim().toLowerCase();
@@ -462,7 +454,8 @@ export function NaijaPulseDashboard({
   }, [resolvedTheme, displayMode, highContrast]);
 
   return (
-    <div className="bg-telemetry-grid min-h-screen w-full overflow-x-hidden px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-4 transition-colors duration-700">
+    <div className="bg-telemetry-grid relative min-h-screen w-full overflow-x-hidden px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-4 transition-colors duration-700">
+      <FuturisticAtmosphere resolvedTheme={resolvedTheme} />
       <motion.div
         style={{ scaleX: smoothScroll }}
         className="fixed top-0 left-0 right-0 z-50 h-[2.5px] origin-left bg-gradient-to-r from-emerald-400 via-cyan-400 to-fuchsia-400 pointer-events-none"
@@ -492,18 +485,20 @@ export function NaijaPulseDashboard({
             </div>
           </div>
 
-          {/* Spatial OS Workspace Switcher (All Sections Visible, Zero Hidden Scroll) */}
+          {/* Spatial OS Core 7 Pillars + Labs Link */}
           <nav
-            aria-label="Spatial OS Workspaces"
+            aria-label="Spatial OS Core Pillars"
             className="order-3 flex w-full flex-wrap items-center gap-1 border-t border-white/10 pt-2 font-sans text-xs font-medium xl:order-none xl:w-auto xl:border-0 xl:pt-0"
           >
             {([
-              { id: "ALL", label: "All Stream" },
-              { id: "PA", label: "AI Twin" },
-              { id: "WORLD", label: "3D World" },
-              { id: "VIBE", label: "Culture & Vibe" },
-              { id: "ARENA", label: "Arena" },
-              { id: "MARKET", label: "Market & SOS" },
+              { id: "ALL", label: "All 7 Pillars" },
+              { id: "PA", label: "1. AI Twin" },
+              { id: "NEWS", label: "2. News" },
+              { id: "MARKET", label: "3. Market" },
+              { id: "MAP", label: "4. Map & Traffic" },
+              { id: "MEDIA", label: "5. Media" },
+              { id: "LOCAL", label: "6. Local" },
+              { id: "SOS", label: "7. SOS" },
             ] as const).map((deck) => {
               const active = activeDeck === deck.id;
               return (
@@ -515,7 +510,7 @@ export function NaijaPulseDashboard({
                     setActiveDeck(deck.id);
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
-                  className={`relative shrink-0 rounded-full px-3 py-1 transition-colors ${
+                  className={`relative shrink-0 rounded-full px-2.5 py-1 transition-colors ${
                     active ? "text-zinc-950 font-semibold" : "text-zinc-400 hover:text-white"
                   }`}
                 >
@@ -530,6 +525,18 @@ export function NaijaPulseDashboard({
                 </button>
               );
             })}
+            <Link
+              href="/partners"
+              className="shrink-0 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/30 transition"
+            >
+              🏛️ Grants &amp; Partners
+            </Link>
+            <Link
+              href="/labs"
+              className="shrink-0 rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/30 transition"
+            >
+              ✨ Labs &amp; Studio
+            </Link>
           </nav>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -567,7 +574,7 @@ export function NaijaPulseDashboard({
               <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-cyan-300">
                 Select Area:
               </span>
-              <select
+            <select
                 aria-label="Select Nigerian State"
                 value={topState}
                 onChange={(e) => {
@@ -584,7 +591,7 @@ export function NaijaPulseDashboard({
                   </option>
                 ))}
               </select>
-              <select
+            <select
                 aria-label="Select Local Government Area"
                 value={topLga}
                 onChange={(e) => setTopLga(e.target.value)}
@@ -666,17 +673,6 @@ export function NaijaPulseDashboard({
               </button>
             </SmartTooltip>
 
-            <SmartTooltip content="Switch English / Naija Pidgin">
-              <button
-                type="button"
-                onClick={() => setLang(lang === "EN" ? "PIDGIN" : "EN")}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-sans text-xs font-medium text-zinc-200 hover:bg-white/10 transition"
-              >
-                <Translate weight="duotone" className="h-3.5 w-3.5 text-cyan-400" />
-                <span>{lang === "EN" ? "EN" : "Pidgin"}</span>
-              </button>
-            </SmartTooltip>
-
             <SmartTooltip content="Enable real-time Web Push alerts">
               <button
                 type="button"
@@ -708,6 +704,32 @@ export function NaijaPulseDashboard({
               </button>
             </SmartTooltip>
 
+            <button
+              type="button"
+              onClick={() => setEasyMode((v) => !v)}
+              title="Large buttons & automatic voice read-aloud for easy reading"
+              className={`rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
+                easyMode
+                  ? "border-emerald-400 bg-emerald-500/25 text-emerald-100 shadow"
+                  : "border-white/10 bg-white/5 text-slate-300 hover:text-white"
+              }`}
+            >
+              {easyMode ? "🔊 EASY VOICE: ON" : "🔊 Easy Voice"}
+            </button>
+
+            <select
+              aria-label="Select Language or Nigerian Dialect"
+              value={lang}
+              onChange={(e) => setLang(e.target.value as typeof lang)}
+              className="rounded-xl border border-cyan-500/35 bg-slate-900/90 px-2 py-1.5 font-mono text-[10px] font-bold text-cyan-200 focus:border-cyan-400 focus:outline-none"
+            >
+              <option value="EN">🗣️ English</option>
+              <option value="PIDGIN">🗣️ Naija Pidgin</option>
+              <option value="HAUSA">🗣️ Hausa</option>
+              <option value="YORUBA">🗣️ Yorùbá</option>
+              <option value="IGBO">🗣️ Igbo</option>
+            </select>
+
             <SmartTooltip content="Open AI & utility tools">
               <button
                 type="button"
@@ -732,30 +754,87 @@ export function NaijaPulseDashboard({
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl min-w-0 space-y-6">
+      <main className="relative z-10 mx-auto w-full max-w-7xl min-w-0 space-y-6 pb-24">
         <PwaInstallBanner />
-        <AreaChampionsTicker />
 
-        {/* 1. AGENTIC AI PA DIGITAL TWIN + SMART DAY PLANNER */}
-        {(activeDeck === "ALL" || activeDeck === "PA") && (
-        <section id="sec-pa" className="min-w-0">
-          <AgenticPaGreetingAndPlanner
-            lagosClock={lagosClock}
+        {/* BOLD TOP GREETING & VITAL ELEMENTS */}
+        <section className="rounded-2xl border border-emerald-500/35 bg-gradient-to-r from-slate-950 via-[#071628] to-emerald-950/35 px-4 py-3.5 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-mono text-base sm:text-lg font-extrabold tracking-tight text-white">
+                  {(() => {
+                    const hr = parseInt(lagosClock.split(":")[0] || "12", 10);
+                    const s = tStrings(lang);
+                    const g = hr < 12 ? s.greetingMorning : hr < 17 ? s.greetingAfternoon : s.greetingEvening;
+                    return `${g}, ${headerUser ? `@${headerUser.username.replace(/^@+/, "")}` : "Nigeria"}!`;
+                  })()}
+                </h1>
+                <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-[9px] font-bold text-cyan-200">
+                  📍 {locationIntel?.town || locationIntel?.city || "Detecting..."}, {locationIntel?.state || "Nigeria"}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 font-mono text-[10px] text-slate-300">
+                <span className="text-emerald-300 font-bold">🕒 {lagosClock} WAT</span>
+                <span>·</span>
+                <span className="text-amber-300 font-bold">
+                  🌡️ {locationIntel?.weather?.temperatureC ?? "--"}°C · AQI {locationIntel?.airQuality?.usAqi ?? "--"}
+                </span>
+                <span>·</span>
+                <span className="text-cyan-300 font-bold">💵 $1 = ₦{liveSnap.fx.usdNgn}</span>
+                <span>·</span>
+                <a href="tel:112" className="text-rose-300 font-bold hover:underline">
+                  🚑 SOS 112 / 122
+                </a>
+              </div>
+            </div>
+            <SpeakButton
+              text={`${tStrings(lang).greetingMorning}. You are in ${locationIntel?.town || locationIntel?.city || "Nigeria"}, ${locationIntel?.state || "Nigeria"}. Temperature is ${locationIntel?.weather?.temperatureC ?? "--"} degrees. Dollar is ${liveSnap.fx.usdNgn} Naira. National emergency is 112.`}
+            />
+          </div>
+        </section>
+
+        {/* PILLAR 1 (LOCAL-FIRST): LOCAL & COORDINATE UPDATES AT THE VERY TOP */}
+        {(activeDeck === "ALL" || activeDeck === "LOCAL") && (
+        <section id="sec-local" className="space-y-3.5 min-w-0">
+          <LocalFirstIntelCard
+            intel={locationIntel}
+            loading={intelLoading}
+            sourceLabel={intelSourceLabel}
             lang={lang}
-            usdNgn={liveSnap.fx.usdNgn}
-            flightsCount={liveSnap.flights.length}
-            newsCount={filteredNews.length}
-            cityFallback={{ ...activeCity, name: locationIntel?.town || "Detecting..." }}
+            onGpsDetect={handleDetectGps}
+            onSearchPlace={(q) => void fetchLocationIntel({ q }, `SEARCH: ${q.toUpperCase()}`, true)}
+            onSelectState={(st) => void fetchLocationIntel({ state: st }, `STATE: ${st.toUpperCase()}`, true)}
+            onPinCoords={(pLat, pLng, label) => void fetchLocationIntel({ lat: pLat, lng: pLng }, label, true)}
+            onOpenPhoneBeam={() => setBeamOpen(true)}
+            onResetLocation={handleDetectGps}
+            onOpenReader={setReaderTarget}
           />
+          <CulturalHarmonyCard />
+          <NaijaViralCoordinateHub lang={lang} />
+          <HomeVillageBridgeCard />
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+            <div className="min-w-0 lg:col-span-6">
+              <ProminentPlaces />
+            </div>
+            <div className="min-w-0 lg:col-span-6">
+              <GroundTruthBoard />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+            <div className="min-w-0 lg:col-span-6">
+              <ProverbRefresh />
+            </div>
+            <div className="min-w-0 lg:col-span-6">
+              <DailyFacts />
+            </div>
+          </div>
         </section>
         )}
 
-        {/* 1B. INTERACTIVE SYSTEM ROADMAP */}
-        {activeDeck === "ALL" && <SectionRoadmap lang={lang} />}
-
-        {/* 2. REAL-TIME 3D MAP, TRAFFIC & OPEN-SOURCE SWARM MESH */}
-        {(activeDeck === "ALL" || activeDeck === "WORLD") && (
-        <section id="sec-globe" data-section="map" className="space-y-3.5 min-w-0">
+        {/* LIVE MAP & TRAFFIC (COORDINATE-FIRST) */}
+        {(activeDeck === "ALL" || activeDeck === "MAP") && (
+        <section id="sec-map" data-section="map" className="space-y-3.5 min-w-0">
           <GlobeStage
             cities={liveSnap.cities}
             flights={liveSnap.flights}
@@ -772,79 +851,26 @@ export function NaijaPulseDashboard({
             }}
             onSelectFlight={setSelectedFlight}
           />
-          <div id="sec-swarm" className="space-y-4">
-            <SwarmTopologyFlow
-              activeAgent={activeAgent}
-              activeEdgeId={activeEdgeId}
-              eventCount={eventCount}
-            />
-            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-              <MomentumSparkChart history={history} wssStatus={wssStatus} />
-              <SwarmHealthRings feedStatuses={liveSnap.feedStatuses} eventCount={eventCount} />
-              <ActivityHeatmap heatmap={liveSnap.heatmap} />
-            </div>
-          </div>
         </section>
         )}
 
-        {/* 3. CULTURE, MUSIC, LIVE TV, MOVIES & SPORTS (GEN-Z PRIORITY) */}
-        {(activeDeck === "ALL" || activeDeck === "VIBE") && (
-        <>
-        <div className="flex items-center gap-2 pt-1">
-          <span className="text-base leading-none">🎵</span>
-          <h2 className="font-sans text-xs font-bold uppercase tracking-[0.2em] text-pink-300">
-            Culture &amp; Vibe
-          </h2>
-          <div className="h-px flex-1 bg-gradient-to-r from-pink-400/40 to-transparent" />
-          <span className="text-[8px] text-slate-500">
-            {lang === "PIDGIN" ? "radio · TV · film · ball" : "radio · TV · movies · sports"}
-          </span>
-        </div>
-        <section id="sec-media" data-section="media-hub" className="space-y-4 min-w-0">
-          <TownGistAndGlowHub onOpenReader={setReaderTarget} />
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-            <div className="min-w-0 lg:col-span-6">
-              <GenZMusicSection
-                radioStations={mediaData?.radioStations ?? []}
-                topSongs={mediaData?.topSongs ?? []}
-                activeState={locationIntel?.state || "Lagos"}
-                activeTown={locationIntel?.town || locationIntel?.city || "Lagos"}
-                onOpenReader={setReaderTarget}
-              />
-            </div>
-            <div className="min-w-0 lg:col-span-6">
-              <GenZVideoSection
-                tvChannels={mediaData?.tvChannels ?? []}
-                nollywoodFeed={mediaData?.everyday?.entertainment ?? []}
-                activeState={locationIntel?.state || "Lagos"}
-                activeTown={locationIntel?.town || locationIntel?.city || "Lagos"}
-                onOpenReader={setReaderTarget}
-              />
-            </div>
-          </div>
-          <GenZSportsSection onOpenReader={setReaderTarget} />
-        </section>
-        </>
-        )}
-
-        {/* 4. UNIFIED XP ARENA, MISSIONS, GAMES & LEADERBOARD */}
-        {(activeDeck === "ALL" || activeDeck === "ARENA") && (
-        <section id="sec-arena" data-section="xp-arena" className="min-w-0">
-          <XpAndGamesArena />
+        {/* AI DIGITAL TWIN */}
+        {(activeDeck === "ALL" || activeDeck === "PA") && (
+        <section id="sec-pa" className="min-w-0">
+          <AgenticPaGreetingAndPlanner
+            lagosClock={lagosClock}
+            lang={lang}
+            usdNgn={liveSnap.fx.usdNgn}
+            flightsCount={liveSnap.flights.length}
+            newsCount={filteredNews.length}
+            cityFallback={{ ...activeCity, name: locationIntel?.town || "Detecting..." }}
+          />
         </section>
         )}
 
-        {/* 5. ONLINE SCOUTS, DEVICE FEEDS, NEWS & GROUND TRUTH */}
-        {(activeDeck === "ALL" || activeDeck === "PA" || activeDeck === "ARENA") && (
+        {/* PILLAR 2: NEWS WATCH RADAR */}
+        {(activeDeck === "ALL" || activeDeck === "NEWS") && (
         <section id="sec-news" className="space-y-3.5 min-w-0">
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-            <div className="min-w-0 lg:col-span-6">
-              <PresencePulse />
-            </div>
-            <div className="min-w-0 lg:col-span-6">
-              <GroundTruthBoard />
-            </div>
-          </div>
           <NewsWatchRadar
             news={filteredNews}
             social={rotatedSocial}
@@ -853,101 +879,93 @@ export function NaijaPulseDashboard({
         </section>
         )}
 
-        {/* 6. MONEY, MARKET, PROMINENT PLACES & LOCAL AREA INTEL */}
+        {/* PILLAR 3: MONEY & MARKET */}
         {(activeDeck === "ALL" || activeDeck === "MARKET") && (
-        <>
-        <div className="flex items-center gap-2 pt-1">
-          <span className="text-base leading-none">💸</span>
-          <h2 className="font-mono text-[11px] font-extrabold uppercase tracking-[0.25em] text-emerald-300">
-            {lang === "PIDGIN" ? "Aza & Market" : "Money & Market"}
-          </h2>
-          <div className="h-px flex-1 bg-gradient-to-r from-emerald-400/40 to-transparent" />
-          <span className="text-[8px] text-slate-500">
-            {lang === "PIDGIN" ? "market price · legit business" : "prices · verified businesses"}
-          </span>
-        </div>
-        <section id="sec-market-places" className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-          <div className="min-w-0 lg:col-span-5">
-            <CommodityPriceTracker
-              initialLocation={
-                locationIntel?.lat != null && locationIntel?.lng != null
-                  ? { lat: locationIntel.lat, lng: locationIntel.lng }
-                  : undefined
-              }
-              initialState={locationIntel?.state}
-              initialTown={locationIntel?.town || locationIntel?.city}
-              locationLabel={
-                locationIntel
-                  ? `${locationIntel.town || locationIntel.city}, ${locationIntel.state}`
-                  : undefined
-              }
-              onPriceSelected={() => {}}
-            />
+        <section id="sec-market" className="space-y-3.5 min-w-0">
+          <div className="flex items-center gap-2 pt-1">
+            <span className="text-base leading-none">💸</span>
+            <h2 className="font-mono text-[11px] font-extrabold uppercase tracking-[0.25em] text-emerald-300">
+              {lang === "PIDGIN" ? "Aza & Market" : "Money & Market"}
+            </h2>
+            <div className="h-px flex-1 bg-gradient-to-r from-emerald-400/40 to-transparent" />
+            <span className="text-[9px] font-mono text-slate-400">
+              live FX · local commodity prices · verified businesses
+            </span>
           </div>
-          <div className="min-w-0 lg:col-span-7">
-            <NearestServiceCentres radiusKm={50} />
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+            <div className="min-w-0 lg:col-span-5">
+              <CommodityPriceTracker
+                initialLocation={
+                  locationIntel?.lat != null && locationIntel?.lng != null
+                    ? { lat: locationIntel.lat, lng: locationIntel.lng }
+                    : undefined
+                }
+                initialState={locationIntel?.state}
+                initialTown={locationIntel?.town || locationIntel?.city}
+                locationLabel={
+                  locationIntel
+                    ? `${locationIntel.town || locationIntel.city}, ${locationIntel.state}`
+                    : undefined
+                }
+                onPriceSelected={() => {}}
+              />
+            </div>
+            <div className="min-w-0 lg:col-span-7">
+              <NearestServiceCentres radiusKm={50} />
+            </div>
           </div>
-        </section>
-
-        <section className="grid grid-cols-1 gap-3.5">
-          <ProminentPlaces />
-        </section>
-
-        <section id="sec-local" className="min-w-0">
-          <LocalFirstIntelCard
-            intel={locationIntel}
-            loading={intelLoading}
-            sourceLabel={intelSourceLabel}
-            lang={lang}
-            onGpsDetect={handleDetectGps}
-            onSearchPlace={(q) => void fetchLocationIntel({ q }, `SEARCH: ${q.toUpperCase()}`, true)}
-            onSelectState={(st) => void fetchLocationIntel({ state: st }, `STATE: ${st.toUpperCase()}`, true)}
-            onPinCoords={(pLat, pLng, label) => void fetchLocationIntel({ lat: pLat, lng: pLng }, label, true)}
-            onOpenPhoneBeam={() => setBeamOpen(true)}
-            onResetLocation={handleDetectGps}
+          <RemoteAndOpportunitiesHub
+            hustles={liveSnap.hustles}
+            activeState={locationIntel?.state || ""}
+            activeCity={locationIntel?.town || locationIntel?.city || "Nigeria"}
             onOpenReader={setReaderTarget}
           />
         </section>
+        )}
 
-        {/* 7. WISDOM & GIST */}
-        <div className="flex items-center gap-2 pt-1">
-          <span className="text-base leading-none">🧠</span>
-          <h2 className="font-mono text-[11px] font-extrabold uppercase tracking-[0.25em] text-violet-300">
-            {lang === "PIDGIN" ? "Sense & Gist" : "Wisdom & Gist"}
-          </h2>
-          <div className="h-px flex-1 bg-gradient-to-r from-violet-400/40 to-transparent" />
-          <span className="text-[8px] text-slate-500">
-            {lang === "PIDGIN" ? "wise talk · area gist" : "proverbs · facts · daily pulse"}
-          </span>
-        </div>
-        <section id="sec-wisdom" className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-          <div className="min-w-0 lg:col-span-6">
-            <ProverbRefresh />
+        {/* PILLAR 5: MUSIC, TV & LIVE RADIO */}
+        {(activeDeck === "ALL" || activeDeck === "MEDIA") && (
+        <section id="sec-media" data-section="media-hub" className="space-y-4 min-w-0">
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+            <div className="min-w-0 lg:col-span-6">
+              <GenZMusicSection
+                radioStations={mediaData?.radioStations ?? []}
+                topSongs={mediaData?.topSongs ?? []}
+                activeState={locationIntel?.state || ""}
+                activeTown={locationIntel?.town || locationIntel?.city || ""}
+                onOpenReader={setReaderTarget}
+              />
+            </div>
+            <div className="min-w-0 lg:col-span-6">
+              <GenZVideoSection
+                tvChannels={mediaData?.tvChannels ?? []}
+                nollywoodFeed={mediaData?.everyday?.entertainment ?? []}
+                activeState={locationIntel?.state || ""}
+                activeTown={locationIntel?.town || locationIntel?.city || ""}
+                onOpenReader={setReaderTarget}
+              />
+            </div>
           </div>
-          <div className="min-w-0 lg:col-span-6">
-            <DailyFacts />
-          </div>
+          <GenZSportsSection onOpenReader={setReaderTarget} />
         </section>
+        )}
 
-        {/* 8. 24/7 SOS EMERGENCY, DEVICE HUB & OPPORTUNITIES */}
+        {/* PILLAR 7: SOS & EMERGENCY SERVICES */}
+        {(activeDeck === "ALL" || activeDeck === "SOS") && (
         <section id="sec-sos" data-section="emergency" className="space-y-4 min-w-0">
           <EmergencyNumbersTopBar />
-          <DeviceIntelAndDailyHub
-            locationLabel={geoLabel}
-            hasLocation={Boolean(locationIntel)}
-            intel={locationIntel}
+          <EmergencyAndMemoryHub
+            activeState={locationIntel?.state || ""}
+            activeCity={locationIntel?.town || locationIntel?.city || ""}
+            tempC={locationIntel?.weather?.temperatureC}
+            aqi={locationIntel?.airQuality?.usAqi}
+            usdNgn={liveSnap.fx.usdNgn}
+            localNewsCount={locationIntel?.localNews?.length ?? 0}
+            username={headerUser?.username}
+            onSelectLocation={(st) => void fetchLocationIntel({ state: st }, `STATE: ${st.toUpperCase()}`, true)}
+            onOpenReader={setReaderTarget}
           />
         </section>
-
-        <ViralIntelligenceHub onOpenReader={setReaderTarget} />
-
-        <RemoteAndOpportunitiesHub
-          hustles={liveSnap.hustles}
-          activeState={locationIntel?.state || "Lagos"}
-          activeCity={locationIntel?.town || locationIntel?.city || "Nigeria"}
-          onOpenReader={setReaderTarget}
-        />
-        </>
         )}
       </main>
 

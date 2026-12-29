@@ -71,7 +71,7 @@ export function NaijaLifestyleHub({
               NAIJA DAILY LIFE OS: STREET · CAMPUS · MARKET · SEASONS · WORK
             </span>
             <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[8px] text-emerald-200">
-              ENGINE: NAGER.DATE + ARBEITNOW + JOBICY + NG RSS
+              ENGINE: HOLIDAYS + REMOTE BOARDS + NG FEEDS
             </span>
           </div>
           <p className="text-[11px] text-slate-400">

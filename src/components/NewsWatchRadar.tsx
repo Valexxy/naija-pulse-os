@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { Bell, RefreshCw, Clock3, ChevronDown, ChevronUp, BookOpen, ExternalLink } from "lucide-react";
+import { Bell, RefreshCw, Clock3, ChevronDown, ChevronUp, BookOpen, ExternalLink, Search, ShieldCheck, Loader2, X } from "lucide-react";
 import type { NewsIntelItem, SocialTrendItem } from "@/lib/types";
 import type { ReaderTarget } from "./InAppReaderModal";
 import { EmojiReactionBar } from "./EmojiReactionBar";
 import { ShareCardButton } from "./SocialShareCard";
 import { CommentDrawer } from "./CommentDrawer";
+import { SpeakButton } from "./SpeakButton";
+import { useUI } from "@/contexts";
+import { tStrings } from "@/lib/naija-i18n";
 
 interface NewsWatchRadarProps {
   news: NewsIntelItem[];
@@ -50,6 +53,9 @@ const openNewsPopup = (url: string) => {
  * radar stays visible behind it for context).
  */
 export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, onOpenReader }: NewsWatchRadarProps) {
+  const { lang } = useUI();
+  const [translatedMap, setTranslatedMap] = useState<Record<string, string>>({});
+  const [translatingId, setTranslatingId] = useState<string | null>(null);
   const [fetchedNews, setFetchedNews] = useState<NewsIntelItem[] | null>(null);
   const [fetchedSocial, setFetchedSocial] = useState<SocialTrendItem[] | null>(null);
   const [imgFailed, setImgFailed] = useState<Set<string>>(new Set());
@@ -58,11 +64,44 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
   const [regionScope, setRegionScope] = useState<"NIGERIA" | "INTERNATIONAL">("NIGERIA");
   const [intlNews, setIntlNews] = useState<NewsIntelItem[]>([]);
   const [topicNews, setTopicNews] = useState<Record<string, NewsIntelItem[]>>({});
+  const [sectorCounts, setSectorCounts] = useState<{ GOV: number; NGO: number; PRIVATE: number }>({
+    GOV: 0,
+    NGO: 0,
+    PRIVATE: 0,
+  });
+  const [channelsConnected, setChannelsConnected] = useState<number>(17);
   const [expanded, setExpanded] = useState(false);
   const [sectionCollapsed, setSectionCollapsed] = useState(false);
   const [openArticleIds, setOpenArticleIds] = useState<Record<string, boolean>>({});
   const [fullBodyCache, setFullBodyCache] = useState<Record<string, string>>({});
   const [loadingFullId, setLoadingFullId] = useState<string | null>(null);
+  const [askQ, setAskQ] = useState("");
+  const [askLoading, setAskLoading] = useState(false);
+  const [askResult, setAskResult] = useState<{
+    answer: string;
+    sources: Array<{ title: string; publisher: string; url: string; date: string }>;
+  } | null>(null);
+
+  const runAskArchive = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!askQ.trim() || askLoading) return;
+    setAskLoading(true);
+    try {
+      const res = await fetch(`/api/ask-intel?q=${encodeURIComponent(askQ.trim())}`);
+      if (res.ok) {
+        const d = (await res.json()) as {
+          answer?: string;
+          sources?: Array<{ title: string; publisher: string; url: string; date: string }>;
+        };
+        setAskResult({
+          answer: d.answer || "No verified answer found.",
+          sources: d.sources || [],
+        });
+      }
+    } catch {} finally {
+      setAskLoading(false);
+    }
+  };
 
   const toggleExpandStory = async (n: NewsIntelItem) => {
     const nextOpen = !openArticleIds[n.id];
@@ -96,6 +135,47 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
 
   const loadTopic = useCallback(async (topic: string, scopeVal: "NIGERIA" | "INTERNATIONAL") => {
     if (topic === "ALL") return;
+    if (topic === "GOV" || topic === "NGO" || topic === "PRIVATE") {
+      try {
+        const res = await fetch(`/api/sector-feeds?sector=${topic}`);
+        if (res.ok) {
+          const d = (await res.json()) as {
+            items?: Array<{
+              id: string;
+              title: string;
+              summary: string;
+              url: string;
+              source: string;
+              sector: string;
+              channel: string;
+              publishedAt: string;
+              imageUrl?: string;
+            }>;
+            counts?: { GOV: number; NGO: number; PRIVATE: number };
+            channelsConnected?: number;
+          };
+          if (d.counts) setSectorCounts(d.counts);
+          if (d.channelsConnected) setChannelsConnected(d.channelsConnected);
+          const mapped: NewsIntelItem[] = (d.items || []).map((it) => ({
+            id: it.id,
+            title: it.title,
+            link: it.url,
+            source: `${it.sector} · ${it.source}`,
+            publishedAt: it.publishedAt,
+            pidginSummary: it.summary,
+            category: it.sector === "PRIVATE" ? "FX" : "GIST",
+            imageUrl: it.imageUrl,
+            fullContent: `${it.channel} (${it.source}): ${it.summary}`,
+            agent: it.sector === "PRIVATE" ? "FX-ORACLE" : "INGEST-CORE",
+            heatScore: 88,
+          }));
+          if (mapped.length > 0) {
+            setTopicNews((prev) => ({ ...prev, [`${scopeVal}:${topic}`]: mapped }));
+          }
+        }
+      } catch {}
+      return;
+    }
     try {
       const qMap: Record<string, string> = {
         BREAKING: "breaking news",
@@ -107,6 +187,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
         HEALTH: "health medical",
         FX: "naira dollar exchange rate CBN",
         WAVE: "afrobeats music viral trending",
+        AGRO: "agriculture farming rural food security Nigeria",
       };
       const q = qMap[topic] || topic;
       const res = await fetch(`/api/news?q=${encodeURIComponent(q)}&scope=${scopeVal === "INTERNATIONAL" ? "intl" : "nigeria"}`);
@@ -153,6 +234,14 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
     if (propNews.filter((n) => n.imageUrl).length === 0 && fetchedNews === null) {
       void refresh();
     }
+    fetch("/api/sector-feeds?sector=ALL")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        if (d.counts) setSectorCounts(d.counts);
+        if (d.channelsConnected) setChannelsConnected(d.channelsConnected);
+      })
+      .catch(() => {});
     const autoScanId = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       void refresh();
@@ -161,13 +250,23 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const now = Date.now();
+  const [now, setNow] = useState<number>(0);
+
+  useEffect(() => {
+    setNow(Date.now());
+    const tick = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(tick);
+  }, []);
+
   const basePool = regionScope === "INTERNATIONAL" && intlNews.length > 0 ? intlNews : news;
   const topicKey = `${regionScope}:${niche}`;
   const topicPool = niche !== "ALL" && topicNews[topicKey]?.length ? [...basePool, ...topicNews[topicKey]] : basePool;
 
   const matchesNiche = (n: NewsIntelItem) => {
     if (niche === "ALL") return true;
+    if (niche === "GOV" || niche === "NGO" || niche === "PRIVATE") {
+      if ((n.source || "").toUpperCase().startsWith(`${niche} ·`)) return true;
+    }
     if ((n.category || "").toUpperCase() === niche) return true;
     const text = `${n.title} ${n.pidginSummary} ${n.source}`.toLowerCase();
     const kwMap: Record<string, RegExp> = {
@@ -184,8 +283,11 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
     return kwMap[niche]?.test(text) ?? false;
   };
 
+  const isWithin24h = (iso: string) =>
+    now > 0 && now - new Date(iso).getTime() <= 24 * 60 * 60 * 1000;
+
   const matchesDate = (n: NewsIntelItem) => {
-    if (dateFilter === "ALL") return true;
+    if (dateFilter === "ALL" || now === 0) return true;
     const ageHrs = (now - new Date(n.publishedAt).getTime()) / 3600000;
     if (dateFilter === "TODAY") return ageHrs <= 24;
     if (dateFilter === "YESTERDAY") return ageHrs > 24 && ageHrs <= 48;
@@ -194,8 +296,8 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
 
   const sortNews = (arr: NewsIntelItem[]) =>
     [...arr].sort((a, b) => {
-      const at = now - new Date(a.publishedAt).getTime() <= 24 * 60 * 60 * 1000 ? 1 : 0;
-      const bt = now - new Date(b.publishedAt).getTime() <= 24 * 60 * 60 * 1000 ? 1 : 0;
+      const at = isWithin24h(a.publishedAt) ? 1 : 0;
+      const bt = isWithin24h(b.publishedAt) ? 1 : 0;
       if (at !== bt) return bt - at;
       return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
     });
@@ -207,10 +309,11 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
     topicPool.filter((n) => !imgFailed.has(n.id) && matchesNiche(n) && matchesDate(n))
   );
   const rankedNews = withImages.length >= 2 ? withImages : withoutImageRequirement.length > 0 ? withoutImageRequirement : sortNews(topicPool).slice(0, 4);
-  const todayCount = basePool.filter((n) => now - new Date(n.publishedAt).getTime() <= 24 * 60 * 60 * 1000).length;
-  const items = expanded ? rankedNews : rankedNews.slice(0, 4);
+  const todayCount = basePool.filter((n) => isWithin24h(n.publishedAt)).length;
+  const items = expanded ? rankedNews : rankedNews.slice(0, 8);
 
   const timeLabel = (iso: string) => {
+    if (now === 0) return "Live";
     const diffMin = Math.round((now - new Date(iso).getTime()) / 60000);
     if (diffMin < 1) return "just now";
     if (diffMin < 60) return `${diffMin}m ago`;
@@ -229,7 +332,10 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
           </span>
         </h3>
         <div className="flex items-center gap-1.5">
-          <span className="flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[8px] font-bold text-emerald-300">
+          <SpeakButton
+            text={items.slice(0, 4).map((n, i) => `Story ${i + 1}: ${n.title}`).join(". ")}
+          />
+          <span suppressHydrationWarning className="flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[8px] font-bold text-emerald-300">
             <Clock3 className="h-3 w-3" />
             TODAY ×{todayCount}
           </span>
@@ -255,6 +361,127 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
       {!sectionCollapsed && (
       <>
 
+      {/* Ask Any Question & Verify Across 1-Year Credible Sources */}
+      <div className="mb-3 rounded-2xl border border-cyan-500/30 bg-slate-950/75 p-3 space-y-2.5">
+        <form onSubmit={(e) => void runAskArchive(e)} className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cyan-400" />
+            <input
+              type="text"
+              value={askQ}
+              onChange={(e) => setAskQ(e.target.value)}
+              placeholder="Ask any question or search past 1-year verified Nigerian intel..."
+              className="w-full rounded-xl border border-white/15 bg-slate-900 py-1.5 pl-8 pr-3 font-sans text-xs text-white placeholder:text-slate-400 focus:border-cyan-400 focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={askLoading || !askQ.trim()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-3.5 py-1.5 font-mono text-[10px] font-bold text-slate-950 hover:bg-cyan-300 disabled:opacity-50"
+          >
+            {askLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+            ASK &amp; VERIFY (1Y)
+          </button>
+          {askResult && (
+            <button
+              type="button"
+              onClick={() => setAskResult(null)}
+              className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-400 hover:text-white"
+              title="Clear answer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </form>
+
+        {askResult && (
+          <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3">
+            <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              VERIFIED ANSWER · 1-YEAR CREDIBLE ARCHIVE
+            </div>
+            <p className="font-sans text-xs leading-relaxed text-slate-100">{askResult.answer}</p>
+            {askResult.sources.length > 0 && (
+              <div className="space-y-1 border-t border-white/10 pt-2">
+                <span className="block font-mono text-[9px] font-bold uppercase text-cyan-300">
+                  Credible Sources ({askResult.sources.length}):
+                </span>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {askResult.sources.slice(0, 6).map((s, idx) => (
+                    <a
+                      key={`${s.url}-${idx}`}
+                      href={s.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-start justify-between gap-2 rounded-lg border border-white/10 bg-slate-900/80 px-2.5 py-1.5 text-left hover:border-cyan-400/50 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-sans text-[11px] font-semibold text-white">
+                          [{idx + 1}] {s.title}
+                        </div>
+                        <div className="font-mono text-[9px] text-cyan-300">
+                          {s.publisher} · {s.date}
+                        </div>
+                      </div>
+                      <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-slate-400" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Connected Nigerian Gov, NGO & Private Sector Live Channels */}
+      <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-white/10 bg-slate-950/60 px-2.5 py-2 font-mono text-[9px]">
+        <span className="font-bold text-cyan-300">
+          LIVE SECTOR CHANNELS ({channelsConnected} PORTALS):
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            setNiche("GOV");
+            void loadTopic("GOV", regionScope);
+          }}
+          className={`rounded-lg border px-2 py-0.5 transition ${
+            niche === "GOV"
+              ? "border-cyan-400/60 bg-cyan-500/20 text-cyan-100"
+              : "border-cyan-500/25 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
+          }`}
+        >
+          🏛️ GOV (.gov.ng · CBN · NCDC · NEMA){sectorCounts.GOV ? ` · ${sectorCounts.GOV}` : ""}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setNiche("NGO");
+            void loadTopic("NGO", regionScope);
+          }}
+          className={`rounded-lg border px-2 py-0.5 transition ${
+            niche === "NGO"
+              ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-100"
+              : "border-emerald-500/25 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+          }`}
+        >
+          🤝 NGO (ReliefWeb · BudgIT · UNICEF · SERAP){sectorCounts.NGO ? ` · ${sectorCounts.NGO}` : ""}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setNiche("PRIVATE");
+            void loadTopic("PRIVATE", regionScope);
+          }}
+          className={`rounded-lg border px-2 py-0.5 transition ${
+            niche === "PRIVATE"
+              ? "border-amber-400/60 bg-amber-500/20 text-amber-100"
+              : "border-amber-500/25 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+          }`}
+        >
+          🏢 PRIVATE (NGX · Nairametrics · TechCabal · Banks){sectorCounts.PRIVATE ? ` · ${sectorCounts.PRIVATE}` : ""}
+        </button>
+      </div>
+
       {/* Region (Nigeria / International), Niche & Date/Backdate Filters */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 font-sans text-xs">
         <div className="flex flex-wrap items-center gap-1">
@@ -274,7 +501,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
             </button>
           ))}
           <span className="mx-1 h-3.5 w-px bg-white/10" />
-          {(["ALL", "BREAKING", "BUSINESS", "TECH", "SPORTS", "GIST", "HUSTLE", "HEALTH", "FX", "WAVE"] as const).map((c) => (
+          {(["ALL", "GOV", "NGO", "PRIVATE", "BREAKING", "BUSINESS", "TECH", "SPORTS", "GIST", "HUSTLE", "HEALTH", "FX", "WAVE", "AGRO"] as const).map((c) => (
             <button
               key={c}
               type="button"
@@ -319,7 +546,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
         )}
 
         {items.map((n) => {
-          const isToday = now - new Date(n.publishedAt).getTime() <= 24 * 60 * 60 * 1000;
+          const isToday = isWithin24h(n.publishedAt);
           const isCardExpanded = Boolean(openArticleIds[n.id]);
           const cleanSummary = (n.pidginSummary || "")
             .replace(/\s*Read More:\s*https?:\/\/\S+/gi, "")
@@ -393,8 +620,37 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                     {n.title}
                   </h4>
                   <p className="mt-1 line-clamp-3 text-[11px] leading-relaxed text-slate-300">
-                    {cleanSummary}
+                    {translatedMap[`${lang}:${n.id}`] || cleanSummary}
                   </p>
+                  <div className="mt-1.5 flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    <SpeakButton text={translatedMap[`${lang}:${n.id}`] || `${n.title}. ${cleanSummary}`} />
+                    {lang !== "EN" && !translatedMap[`${lang}:${n.id}`] && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setTranslatingId(n.id);
+                          try {
+                            const r = await fetch("/api/translate", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ text: `${n.title}. ${cleanSummary}`, lang }),
+                            });
+                            if (r.ok) {
+                              const d = (await r.json()) as { translated?: string };
+                              if (d.translated) {
+                                setTranslatedMap((p) => ({ ...p, [`${lang}:${n.id}`]: d.translated! }));
+                              }
+                            }
+                          } catch {} finally {
+                            setTranslatingId(null);
+                          }
+                        }}
+                        className="rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[8px] font-bold text-amber-200 hover:bg-amber-500/25"
+                      >
+                        {translatingId === n.id ? "..." : tStrings(lang).translateLabel}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -474,17 +730,35 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
         </button>
       )}
 
-      {/* Trending social chips — Gen Z Signal Cards */}
+      {/* Nigerian Grassroots Social Feeds — Real-Time */}
       {social.length > 0 && (
         <div className="mt-4 border-t border-slate-800/80 pt-3">
-          <div className="mb-2 flex items-center justify-between">
-            <p className="font-mono text-[9px] font-bold uppercase tracking-wider text-amber-300">
-              🔥 Trending on the ground
-            </p>
-            <span className="font-mono text-[8px] text-slate-500">Tap any card to read in-app</span>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                🔥 Nigerian Grassroots Social Feeds (Real-Time)
+              </p>
+              <span
+                suppressHydrationWarning
+                className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[8px] font-bold text-emerald-300"
+              >
+                ● CRAWLED {timeLabel(social[0]?.crawledAt || social[0]?.publishedAt || new Date().toISOString())} · 60s SYNC
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={refresh}
+                disabled={refreshing}
+                className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[8px] font-bold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+              >
+                {refreshing ? "SYNCING..." : "SYNC SOCIAL"}
+              </button>
+              <span className="font-mono text-[8px] text-slate-400">Forums · Microblogs · Social Pulse · Trends</span>
+            </div>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {social.slice(0, 4).map((t) => (
+            {social.slice(0, 6).map((t) => (
               <button
                 key={t.id}
                 type="button"
@@ -495,9 +769,15 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                 }
                 className="flex items-start justify-between gap-2 rounded-xl border border-cyan-500/25 bg-slate-900/90 p-2.5 text-left transition hover:border-emerald-400/50 hover:bg-cyan-500/10"
               >
-                <div className="min-w-0">
-                  <div className="font-mono text-[8px] font-bold uppercase text-cyan-300">
-                    {t.platform}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[8px] font-bold uppercase">
+                    <span className="text-cyan-300">{t.platform}</span>
+                    <span className="text-slate-500">·</span>
+                    <span suppressHydrationWarning className="text-emerald-300">
+                      {timeLabel(t.publishedAt)}
+                    </span>
+                    <span className="text-slate-500">·</span>
+                    <span className="text-amber-200/90">{t.engagement}</span>
                   </div>
                   <div className="mt-0.5 line-clamp-2 text-[10px] font-semibold text-white">
                     {t.title}

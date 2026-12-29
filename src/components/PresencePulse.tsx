@@ -175,8 +175,8 @@ async function compressImageToDataUrl(file: File): Promise<string> {
 export function PresencePulse() {
   const { locationIntel } = useGeo();
   const { user, setUser } = useAuth();
-  const town = locationIntel?.town || locationIntel?.city || locationIntel?.state || "Onitsha";
-  const activeState = (locationIntel?.state || "Anambra").replace(/\s+state$/i, "").trim();
+  const town = locationIntel?.town || locationIntel?.city || locationIntel?.state || "Nigeria";
+  const activeState = (locationIntel?.state || "Nigeria").replace(/\s+state$/i, "").trim();
 
   const [scope, setScope] = useState<"all" | "state" | "local">("all");
   const [stateFilter, setStateFilter] = useState<string>("ALL");

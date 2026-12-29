@@ -21,6 +21,7 @@ import {
   Search,
 } from "lucide-react";
 import { useAuth, useGeo } from "@/contexts";
+import { evaluateBusinessOpenStatus, preloadNigeriaHolidays } from "@/lib/nigeria-validation";
 import { EmojiReactionBar } from "./EmojiReactionBar";
 import { CommentDrawer } from "./CommentDrawer";
 import { ShareCardButton } from "./SocialShareCard";
@@ -58,47 +59,14 @@ const TYPE_ICON: Record<string, ReactNode> = {
   bank: <Landmark className="h-4 w-4 text-emerald-400" />,
 };
 
-function isOpenRightNow(
+function getBusinessOpenStatus(
   openingHours: string,
   closingHours: string,
   emergency?: boolean,
   type?: string,
   name?: string
-): boolean {
-  if (emergency || /24\s*\/\s*7|24\s*hours/i.test(`${openingHours} ${closingHours}`)) return true;
-
-  const now = new Date();
-  const watHour = parseInt(
-    new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", hour12: false }).format(now),
-    10
-  );
-  const watDay = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Lagos", weekday: "short" }).format(now);
-  const isWeekend = watDay === "Sat" || watDay === "Sun";
-
-  // Nigerian banks: Mon-Fri 08:00 - 16:00 WAT (closed nights & weekends)
-  if (type === "bank" || /\bbank\b/i.test(name || "")) {
-    if (isWeekend) return false;
-    return watHour >= 8 && watHour < 16;
-  }
-
-  const parseHr = (s: string, fallback: number) => {
-    const m = s.match(/(\d{1,2})(?::\d{2})?\s*(AM|PM)?/i);
-    if (!m) return fallback;
-    let h = parseInt(m[1], 10);
-    if (/pm/i.test(m[2] || "") && h < 12) h += 12;
-    if (/am/i.test(m[2] || "") && h === 12) h = 0;
-    return h;
-  };
-
-  // Match explicit time range like "08:00 - 16:00" or "8 AM - 5 PM" (ignoring "Mon-Fri" hyphens)
-  const rangeMatch = `${openingHours} ${closingHours}`.match(
-    /(\d{1,2}(?::\d{2})?\s*(?:AM|PM)?)\s*[-–to]+\s*(\d{1,2}(?::\d{2})?\s*(?:AM|PM)?)/i
-  );
-  const openH = rangeMatch ? parseHr(rangeMatch[1], 8) : parseHr(openingHours, 8);
-  const closeH = rangeMatch ? parseHr(rangeMatch[2], 19) : parseHr(closingHours, 19);
-  if (openH === closeH) return watHour >= 8 && watHour < 18;
-  if (closeH > openH) return watHour >= openH && watHour < closeH;
-  return watHour >= openH || watHour < closeH;
+) {
+  return evaluateBusinessOpenStatus({ openingHours, closingHours, emergency, type, name });
 }
 
 /**
@@ -233,7 +201,8 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
       }
       if (filterMode === "EMERGENCY") return Boolean(item.emergencyBadge || /24\s*\/\s*7/i.test(item.openingHours));
       if (filterMode === "HUSTLES") return Boolean(item.isShopFree);
-      if (filterMode === "OPEN") return isOpenRightNow(item.openingHours, item.closingHours, item.emergencyBadge, item.type, item.name);
+      void preloadNigeriaHolidays(new Date().getFullYear());
+    if (filterMode === "OPEN") return getBusinessOpenStatus(item.openingHours, item.closingHours, item.emergencyBadge, item.type, item.name).open;
       return true;
     });
   }, [enrichedItems, filterMode, searchQ]);
@@ -247,7 +216,7 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
     setRegBusy(true);
     setRegMsg(null);
     try {
-      const cleanState = state || "Anambra";
+      const cleanState = state || "Nigeria";
       const res = await fetch("/api/business-directory/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -361,7 +330,8 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
           </p>
         ) : (
           filtered.slice(0, limit).map((service) => {
-            const openNow = isOpenRightNow(service.openingHours, service.closingHours, service.emergencyBadge, service.type, service.name);
+            const status = getBusinessOpenStatus(service.openingHours, service.closingHours, service.emergencyBadge, service.type, service.name);
+            const openNow = status.open;
             return (
               <button
                 key={service.id}
@@ -406,12 +376,11 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[8px]">
                   <div className="flex items-center gap-2 text-slate-400">
                     <span className={`h-2 w-2 rounded-full ${openNow ? "bg-emerald-400" : "bg-rose-400"}`} />
-                    <span className={openNow ? "text-emerald-300 font-bold" : "text-rose-300"}>
-                      {openNow ? "Open Now" : "Closed"}
+                    <span className={openNow ? "text-emerald-300 font-bold" : "text-rose-300 font-bold"}>
+                      {status.label}
                     </span>
                     <span>
-                      · <Clock className="inline h-2.5 w-2.5" /> {service.openingHours}
-                      {service.closingHours ? ` - ${service.closingHours}` : ""}
+                      · <Clock className="inline h-2.5 w-2.5" /> {status.displayHours || `${service.openingHours}${service.closingHours ? ` - ${service.closingHours}` : ""}`}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
