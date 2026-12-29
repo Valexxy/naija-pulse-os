@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
+import * as cheerio from "cheerio";
+import { validateCommodityPriceAndDate } from "@/lib/nigeria-validation";
+import {
+  comparePriceConsensus,
+  fetchParallelUsdtNgn,
+  type ConsensusStatus,
+  type TruthCandidate,
+} from "@/lib/truth-consensus-engine";
 
 export interface CommodityPrice {
   id: string;
@@ -13,6 +21,9 @@ export interface CommodityPrice {
   maxPriceNgn?: number;
   distanceKm?: number;
   sourcesCompared?: Array<{ name: string; priceNgn: number }>;
+  confidencePct?: number;
+  consensusStatus?: ConsensusStatus;
+  rejectedOutliers?: Array<{ name: string; priceNgn: number; reason: string }>;
   unit: string;
   date: string;
   source: string;
@@ -24,6 +35,111 @@ export interface CommodityPriceResponse {
   prices: CommodityPrice[];
   lastScan: string;
   totalMarkets: number;
+  socialSignalsCount?: number;
+  socialPlatforms?: string[];
+}
+
+interface SocialCommodityHit {
+  baseKey: "PETROL" | "DIESEL" | "COOKING GAS" | "RICE" | "BEANS" | "SEMOVITA";
+  priceNgn: number;
+  platform: string;
+  snippet: string;
+}
+
+function extractCommodityFromSocialText(text: string): SocialCommodityHit["baseKey"] | null {
+  const t = text.toLowerCase();
+  if (/\b(petrol|pms|fuel)\b/.test(t)) return "PETROL";
+  if (/\b(diesel|ago)\b/.test(t)) return "DIESEL";
+  if (/\b(cooking gas|lpg|gas)\b/.test(t)) return "COOKING GAS";
+  if (/\b(rice|50kg rice|bag of rice)\b/.test(t)) return "RICE";
+  if (/\b(beans|bag of beans)\b/.test(t)) return "BEANS";
+  if (/\b(semovita|semo)\b/.test(t)) return "SEMOVITA";
+  return null;
+}
+
+function extractNairaAmount(text: string, baseKey: SocialCommodityHit["baseKey"]): number | null {
+  const matches = [...text.matchAll(/(?:₦|NGN|N)\s?([\d,]{3,6})/gi)];
+  for (const m of matches) {
+    const val = parseInt(m[1].replace(/,/g, ""), 10);
+    if (Number.isNaN(val)) continue;
+    if ((baseKey === "PETROL" || baseKey === "DIESEL" || baseKey === "COOKING GAS") && val >= 750 && val <= 3000) {
+      return val;
+    }
+    if ((baseKey === "RICE" || baseKey === "BEANS" || baseKey === "SEMOVITA") && val >= 20000 && val <= 160000) {
+      return val;
+    }
+  }
+  return null;
+}
+
+async function scanDailySocialCommodityPrices(): Promise<SocialCommodityHit[]> {
+  const hits: SocialCommodityHit[] = [];
+  const [bskyRes, redditRes, socialNewsRes, nlRes] = await Promise.allSettled([
+    fetch(
+      "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=(petrol%20OR%20rice%20OR%20gas%20OR%20diesel)%20Nigeria%20price&limit=10&sort=latest",
+      { signal: AbortSignal.timeout(4000), cache: "no-store" }
+    ).then((r) => (r.ok ? r.json() : null)),
+    fetch(
+      "https://www.reddit.com/r/Nigeria/search.json?q=petrol+OR+rice+OR+gas+OR+fuel+price&restrict_sr=1&sort=new&t=week&limit=8",
+      { signal: AbortSignal.timeout(4000), headers: { "User-Agent": "NaijaPulseOS/2.0" }, cache: "no-store" }
+    ).then((r) => (r.ok ? r.json() : null)),
+    fetch(
+      "https://news.google.com/rss/search?q=(petrol+OR+diesel+OR+%22cooking+gas%22+OR+%22bag+of+rice%22)+price+Nigeria+when:2d&hl=en-NG&gl=NG&ceid=NG:en",
+      { signal: AbortSignal.timeout(4000), cache: "no-store" }
+    ).then((r) => (r.ok ? r.text() : "")),
+    fetch("https://www.nairaland.com/", {
+      signal: AbortSignal.timeout(4000),
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; NaijaPulseOS/2.0)" },
+      cache: "no-store",
+    }).then((r) => (r.ok ? r.text() : "")),
+  ]);
+
+  if (bskyRes.status === "fulfilled" && bskyRes.value?.posts) {
+    for (const p of bskyRes.value.posts as Array<{ record?: { text?: string } }>) {
+      const txt = p.record?.text || "";
+      const k = extractCommodityFromSocialText(txt);
+      if (!k) continue;
+      const amt = extractNairaAmount(txt, k);
+      if (amt) hits.push({ baseKey: k, priceNgn: amt, platform: "Open Microblog", snippet: txt.slice(0, 70) });
+    }
+  }
+
+  if (redditRes.status === "fulfilled" && redditRes.value?.data?.children) {
+    for (const c of redditRes.value.data.children as Array<{ data?: { title?: string; selftext?: string } }>) {
+      const txt = `${c.data?.title || ""} ${c.data?.selftext || ""}`;
+      const k = extractCommodityFromSocialText(txt);
+      if (!k) continue;
+      const amt = extractNairaAmount(txt, k);
+      if (amt) hits.push({ baseKey: k, priceNgn: amt, platform: "Grassroots Thread", snippet: txt.slice(0, 70) });
+    }
+  }
+
+  if (socialNewsRes.status === "fulfilled" && socialNewsRes.value) {
+    const titles = [...socialNewsRes.value.matchAll(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/g)]
+      .map((m) => m[1] || m[2] || "")
+      .slice(1, 14);
+    for (const txt of titles) {
+      const k = extractCommodityFromSocialText(txt);
+      if (!k) continue;
+      const amt = extractNairaAmount(txt, k);
+      if (amt) hits.push({ baseKey: k, priceNgn: amt, platform: "Daily NG Social/News", snippet: txt.slice(0, 70) });
+    }
+  }
+
+  if (nlRes.status === "fulfilled" && nlRes.value) {
+    try {
+      const $ = cheerio.load(nlRes.value);
+      $("td.featured a, table.boards a").each((_, el) => {
+        const txt = $(el).text() || "";
+        const k = extractCommodityFromSocialText(txt);
+        if (!k) return;
+        const amt = extractNairaAmount(txt, k);
+        if (amt) hits.push({ baseKey: k, priceNgn: amt, platform: "Community Forum", snippet: txt.slice(0, 70) });
+      });
+    } catch {}
+  }
+
+  return hits;
 }
 
 const COMMODITY_FX_WEIGHTS: Array<{
@@ -72,42 +188,23 @@ export async function GET(req: NextRequest) {
     // Network fallback
   }
 
-  // 2. Fetch live Nigerian commodity/fuel price headlines from Google News RSS
-  const liveHeadlinePrices: CommodityPrice[] = [];
-  try {
-    const rssRes = await fetch(
-      "https://news.google.com/rss/search?q=petrol+price+Nigeria+OR+fuel+price+Nigeria&hl=en-NG&gl=NG&ceid=NG:en",
-      { signal: AbortSignal.timeout(4000), next: { revalidate: 300 } }
-    );
-    if (rssRes.ok) {
-      const xml = await rssRes.text();
-      const titles = [...xml.matchAll(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/g)]
-        .map((m) => m[1] || m[2] || "")
-        .slice(1, 10);
-      for (const t of titles) {
-        const match = t.match(/[₦N]\s?([\d,]{3,5})/);
-        if (match) {
-          const parsed = parseInt(match[1].replace(/,/g, ""), 10);
-          if (parsed >= 800 && parsed <= 2500) {
-            liveHeadlinePrices.push({
-              id: `rss-${liveHeadlinePrices.length + 1}`,
-              commodity: "PETROL (Live Report)",
-              state: "Nigeria",
-              lga: "National",
-              market: t.slice(0, 60),
-              priceNgn: parsed,
-              unit: "₦",
-              date: new Date().toISOString().slice(0, 10),
-              source: "Live News RSS",
-              lastSeen: new Date().toISOString(),
-            });
-          }
-        }
-      }
-    }
-  } catch {
-    // RSS optional
-  }
+  // 2. Run parallel FX truth (CoinGecko USDT/NGN) + daily social media & news price scan
+  const [parallelUsdtNgn, socialHits] = await Promise.all([
+    fetchParallelUsdtNgn(),
+    scanDailySocialCommodityPrices(),
+  ]);
+  const liveHeadlinePrices: CommodityPrice[] = socialHits.map((h, idx) => ({
+    id: `social-${idx + 1}`,
+    commodity: h.baseKey,
+    state: "Nigeria",
+    lga: "National",
+    market: h.snippet,
+    priceNgn: h.priceNgn,
+    unit: "₦",
+    date: new Date().toISOString().slice(0, 10),
+    source: h.platform,
+    lastSeen: new Date().toISOString(),
+  }));
 
   const nowIso = new Date().toISOString();
   const today = nowIso.slice(0, 10);
@@ -237,9 +334,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // Deduplicate by base product name (1 card per product: Petrol, Rice, Diesel, Cooking Gas, Beans, Semovita)
-  // Merge any live RSS petrol reports into the nearest Petrol card's range & sourcesCompared
-  const rssPetrol = liveHeadlinePrices[0];
+  // Deduplicate by base product name & run Multi-Source Truth Comparison BEFORE updating platform
   const seenProducts = new Set<string>();
   results = results
     .filter((item) => {
@@ -249,19 +344,43 @@ export async function GET(req: NextRequest) {
       return true;
     })
     .map((item) => {
-      if (rssPetrol && item.commodity.toUpperCase().startsWith("PETROL")) {
-        const allPrices = [item.minPriceNgn ?? item.priceNgn, item.maxPriceNgn ?? item.priceNgn, rssPetrol.priceNgn];
-        return {
-          ...item,
-          minPriceNgn: Math.min(...allPrices),
-          maxPriceNgn: Math.max(...allPrices),
-          sourcesCompared: [
-            ...(item.sourcesCompared ?? []),
-            { name: "News RSS", priceNgn: rssPetrol.priceNgn },
-          ],
-        };
+      const baseKey = item.commodity.split("(")[0].trim().toUpperCase();
+      const matchingSocial = socialHits.filter((h) => h.baseKey === baseKey);
+      const candidates: TruthCandidate[] = (item.sourcesCompared ?? []).map((s) => ({
+        source: s.name,
+        value: s.priceNgn,
+        weight: /fx|nbs|survey/i.test(s.name) ? 1.4 : 1.0,
+      }));
+      if (candidates.length === 0) {
+        candidates.push({ source: item.source, value: item.priceNgn, weight: 1.2 });
       }
-      return item;
+      // Cross-check with CoinGecko USDT/NGN parallel FX baseline when available
+      const weightDef = COMMODITY_FX_WEIGHTS.find((w) => w.commodity.toUpperCase().startsWith(baseKey));
+      if (parallelUsdtNgn && weightDef) {
+        candidates.push({
+          source: `Parallel FX Index (₦${Math.round(parallelUsdtNgn)})`,
+          value: Math.round((weightDef.usdEquivalent * parallelUsdtNgn) / 5) * 5,
+          weight: 1.3,
+        });
+      }
+      for (const h of matchingSocial.slice(0, 4)) {
+        candidates.push({ source: h.platform, value: h.priceNgn, weight: 0.9 });
+      }
+      const consensus = comparePriceConsensus(candidates);
+      return {
+        ...item,
+        priceNgn: consensus.finalValue || item.priceNgn,
+        minPriceNgn: consensus.minAccepted || item.minPriceNgn,
+        maxPriceNgn: consensus.maxAccepted || item.maxPriceNgn,
+        confidencePct: consensus.confidencePct,
+        consensusStatus: consensus.status,
+        rejectedOutliers: consensus.rejectedOutliers,
+        source:
+          matchingSocial.length > 0
+            ? `${item.source} + ${matchingSocial[0].platform}`
+            : item.source,
+        sourcesCompared: consensus.acceptedSources,
+      };
     });
 
   return NextResponse.json(
@@ -269,6 +388,8 @@ export async function GET(req: NextRequest) {
       prices: results,
       lastScan: nowIso,
       totalMarkets: results.length,
+      socialSignalsCount: socialHits.length,
+      socialPlatforms: Array.from(new Set(socialHits.map((h) => h.platform))),
     } satisfies CommodityPriceResponse,
     {
       headers: {
@@ -294,15 +415,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "commodity and priceNgn required" }, { status: 400 });
     }
     const nowIso = new Date().toISOString();
+    const check = validateCommodityPriceAndDate(body.commodity, Number(body.priceNgn), nowIso);
     const entry: CommodityPrice = {
       id: `user-${Date.now()}`,
       commodity: body.commodity.toUpperCase(),
       state: body.state || "Nigeria",
       lga: body.lga || "Local",
-      market: `${body.market || "Local Station"}${body.queueStatus ? ` (${body.queueStatus})` : ""}`,
-      priceNgn: Number(body.priceNgn),
+      market: `${body.market || "Local Station"}${body.queueStatus ? ` (${body.queueStatus})` : ""}${check.isOutlier ? " [Clamped]" : ""}`,
+      priceNgn: check.validPriceNgn,
       unit: "₦",
-      date: nowIso.slice(0, 10),
+      date: check.validDate,
       source: "Crowdsourced Live",
       lastSeen: nowIso,
       coordinates: body.lat != null && body.lng != null ? { lat: body.lat, lng: body.lng } : undefined,

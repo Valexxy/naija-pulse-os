@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import DOMPurify from "isomorphic-dompurify";
 import {
   findUserByUsername,
   SESSION_COOKIE,
@@ -7,6 +8,7 @@ import {
   verifySessionToken,
 } from "@/lib/auth-store";
 import { getCommunityBusinesses, saveCommunityBusiness } from "@/lib/intel-db";
+import { checkApiRateLimit } from "@/lib/upstash-ratelimit";
 
 export interface BusinessDirectoryEntry {
   id: string;
@@ -648,6 +650,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const rl = await checkApiRateLimit(`biz-reg:${session.username}`, 5, 300_000);
+    if (!rl.success) {
+      return NextResponse.json(
+        { success: false, error: "Too many registrations. Please wait a few minutes." },
+        { status: 429 }
+      );
+    }
+
     const raw = await req.json();
     const parsed = BusinessRegisterSchema.safeParse(raw);
     if (!parsed.success) {
@@ -658,7 +668,12 @@ export async function POST(req: NextRequest) {
     }
 
     const data = parsed.data;
-    const textCheck = `${data.name} ${data.category} ${data.serviceArea || ""} ${data.address || ""}`;
+    const clean = (v?: string) => (v ? DOMPurify.sanitize(v, { ALLOWED_TAGS: [] }).trim() : "");
+    const cleanName = clean(data.name);
+    const cleanCategory = clean(data.category);
+    const cleanServiceArea = clean(data.serviceArea);
+    const cleanAddress = clean(data.address);
+    const textCheck = `${cleanName} ${cleanCategory} ${cleanServiceArea} ${cleanAddress}`;
     if (PROHIBITED_TERMS.test(textCheck)) {
       return NextResponse.json(
         { success: false, error: "Listing rejected by safety & legal compliance filter." },
@@ -676,15 +691,15 @@ export async function POST(req: NextRequest) {
 
     const newEntry: BusinessDirectoryEntry = {
       id: `bd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: data.name,
+      name: cleanName,
       type: data.type,
-      category: data.category,
+      category: cleanCategory,
       address: publicAddress,
       lat: data.lat ?? 6.1489,
       lng: data.lng ?? 6.7874,
-      phone: data.phone,
-      openingHours: data.openingHours,
-      closingHours: data.closingHours || "7:00 PM",
+      phone: clean(data.phone),
+      openingHours: clean(data.openingHours),
+      closingHours: clean(data.closingHours) || "7:00 PM",
       state: data.state.replace(/\s+state$/i, "").trim(),
       lga: data.lga || data.serviceArea || "",
       emergencyBadge: /(hospital|police|fire)/i.test(data.type),

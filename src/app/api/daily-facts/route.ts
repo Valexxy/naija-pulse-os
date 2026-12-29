@@ -178,49 +178,70 @@ export async function GET(req: NextRequest) {
 
   let filtered = [...MOCK_DAILY_FACTS];
 
-  // Filter by town/location for hyper-local facts
+  // Case-insensitive lookup for hyper-local town facts
   if (town) {
     const townLower = town.toLowerCase();
-    if (townFacts[townLower]) {
-      filtered = townFacts[townLower];
-    } else {
-      if (state) {
-        filtered = filtered.filter((f) => f.state === state);
-      }
+    const townEntry = Object.entries(townFacts).find(
+      ([k]) => k.toLowerCase() === townLower
+    );
+    if (townEntry) {
+      filtered = townEntry[1];
     }
   }
 
   if (state !== "all") {
-    filtered = filtered.filter((f) => f.state === state);
+    const stateMatches = filtered.filter(
+      (f) => f.state.toLowerCase() === state.toLowerCase()
+    );
+    if (stateMatches.length > 0) {
+      filtered = stateMatches;
+    } else {
+      // Fetch live daily State Gist & History from Wikipedia for any Nigerian state
+      try {
+        const wikiRes = await fetch(
+          `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(`${state} State Nigeria culture history`)}&srlimit=6&format=json`,
+          { signal: AbortSignal.timeout(3500), next: { revalidate: 3600 } }
+        );
+        if (wikiRes.ok) {
+          const wj = (await wikiRes.json()) as {
+            query?: { search?: Array<{ pageid: number; title: string; snippet?: string }> };
+          };
+          const wikiFacts: DailyFact[] = (wj.query?.search ?? []).map((w, idx) => ({
+            id: `wiki-state-${w.pageid}-${idx}`,
+            title: w.title,
+            description: (w.snippet || `${w.title} in ${state} State, Nigeria.`).replace(/<[^>]+>/g, "").trim(),
+            location: town || `${state} State`,
+            state,
+            category: "history",
+            imageUrl: "",
+            lastUpdated: new Date().toISOString(),
+          }));
+          if (wikiFacts.length > 0) filtered = wikiFacts;
+        }
+      } catch {}
+    }
   }
 
   if (category !== "all") {
-    filtered = filtered.filter((f) => f.category === category);
-  }
-
-  // Time-of-day filtering note (for future content adaptation)
-  if (timeOfDay) {
-    // Could adapt fact descriptions based on time of day
-  }
-
-  // Seasonal filtering note (for future content adaptation)
-  if (season) {
-    // Could adapt fact content based on season (harmattan/rainy/hot)
+    const catMatches = filtered.filter((f) => f.category === category);
+    if (catMatches.length > 0) filtered = catMatches;
   }
 
   if (filtered.length === 0) {
-    return NextResponse.json(
-      { facts: [], total: 0 },
-      { status: 200 }
-    );
+    filtered = [...MOCK_DAILY_FACTS];
   }
 
-  const shuffled = filtered.sort(() => 0.5 - Math.random());
-  const randomFact = shuffled[0];
+  // Deterministic daily rotation so State Gist & Facts change every 24h
+  const daySeed = Math.floor(Date.now() / 86_400_000);
+  const dailyFact = {
+    ...filtered[daySeed % filtered.length],
+    lastUpdated: new Date().toISOString(),
+  };
 
   return NextResponse.json({
-    facts: [randomFact],
+    facts: [dailyFact],
     total: filtered.length,
+    daySeed,
     category,
     state,
     town,
