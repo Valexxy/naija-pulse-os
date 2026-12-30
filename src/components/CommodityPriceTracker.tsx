@@ -7,6 +7,8 @@ import {
   Download,
 } from "lucide-react";
 import { SpeakButton } from "./SpeakButton";
+import NumberFlow from "@number-flow/react";
+import { RotatingIcon } from "./ui/GenZMotionPrimitives";
 import { useEffect, useState, useRef, useMemo } from "react";
 import {
   createColumnHelper,
@@ -247,23 +249,25 @@ export function CommodityPriceTracker({
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold text-emerald-300 uppercase">
-            <TrendingUp className="h-3.5 w-3.5 text-amber-400" />
+            <RotatingIcon>
+              <TrendingUp className="h-4 w-4 text-amber-400" />
+            </RotatingIcon>
             COMMODITY PRICES
-            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[8px] text-emerald-200">
+            <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-200">
               2026
             </span>
             {locationLabel && (
-              <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-[9px] text-cyan-200">
+              <span className="rounded bg-cyan-500/15 px-2 py-0.5 text-[10px] text-cyan-200">
                 📍 {locationLabel}
               </span>
             )}
             {filteredPrices.length > 0 && (
-              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] text-amber-200">
-                Range: ₦{Math.min(...filteredPrices.map((p) => p.priceNgn)).toLocaleString()} – ₦{Math.max(...filteredPrices.map((p) => p.priceNgn)).toLocaleString()}
+              <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-200 tabular-nums">
+                Range: ₦<NumberFlow value={Math.min(...filteredPrices.map((p) => p.priceNgn))} /> – ₦<NumberFlow value={Math.max(...filteredPrices.map((p) => p.priceNgn))} />
               </span>
             )}
           </div>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-xs text-slate-300 mt-0.5">
             Real-time market prices for essential commodities across Nigerian states
           </p>
         </div>

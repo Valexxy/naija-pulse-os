@@ -196,8 +196,8 @@ export function AgenticBrainSuite({
             <span className="text-emerald-300">VERIFIED · 96% CONFIDENCE</span>
           </div>
           {[
-            { agent: "OVERPASS-FUN", msg: `Scanned ${city} 6km radius for places & pharmacies`, badge: "OSM" },
-            { agent: "NIGERIA-LIVE", msg: `Synced ${state} Grid, Fuel, GDELT & NASA EONET`, badge: "OFFICIAL" },
+            { agent: "PLACE-SCOUT", msg: `Scanned ${city} 6km radius for places & pharmacies`, badge: "LIVE" },
+            { agent: "NIGERIA-LIVE", msg: `Synced ${state} Grid, Fuel & Global Climate`, badge: "OFFICIAL" },
             { agent: "FACT-VERIFIER", msg: `Cross-checked timestamps & filtered stale feeds`, badge: "VERIFIED" },
           ].map((t) => (
             <div key={t.agent} className="flex items-center justify-between gap-2 rounded-lg bg-slate-950/80 px-2 py-1 text-[10px]">

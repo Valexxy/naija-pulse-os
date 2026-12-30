@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { toast } from "sonner";
-import { BellRing, Sparkles, X } from "lucide-react";
-import { useGeo, useMedia, useNotifications } from "@/contexts";
+import { BellRing, Sparkles, Volume2, X } from "lucide-react";
+import { useGeo, useMedia, useNotifications, useUI } from "@/contexts";
 import { triggerBackgroundNotification } from "@/lib/media-session-lock";
+import { speakAloud } from "@/lib/tts";
+import { loadIntelligenceBank, type AlertTopicKey } from "@/lib/intelligence-bank";
 import {
   BusMatchSummary,
   PulseBusEvents,
@@ -23,25 +25,73 @@ type TriggerPayload = PulseBusEvents["ai:intelligence-trigger"];
 export function CrossEngineIntelligence({ usdNgn = 0 }: CrossEngineIntelligenceProps) {
   const { locationIntel } = useGeo();
   const { mediaData } = useMedia();
-  const { pushToast, alertsEnabled } = useNotifications();
+  const { addNotification, alertsEnabled } = useNotifications();
+  const { lang } = useUI();
   const [matches, setMatches] = useState<BusMatchSummary[]>([]);
   const [urgentPopup, setUrgentPopup] = useState<TriggerPayload | null>(null);
   const firedKeysRef = useRef<Set<string>>(new Set());
+  const lastPopupAtRef = useRef<number>(0);
+  const prevTempRef = useRef<number | null>(null);
+
+  const isTopicAllowed = useCallback((ruleId: string): boolean => {
+    const topics = loadIntelligenceBank().alertTopics;
+    let key: AlertTopicKey | null = null;
+    if (/match|sport|football/i.test(ruleId)) key = "sports";
+    else if (/weather|rain|aqi|harmattan|temp/i.test(ruleId)) key = "weather";
+    else if (/news|viral|breaking/i.test(ruleId)) key = "news";
+    else if (/fx|price|market/i.test(ruleId)) key = "market";
+    else if (/civic|lga|state/i.test(ruleId)) key = "civic";
+    else if (/faith|hourly|prayer/i.test(ruleId)) key = "faith";
+    return key ? topics[key] !== false : true;
+  }, []);
 
   const firePopup = useCallback(
     (payload: TriggerPayload) => {
       if (!alertsEnabled) return;
+      if (!isTopicAllowed(payload.ruleId)) return;
       if (firedKeysRef.current.has(payload.ruleId)) return;
+
+      // 4-hour persistent cooldown per ruleId so refreshes never repeat the same popup
+      const now = Date.now();
+      try {
+        const raw = localStorage.getItem("np_intel_cooldown_v1");
+        const map = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+        if (map[payload.ruleId] && now - map[payload.ruleId] < 4 * 3600_000) {
+          firedKeysRef.current.add(payload.ruleId);
+          return;
+        }
+        map[payload.ruleId] = now;
+        localStorage.setItem("np_intel_cooldown_v1", JSON.stringify(map));
+      } catch {}
+
+      // Pace popups (at most 1 every 12s unless urgent)
+      if (!payload.urgent && now - lastPopupAtRef.current < 12_000) {
+        addNotification({
+          title: payload.title,
+          body: payload.body,
+          accent: payload.accent === "rose" ? "amber" : payload.accent,
+        });
+        firedKeysRef.current.add(payload.ruleId);
+        return;
+      }
+
+      lastPopupAtRef.current = now;
       firedKeysRef.current.add(payload.ruleId);
 
-      pushToast(
-        payload.title,
-        payload.body,
-        payload.accent === "rose" ? "amber" : payload.accent
-      );
+      // Log once to Alert Inbox (without spawning a duplicate SwarmToast)
+      addNotification({
+        title: payload.title,
+        body: payload.body,
+        accent: payload.accent === "rose" ? "amber" : payload.accent,
+      });
 
       if (typeof document !== "undefined" && document.hidden) {
         void triggerBackgroundNotification(payload.title, payload.body, payload.ruleId);
+      }
+
+      if (payload.urgent) {
+        setUrgentPopup(payload);
+        return;
       }
 
       const accentBorder =
@@ -56,10 +106,10 @@ export function CrossEngineIntelligence({ usdNgn = 0 }: CrossEngineIntelligenceP
       toast.custom(
         (t) => (
           <div
-            className={`w-[330px] max-w-[92vw] rounded-2xl border p-3 shadow-2xl backdrop-blur-xl ${accentBorder}`}
+            className={`w-[340px] max-w-[92vw] rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl ${accentBorder}`}
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold text-white">
+              <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-white">
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                 <span>{payload.title}</span>
               </div>
@@ -72,9 +122,16 @@ export function CrossEngineIntelligence({ usdNgn = 0 }: CrossEngineIntelligenceP
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
-            <p className="mt-1 font-sans text-[11px] leading-snug text-slate-200">{payload.body}</p>
-            {(payload.actionLabel || payload.actionSelector || payload.actionChannel) && (
-              <div className="mt-2 flex items-center justify-end gap-2">
+            <p className="mt-1.5 font-sans text-xs leading-snug text-slate-100">{payload.body}</p>
+            <div className="mt-2.5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => speakAloud(`${payload.title}. ${payload.body}`, lang)}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 font-mono text-[10px] font-bold text-white hover:bg-white/20 transition"
+              >
+                <Volume2 className="h-3 w-3" /> Listen
+              </button>
+              {(payload.actionLabel || payload.actionSelector || payload.actionChannel) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -91,18 +148,14 @@ export function CrossEngineIntelligence({ usdNgn = 0 }: CrossEngineIntelligenceP
                 >
                   {payload.actionLabel || "OPEN"}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         ),
         { duration: 6500 }
       );
-
-      if (payload.urgent) {
-        setUrgentPopup(payload);
-      }
     },
-    [alertsEnabled, pushToast]
+    [alertsEnabled, addNotification, lang, isTopicAllowed]
   );
 
   // Network Sense (2G/3G/Save-Data) & Visibility Return Sense
@@ -163,6 +216,58 @@ export function CrossEngineIntelligence({ usdNgn = 0 }: CrossEngineIntelligenceP
       pulseBus.off("ai:intelligence-trigger", onTrigger);
     };
   }, [firePopup]);
+
+  // Sudden Weather Change Sentinel + High-Impact Viral Nigeria News Sentinel
+  useEffect(() => {
+    if (!alertsEnabled || !locationIntel) return;
+    const town = locationIntel.town || locationIntel.city || "your area";
+    const temp = locationIntel.weather?.temperatureC;
+    if (typeof temp === "number") {
+      if (prevTempRef.current !== null && Math.abs(temp - prevTempRef.current) >= 3) {
+        const diff = temp - prevTempRef.current;
+        firePopup({
+          ruleId: `weather-temp-shift-${town}-${Math.round(temp)}`,
+          title: `🌡️ Sudden Weather Shift in ${town}`,
+          body: `Temperature ${diff > 0 ? `jumped +${diff.toFixed(1)}°C` : `dropped ${diff.toFixed(1)}°C`} to ${temp}°C.`,
+          accent: "amber",
+          urgent: true,
+          actionLabel: "Check Radar",
+          actionSelector: "#sec-local",
+        });
+      }
+      prevTempRef.current = temp;
+    }
+  }, [alertsEnabled, locationIntel, firePopup]);
+
+  useEffect(() => {
+    if (!alertsEnabled) return;
+    const VIRAL_RX = /\b(breaking|urgent|fuel|petrol|naira|cbn|national grid|nepa|flood|strike|waec|jamb|asuu|curfew|emergency|grant|minimum wage|airport)\b/i;
+    const scanViralNews = async () => {
+      try {
+        const res = await fetch("/api/news?scope=nigeria");
+        if (!res.ok) return;
+        const j = (await res.json()) as { news?: Array<{ title: string; source: string }> };
+        const viral = (j.news ?? []).find((n) => VIRAL_RX.test(n.title));
+        if (viral) {
+          firePopup({
+            ruleId: `viral-news-${viral.title.slice(0, 32)}`,
+            title: `🔥 High-Impact Alert · ${viral.source}`,
+            body: viral.title,
+            accent: "rose",
+            urgent: false,
+            actionLabel: "Read Story",
+            actionSelector: "#sec-news",
+          });
+        }
+      } catch {}
+    };
+    const t0 = setTimeout(() => void scanViralNews(), 6000);
+    const interval = setInterval(() => void scanViralNews(), 300_000);
+    return () => {
+      clearTimeout(t0);
+      clearInterval(interval);
+    };
+  }, [alertsEnabled, firePopup]);
 
   // Evaluate json-rules-engine across Sports, Live TV, Weather/AQI, and FX
   useEffect(() => {

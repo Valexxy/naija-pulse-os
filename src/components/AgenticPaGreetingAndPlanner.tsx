@@ -199,7 +199,7 @@ export function AgenticPaGreetingAndPlanner({
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
-  const [chatOpen, setChatOpen] = useState(true);
+  const [chatOpen, setChatOpen] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const dndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
@@ -218,7 +218,7 @@ export function AgenticPaGreetingAndPlanner({
   };
 
   // Day Planner
-  const [plannerOpen, setPlannerOpen] = useState(true);
+  const [plannerOpen, setPlannerOpen] = useState(false);
   const [showAllTasks, setShowAllTasks] = useState(false);
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
   const [newTitle, setNewTitle] = useState("");
@@ -324,12 +324,7 @@ export function AgenticPaGreetingAndPlanner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, lagosClock, town]);
 
-  const greetingHeadline = useMemo(() => {
-    const hr = parseInt(lagosClock.split(":")[0] || "12", 10);
-    const s = tStrings(lang);
-    const base = hr < 12 ? s.greetingMorning : hr < 17 ? s.greetingAfternoon : s.greetingEvening;
-    return `${base.toUpperCase()}, ${bossName.toUpperCase()} — AI PA READY`;
-  }, [lagosClock, lang, bossName]);
+  const greetingHeadline = `AI DIGITAL TWIN & DAY PLANNER`;
 
   const speakBriefing = () => {
     const pending = tasks.filter((t) => !t.done);
@@ -835,8 +830,35 @@ export function AgenticPaGreetingAndPlanner({
             </SmartTooltip>
             <button
               type="button"
-              onClick={() => setPlannerOpen((o) => !o)}
-              className="inline-flex items-center gap-1.5 rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5 font-medium text-zinc-200 hover:bg-white/10 transition"
+              onClick={() => {
+                setChatOpen((o) => {
+                  const next = !o;
+                  if (next) setPlannerOpen(false);
+                  return next;
+                });
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 font-medium transition ${
+                chatOpen
+                  ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
+                  : "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
+              }`}
+            >
+              History ({paHistory.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlannerOpen((o) => {
+                  const next = !o;
+                  if (next) setChatOpen(false);
+                  return next;
+                });
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2.5 font-medium transition ${
+                plannerOpen
+                  ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200"
+                  : "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
+              }`}
             >
               <CalendarClock className="h-3.5 w-3.5 text-emerald-400" />
               Planner ({tasks.length})
@@ -972,6 +994,28 @@ export function AgenticPaGreetingAndPlanner({
                 >
                   <div className="whitespace-pre-line">{msg.text.replace(/\*\*/g, "")}</div>
                   {msg.role === "pa" && (
+                    <>
+                    {/* Generative UI Action Card based on PA context */}
+                    {/(price|rice|garri|market|dollar|naira|fx)/i.test(msg.text) && (
+                      <button
+                        type="button"
+                        onClick={() => document.querySelector("#sec-market")?.scrollIntoView({ behavior: "smooth" })}
+                        className="mt-2 w-full flex items-center justify-between rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-left font-mono text-[10px] text-amber-100 hover:bg-amber-500/25 transition"
+                      >
+                        <span>🌾 Live Market Arbitrage &amp; FX Rates</span>
+                        <span className="font-bold text-amber-300">Open →</span>
+                      </button>
+                    )}
+                    {/(governor|state|project|heritage|spot|tourism|capital)/i.test(msg.text) && (
+                      <button
+                        type="button"
+                        onClick={() => document.querySelector("#sec-local")?.scrollIntoView({ behavior: "smooth" })}
+                        className="mt-2 w-full flex items-center justify-between rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-left font-mono text-[10px] text-emerald-100 hover:bg-emerald-500/25 transition"
+                      >
+                        <span>🏛️ View State Leadership &amp; Hidden Truths</span>
+                        <span className="font-bold text-emerald-300">Explore →</span>
+                      </button>
+                    )}
                     <div className="mt-1.5 flex items-center gap-3 border-t border-white/10 pt-1.5 text-[11px] text-zinc-400">
                       <button
                         type="button"
@@ -989,6 +1033,7 @@ export function AgenticPaGreetingAndPlanner({
                         {copiedIdx === idx ? "Copied" : "Copy"}
                       </button>
                     </div>
+                    </>
                   )}
                 </div>
               </div>
