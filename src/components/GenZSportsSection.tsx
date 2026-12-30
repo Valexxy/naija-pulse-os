@@ -646,7 +646,7 @@ export function GenZSportsSection({
                 {summaryLoading && (
                   <span className="inline-flex items-center gap-1 font-mono text-[9px] text-amber-300">
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    SYNCING ESPN...
+                    SYNCING LIVE SCORES...
                   </span>
                 )}
               </div>

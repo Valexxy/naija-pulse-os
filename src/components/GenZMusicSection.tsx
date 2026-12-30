@@ -432,9 +432,9 @@ export function GenZMusicSection({
     startRadio(st, false);
   };
 
-  const toggleTrack = (t: DynamicTrack, useProxy = false) => {
+  const toggleTrack = async (t: DynamicTrack, useProxy = false) => {
     const audio = audioRef.current;
-    if (!audio || !t.previewUrl) return;
+    if (!audio) return;
     if (playingTrack?.id === t.id && trackPlaying && !useProxy) {
       audio.pause();
       setTrackPlaying(false);
@@ -448,22 +448,44 @@ export function GenZMusicSection({
     setTrackTime(0);
     setTrackDuration(0);
 
-    // If not Audius (which is already full-length), resolve full-length YouTube audio in background
-    if (t.source !== "Audius") {
-      fetch(`/api/music?resolveFull=1&q=${encodeURIComponent(`${t.artist} ${t.title}`)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { ok?: boolean; youtubeId?: string | null } | null) => {
-          if (d?.ok && d.youtubeId) {
+    let streamSrc = t.previewUrl;
+    // Always upgrade 30s Deezer/preview tracks to full-length Audius MP3 or full YouTube stream
+    if (t.source !== "Audius Open" && !t.previewUrl.startsWith("blob:")) {
+      try {
+        const fullRes = await fetch(`/api/music?resolveFull=1&q=${encodeURIComponent(`${t.artist} ${t.title}`)}`);
+        if (fullRes.ok) {
+          const d = (await fullRes.json()) as { ok?: boolean; fullStreamUrl?: string | null; youtubeId?: string | null };
+          if (d.fullStreamUrl) {
+            streamSrc = d.fullStreamUrl;
+          } else if (d.youtubeId) {
             audio.pause();
             setFullYoutubeId(d.youtubeId);
             setTrackPlaying(true);
+            onNotify?.("FULL TRACK READY", `${t.title} — ${t.artist} (Complete Song)`, "emerald");
+            return;
           }
-        })
-        .catch(() => {});
+        }
+      } catch {}
     }
+
+    if (!streamSrc) {
+      // Fallback to YouTube embed if no direct audio URL is available
+      try {
+        const ytRes = await fetch(`/api/music?resolveFull=1&q=${encodeURIComponent(`${t.artist} ${t.title}`)}`);
+        const d = ytRes.ok ? ((await ytRes.json()) as { ok?: boolean; youtubeId?: string | null }) : null;
+        if (d?.ok && d.youtubeId) {
+          setFullYoutubeId(d.youtubeId);
+          setTrackPlaying(true);
+          return;
+        }
+      } catch {}
+      onNotify?.("STREAM UNAVAILABLE", `Could not load audio for ${t.title}`, "violet");
+      return;
+    }
+
     audio.src = useProxy
-      ? `/api/stream-proxy?url=${encodeURIComponent(t.previewUrl)}`
-      : t.previewUrl;
+      ? `/api/stream-proxy?url=${encodeURIComponent(streamSrc)}`
+      : streamSrc;
     audio.load();
     if (typeof navigator !== "undefined" && "vibrate" in navigator) {
       navigator.vibrate?.(12);
@@ -484,7 +506,7 @@ export function GenZMusicSection({
       })
       .catch(() => {
         if (!useProxy) {
-          toggleTrack(t, true);
+          void toggleTrack({ ...t, previewUrl: streamSrc }, true);
         }
       });
   };
@@ -770,7 +792,7 @@ export function GenZMusicSection({
               suppressHydrationWarning
               className="rounded bg-fuchsia-500/15 px-1.5 py-0.5 font-mono text-[8px] text-fuchsia-200"
             >
-              {new Intl.NumberFormat("en-US").format(totalCatalog)}+ SONGS · AUDIUS + DEEZER + FM
+              {new Intl.NumberFormat("en-US").format(totalCatalog)}+ SONGS · FULL TRACKS + LIVE FM
             </span>
           </div>
           <p className="text-[10px] text-slate-400">

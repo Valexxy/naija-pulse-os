@@ -42,7 +42,7 @@ export function GenZQuickDock() {
     <>
       <nav
         aria-label="Quick Gen-Z Access Dock"
-        className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-2 mx-auto z-40 flex w-fit max-w-[calc(100vw-1rem)] flex-wrap justify-center items-center gap-1 rounded-2xl sm:rounded-full border border-white/15 bg-zinc-950/85 px-2 py-1.5 backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.75)] font-sans text-[11px] sm:text-xs font-medium"
+        className="np-floating-dock fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-2 mx-auto z-40 flex w-fit max-w-[calc(100vw-1rem)] flex-wrap justify-center items-center gap-1 rounded-2xl sm:rounded-full border border-white/15 bg-zinc-950/85 px-2 py-1.5 backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.75)] font-sans text-[11px] sm:text-xs font-medium"
       >
         <button
           type="button"
@@ -54,11 +54,11 @@ export function GenZQuickDock() {
         </button>
         <button
           type="button"
-          onClick={() => scrollTo("#sec-globe")}
+          onClick={() => scrollTo("#sec-local")}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-zinc-200 hover:bg-white/10 transition"
         >
           <Compass weight="duotone" className="h-3.5 w-3.5 text-sky-400" />
-          <span>3D Map</span>
+          <span>Local</span>
         </button>
         <button
           type="button"
@@ -87,7 +87,7 @@ export function GenZQuickDock() {
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white text-zinc-950 px-3 py-1 font-semibold hover:bg-zinc-200 transition"
+          className="np-dock-menu-btn inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white text-zinc-950 px-3 py-1 font-semibold hover:bg-zinc-200 transition"
         >
           <List weight="bold" className="h-3.5 w-3.5" />
           <span>Menu</span>

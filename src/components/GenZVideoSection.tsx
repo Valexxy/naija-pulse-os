@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ReaderTarget } from "./InAppReaderModal";
 import { LiveMirrorModal } from "./LiveMirrorModal";
+import { TvEpgStrip } from "./TvEpgStrip";
 import { scanDeviceMediaFolder } from "@/lib/device-media-scan";
 import { activateLockScreenMedia, releaseScreenWakeLock, requestScreenWakeLock, setLockScreenPlaybackState } from "@/lib/media-session-lock";
 import { pulseBus } from "@/lib/pulse-event-bus";
@@ -1038,6 +1039,12 @@ export function GenZVideoSection({
           </div>
         )}
       </div>
+
+      {activeTv && (
+        <div className="mt-2">
+          <TvEpgStrip channelName={activeTv.name} groupName={activeTv.group} />
+        </div>
+      )}
 
       {showDigitalBoxGuide && (
         <div className="mt-2 rounded-xl border border-amber-500/35 bg-slate-950/90 p-2.5 max-h-44 overflow-y-auto space-y-2">
