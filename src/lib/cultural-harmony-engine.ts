@@ -1,3 +1,5 @@
+import { getRegionalMarketDay } from "./daily-life-intelligence";
+
 export type CommunityLens = "ALL_HARMONY" | "MUSLIM" | "CHRISTIAN" | "TRADITIONAL";
 export type NigeriaGeoZone = "NW" | "NE" | "NC" | "SW" | "SE" | "SS";
 
@@ -22,14 +24,15 @@ const SE_STATES = /anambra|enugu|imo|abia|ebonyi/i;
 const IGBO_MARKET_DAYS = ["Eke", "Orie", "Afọ", "Nkwo"] as const;
 
 export function getIgboMarketDay(): string {
-  // Reference epoch day cycle
-  const dayIndex = Math.floor(Date.now() / 86_400_000);
-  return `${IGBO_MARKET_DAYS[((dayIndex % 4) + 4) % 4]} Market Day`;
+  // Synced to WAT (UTC+1) where 2026-12-29 is Nkwo (index 3) in the 4-day Eke-Orie-Afo-Nkwo cycle
+  const watDayIndex = Math.floor((Date.now() + 3_600_000) / 86_400_000) + 3;
+  return `${IGBO_MARKET_DAYS[((watDayIndex % 4) + 4) % 4]} Market Day`;
 }
 
 export function getCityCulturalContext(stateRaw: string, townRaw: string): CityCulturalContext {
   const state = (stateRaw || "Nigeria").replace(/\s+state$/i, "").trim();
   const town = (townRaw || state || "Nigeria").trim();
+  const regionalMarket = getRegionalMarketDay(state).label;
 
   if (NW_STATES.test(state)) {
     return {
@@ -40,6 +43,7 @@ export function getCityCulturalContext(stateRaw: string, townRaw: string): CityC
       localGreeting: "Sannu da zuwa · Barka da rana",
       greetingMeaning: "Warm Hausa welcome — peace and goodwill to every resident & guest",
       heritageNote: `${town} blends centuries-old Arewa hospitality & commerce with diverse communities across Sabon Gari and new layouts.`,
+      marketDay: regionalMarket,
       accentClass: "border-amber-500/35 from-amber-950/30 via-slate-950 to-emerald-950/20",
     };
   }
@@ -52,6 +56,7 @@ export function getCityCulturalContext(stateRaw: string, townRaw: string): CityC
       localGreeting: "Barka da zuwa · Ndawul",
       greetingMeaning: "Warm Savanna welcome across Hausa, Fulfulde & Kanuri communities",
       heritageNote: `${town} carries deep trans-Saharan trade, scholarship, and resilient community spirit.`,
+      marketDay: regionalMarket,
       accentClass: "border-amber-500/35 from-amber-950/30 via-slate-950 to-cyan-950/20",
     };
   }
@@ -64,6 +69,7 @@ export function getCityCulturalContext(stateRaw: string, townRaw: string): CityC
       localGreeting: "Welcome · Sannu · Ẹ káàbọ̀",
       greetingMeaning: "Nigeria's Middle Belt & Capital crossroads — pluralistic, welcoming & vibrant",
       heritageNote: `${town} brings together diverse Nigerian cultures, faiths, and civic institutions in daily harmony.`,
+      marketDay: regionalMarket,
       accentClass: "border-cyan-500/35 from-cyan-950/30 via-slate-950 to-emerald-950/20",
     };
   }
@@ -76,6 +82,7 @@ export function getCityCulturalContext(stateRaw: string, townRaw: string): CityC
       localGreeting: "Ẹ káàbọ̀ · Ẹ kú ọjọ́",
       greetingMeaning: "Warm Yoruba welcome — mutual respect across faiths and neighborhoods",
       heritageNote: `${town} thrives on Yoruba Omoluabi values, bustling commerce, and vibrant interfaith neighborhood life.`,
+      marketDay: regionalMarket,
       accentClass: "border-emerald-500/35 from-emerald-950/30 via-slate-950 to-indigo-950/20",
     };
   }
@@ -88,7 +95,7 @@ export function getCityCulturalContext(stateRaw: string, townRaw: string): CityC
       localGreeting: "Nnọọ · Ndewo",
       greetingMeaning: "Warm Igbo welcome — community solidarity & enterprise",
       heritageNote: `${town} is anchored in Igbo enterprise, faith, and the traditional 4-day market rhythm.`,
-      marketDay: getIgboMarketDay(),
+      marketDay: regionalMarket,
       accentClass: "border-cyan-500/35 from-indigo-950/30 via-slate-950 to-cyan-950/20",
     };
   }
@@ -101,6 +108,7 @@ export function getCityCulturalContext(stateRaw: string, townRaw: string): CityC
     localGreeting: "Mìgwo · Idara · Do",
     greetingMeaning: "Warm Niger Delta & coastal welcome across Edo, Ijaw, Efik, Ibibio & Urhobo",
     heritageNote: `${town} celebrates rich riverine, royal, and coastal traditions alongside modern commerce.`,
+    marketDay: regionalMarket,
     accentClass: "border-teal-500/35 from-teal-950/30 via-slate-950 to-slate-950",
   };
 }

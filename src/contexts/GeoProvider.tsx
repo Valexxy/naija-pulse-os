@@ -31,8 +31,8 @@ export function GeoProvider({ children }: { children: ReactNode }) {
   const [geoLoading, setGeoLoading] = useState<boolean>(false);
   const [locationIntel, setLocationIntel] = useState<LocationIntelData | null>(null);
   const [intelLoading, setIntelLoading] = useState<boolean>(false);
-  const [intelSourceLabel, setIntelSourceLabel] = useState<string>("IP AUTO-DETECT");
-  const [activeCityId, setActiveCityId] = useState<string>("lagos");
+  const [intelSourceLabel, setIntelSourceLabel] = useState<string>("LOCATING...");
+  const [activeCityId, setActiveCityId] = useState<string>("");
 
   const fetchLocationIntel = async (
     params: { lat?: number; lng?: number; q?: string; state?: string },
@@ -58,6 +58,11 @@ export function GeoProvider({ children }: { children: ReactNode }) {
           .filter(Boolean)
           .filter((v, i, arr) => arr.indexOf(v) === i);
         if (headerParts.length > 0) setGeoLabel(headerParts.join(" · "));
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.setItem("naija_pulse_location_intel_v1", JSON.stringify(data));
+          } catch {}
+        }
         if (persist && typeof window !== "undefined") {
           localStorage.setItem(
             "naija_pulse_location",
@@ -74,43 +79,39 @@ export function GeoProvider({ children }: { children: ReactNode }) {
 
   const resolveBrowserIpLocation = async () => {
     try {
-      const r1 = await fetch("https://ipwho.is/", { signal: AbortSignal.timeout(3500) });
-      if (r1.ok) {
-        const j = (await r1.json()) as {
-          success?: boolean;
-          latitude?: number;
-          longitude?: number;
-          city?: string;
-          region?: string;
-        };
-        if (j.success && typeof j.latitude === "number" && typeof j.longitude === "number") {
-          await fetchLocationIntel(
-            { lat: j.latitude, lng: j.longitude },
-            `AUTO IP: ${(j.city || j.region || "LOCAL").toUpperCase()}`
-          );
-          return true;
-        }
-      }
-    } catch {}
-    try {
-      const r2 = await fetch("https://ipapi.co/json/", { signal: AbortSignal.timeout(3500) });
-      if (r2.ok) {
-        const j = (await r2.json()) as {
-          latitude?: number;
-          longitude?: number;
-          city?: string;
-          region?: string;
-        };
-        if (typeof j.latitude === "number" && typeof j.longitude === "number") {
-          await fetchLocationIntel(
-            { lat: j.latitude, lng: j.longitude },
-            `AUTO IP: ${(j.city || j.region || "LOCAL").toUpperCase()}`
-          );
-          return true;
-        }
-      }
-    } catch {}
-    return false;
+      const res = await Promise.any([
+        fetch("https://ipwho.is/", { signal: AbortSignal.timeout(2500) }).then(async (r) => {
+          if (!r.ok) throw new Error("ipwhois");
+          const j = (await r.json()) as {
+            success?: boolean;
+            latitude?: number;
+            longitude?: number;
+            city?: string;
+            region?: string;
+          };
+          if (!j.success || typeof j.latitude !== "number" || typeof j.longitude !== "number") throw new Error("bad");
+          return j;
+        }),
+        fetch("https://ipapi.co/json/", { signal: AbortSignal.timeout(2500) }).then(async (r) => {
+          if (!r.ok) throw new Error("ipapi");
+          const j = (await r.json()) as {
+            latitude?: number;
+            longitude?: number;
+            city?: string;
+            region?: string;
+          };
+          if (typeof j.latitude !== "number" || typeof j.longitude !== "number") throw new Error("bad");
+          return j;
+        }),
+      ]);
+      await fetchLocationIntel(
+        { lat: res.latitude, lng: res.longitude },
+        `AUTO IP: ${(res.city || res.region || "LOCAL").toUpperCase()}`
+      );
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const requestDeviceLocation = (
@@ -237,13 +238,13 @@ export function GeoProvider({ children }: { children: ReactNode }) {
             }
             onDone?.();
           },
-          { enableHighAccuracy: false, maximumAge: 0, timeout: 8000 }
+          { enableHighAccuracy: false, maximumAge: 60000, timeout: 4000 }
         );
       },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 14000 }
+      { enableHighAccuracy: true, maximumAge: 60000, timeout: 5500 }
     );
 
-    stopTimer = setTimeout(finishWatch, 14000);
+    stopTimer = setTimeout(finishWatch, 5500);
   };
 
   // Load shared URL deep-link or saved location on mount
@@ -269,6 +270,14 @@ export function GeoProvider({ children }: { children: ReactNode }) {
     }
     let hasSaved = false;
     try {
+      const cachedFull = localStorage.getItem("naija_pulse_location_intel_v1");
+      if (cachedFull) {
+        const fullParsed = JSON.parse(cachedFull) as LocationIntelData;
+        if (fullParsed?.state && typeof fullParsed.lat === "number") {
+          setLocationIntel(fullParsed);
+          setGeoLabel([fullParsed.town || fullParsed.city, fullParsed.lga, fullParsed.state].filter(Boolean).join(" · "));
+        }
+      }
       const saved = localStorage.getItem("naija_pulse_location");
       if (saved) {
         const parsed = JSON.parse(saved) as { lat: number; lng: number; label?: string };

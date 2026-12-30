@@ -12,7 +12,7 @@ import { PulseSnapshot } from "@/lib/types";
 
 interface ProvidersWrapperProps {
   children: ReactNode;
-  initialSnapshot: PulseSnapshot;
+  initialSnapshot?: PulseSnapshot;
 }
 
 export function ProvidersWrapper({ children, initialSnapshot }: ProvidersWrapperProps) {

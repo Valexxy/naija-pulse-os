@@ -32,7 +32,7 @@ export function SwarmProvider({
   initialSnapshot,
 }: {
   children: ReactNode;
-  initialSnapshot: PulseSnapshot;
+  initialSnapshot?: PulseSnapshot;
 }) {
   const [paused, setPaused] = useState(false);
   const [logSearch, setLogSearch] = useState("");
@@ -58,15 +58,15 @@ export function SwarmProvider({
   }
 
   const [state, setState] = useState<SwarmState>({
-    snapshot: initialSnapshot,
-    events: initialSnapshot.initialEvents,
+    snapshot: initialSnapshot ?? null,
+    events: initialSnapshot?.initialEvents ?? [],
     bufferedCount: 0,
     activeAgent: "INGEST-CORE",
     activeEdgeId: "e-ingest-gist",
     watchers: 1,
     sseConnected: false,
-    heatmap: initialSnapshot.heatmap,
-    eventCount: initialSnapshot.initialEvents.length,
+    heatmap: initialSnapshot?.heatmap ?? [],
+    eventCount: initialSnapshot?.initialEvents?.length ?? 0,
     latestChat: null,
   });
 

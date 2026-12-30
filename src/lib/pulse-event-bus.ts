@@ -32,6 +32,8 @@ export interface MediaPlaybackState {
 
 export type PulseBusEvents = {
   "sports:matches-updated": { matches: BusMatchSummary[] };
+  "ground-truth:updated": Record<string, never>;
+  "auth:open": Record<string, never>;
   "tv:tune-channel": { channelName?: string; matchName?: string; league?: string };
   "tv:open-football-guide": { league?: string; matchName?: string };
   "media:playback-state": MediaPlaybackState;
