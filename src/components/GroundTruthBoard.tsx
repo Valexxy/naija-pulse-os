@@ -8,6 +8,7 @@ import { GroundTruthGameModal } from "./GroundTruthGameModal";
 import { SpeakButton } from "./SpeakButton";
 import { awardServerXp } from "@/lib/xp-engine";
 import { playUiSuccess, playUiTap } from "@/lib/ui-sounds";
+import { pulseBus } from "@/lib/pulse-event-bus";
 
 interface Claim {
   id: string;
@@ -58,6 +59,7 @@ export function GroundTruthBoard() {
   const [newCategory, setNewCategory] = useState<Claim["category"]>("road");
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   const getDeviceId = (): string => {
     if (typeof window === "undefined") return "np-server";
@@ -94,7 +96,12 @@ export function GroundTruthBoard() {
   useEffect(() => {
     void loadClaims(false);
     const t = setInterval(() => void loadClaims(false), 60_000);
-    return () => clearInterval(t);
+    const onUpdated = () => void loadClaims(false);
+    pulseBus.on("ground-truth:updated", onUpdated);
+    return () => {
+      clearInterval(t);
+      pulseBus.off("ground-truth:updated", onUpdated);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [town, state, locationIntel?.lat, locationIntel?.lng]);
 
@@ -201,9 +208,16 @@ export function GroundTruthBoard() {
             <RotateCcw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
             {refreshing ? "SYNC" : "REFRESH"}
           </button>
-          <span className="text-[8px] text-slate-400">
-            {town ? `${town} · ` : "All · "}trust-weighted
+          <span className="text-[10px] text-slate-400">
+            {town ? `${town} · ` : "All · "}{claims.length} claims
           </span>
+          <button
+            type="button"
+            onClick={() => setExpanded((e) => !e)}
+            className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 font-mono text-[10px] font-bold text-slate-200 hover:bg-white/10 transition"
+          >
+            {expanded ? "Top 2 Only ▲" : `Show All (${claims.length}) ▼`}
+          </button>
         </div>
       </div>
 
@@ -233,15 +247,25 @@ export function GroundTruthBoard() {
             No claims here yet — be the first to report the ground truth.
           </p>
         )}
-        {claims
-          .filter((c) => !/pinterest|unmatch traffic|traffic to your blog|crypto signal/i.test(c.text || ""))
-          .slice(0, 6)
+        {(() => {
+          const seen = new Set<string>();
+          return claims
+            .filter((c) => {
+              if (/pinterest|unmatch traffic|traffic to your blog|crypto signal/i.test(c.text || "")) return false;
+              const norm = (c.text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+              if (!norm || seen.has(norm)) return false;
+              seen.add(norm);
+              return true;
+            })
+            .sort((a, b) => (b.confirmations + b.confidence * 10) - (a.confirmations + a.confidence * 10))
+            .slice(0, expanded ? 8 : 2);
+        })()
           .map((c) => {
           const meta = STATUS_META[c.status];
           const total = c.confirmations + c.denials;
           const trustPct = Math.round(c.confidence * 100);
-          const mins = typeof c.firstSeenMinsAgo === "number" && Number.isFinite(c.firstSeenMinsAgo) ? c.firstSeenMinsAgo : 0;
-          const ageStr = mins < 1 ? "Just now" : mins < 60 ? `${mins}m ago` : mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
+          const mins = typeof c.firstSeenMinsAgo === "number" && Number.isFinite(c.firstSeenMinsAgo) ? c.firstSeenMinsAgo : 1;
+          const ageStr = mins < 1 ? "<1m ago" : mins < 60 ? `${mins}m ago` : mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
           return (
             <div
               key={c.id}

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Loader2, MessageSquare, ShieldCheck, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ReceiptShareButton } from "./ReceiptShareButton";
+import { SpeakButton } from "./SpeakButton";
 
 export interface ReaderTarget {
   title: string;
@@ -113,6 +114,12 @@ export function InAppReaderModal({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {data?.paragraphs?.length ? (
+                    <SpeakButton
+                      text={`${target.title}. ${data.paragraphs.slice(0, 4).join(" ")}`}
+                      compact
+                    />
+                  ) : null}
                   <ReceiptShareButton targetRef={cardRef} fileName="naija-intel-brief" />
                   <button
                     type="button"
@@ -125,7 +132,7 @@ export function InAppReaderModal({
               </div>
 
               <div className="mt-4 flex-1 space-y-3 overflow-y-auto pr-1">
-                {target?.url && /tv|radio|fm|broadcast|stream|live|youtube|youtu\.be|mp3|m3u8|zeno/i.test(`${target.title} ${target.source} ${target.url}`) && (
+                {target?.url && /(\.(mp3|aac|ogg|wav|m3u8)(\?|$)|zeno\.fm|radiobrowser|live tv|live radio)/i.test(`${target.source} ${target.url}`) && (
                   <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono text-[11px] font-bold text-emerald-300 uppercase">
@@ -149,14 +156,14 @@ export function InAppReaderModal({
                 {loading ? (
                   <div className="flex items-center gap-2 py-4 font-mono text-xs text-cyan-300">
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Loading station details...
+                    Loading clean in-app article...
                   </div>
                 ) : (
                   <>
                     {(data?.paragraphs ?? []).map((p, idx) => (
                       <p
                         key={idx}
-                        className="text-sm leading-relaxed text-slate-200"
+                        className="font-sans text-[15px] sm:text-base leading-[1.75] text-slate-100"
                       >
                         {p}
                       </p>
@@ -186,10 +193,10 @@ export function InAppReaderModal({
                 )}
               </div>
 
-              <div className="mt-3 flex items-center justify-between border-t border-slate-800 pt-2.5 font-mono text-[10px] text-slate-500">
-                <span className="inline-flex items-center gap-1 text-emerald-400">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2.5 font-mono text-[10px] text-slate-400">
+                <span className="inline-flex items-center gap-1 text-emerald-300">
                   <Sparkles className="h-3 w-3" />
-                  100% IN-APP SWARM EXTRACTION
+                  Source: {data?.source || target.source} · {Math.max(1, Math.round(((data?.paragraphs ?? []).join(" ").split(/\s+/).length) / 200))} min read
                 </span>
                 <span>MODE: {data?.mode ?? "LIVE"}</span>
               </div>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ExternalLink, MapPin, Plus, RefreshCw, X } from "lucide-react";
 import { useGeo } from "@/contexts";
 import { NIGERIA_STATES_LGAS } from "@/lib/nigeria-states-lgas";
+import type { ReaderTarget } from "./InAppReaderModal";
 import { SpeakButton } from "./SpeakButton";
 
 interface PinnedVillage {
@@ -68,7 +69,11 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
   return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
-export function HomeVillageBridgeCard() {
+export function HomeVillageBridgeCard({
+  onOpenReader,
+}: {
+  onOpenReader?: (target: ReaderTarget) => void;
+}) {
   const { locationIntel } = useGeo();
   const [pins, setPins] = useState<PinnedVillage[]>([]);
   const [activeId, setActiveId] = useState<string>("");
@@ -114,10 +119,39 @@ export function HomeVillageBridgeCard() {
         village: pin.village,
       });
       if (force) qs.set("refresh", "1");
-      const res = await fetch(`/api/village-intel?${qs.toString()}`);
+      const [res, newsRes] = await Promise.all([
+        fetch(`/api/village-intel?${qs.toString()}`),
+        fetch(`/api/news?state=${encodeURIComponent(pin.state)}&limit=6`).catch(() => null),
+      ]);
       if (res.ok) {
         const d = (await res.json()) as VillageIntelResponse;
-        if (d.ok) setData(d);
+        if (d.ok) {
+          if (newsRes && newsRes.ok) {
+            try {
+              const nj = (await newsRes.json()) as {
+                articles?: Array<{ title?: string; url?: string; link?: string; source?: string; timeAgo?: string }>;
+                news?: Array<{ title?: string; url?: string; link?: string; source?: string; timeAgo?: string }>;
+              };
+              const stateNews = (nj.articles ?? nj.news ?? [])
+                .filter((a) => a.title && (a.url || a.link))
+                .map((a) => ({
+                  title: String(a.title),
+                  url: String(a.url || a.link),
+                  source: String(a.source || `${pin.state} Press`),
+                  publishedAt: String(a.timeAgo || "Live"),
+                  scopeTag: "LGA" as const,
+                }));
+              const seen = new Set(d.localNews.map((n) => n.title.toLowerCase()));
+              for (const sn of stateNews) {
+                if (!seen.has(sn.title.toLowerCase())) {
+                  seen.add(sn.title.toLowerCase());
+                  d.localNews.push(sn);
+                }
+              }
+            } catch {}
+          }
+          setData(d);
+        }
       }
     } catch {} finally {
       setLoading(false);
@@ -164,7 +198,7 @@ export function HomeVillageBridgeCard() {
         <div>
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold uppercase text-amber-300">
             <MapPin className="h-3.5 w-3.5 text-amber-400" />
-            <span>🏡 HOME VILLAGE &amp; DIASPORA BRIDGE</span>
+            <span>🏡 HOME VILLAGE, DIASPORA &amp; WATCH MONITOR</span>
             {distAwayKm !== null && activePin && (
               <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[8px] text-cyan-200">
                 {locationIntel?.town || locationIntel?.city || "You"} ↔ {activePin.village}, {activePin.state} · {distAwayKm} km
@@ -172,7 +206,7 @@ export function HomeVillageBridgeCard() {
             )}
           </div>
           <p className="mt-0.5 text-[10px] text-slate-400">
-            Follow your home village or any of Nigeria&apos;s 774 LGAs from anywhere in the world — without changing your live GPS.
+            Unified family, business &amp; diaspora monitor — follow live news, weather, flood alerts, 15km infra &amp; heritage for any of Nigeria&apos;s 774 LGAs.
           </p>
         </div>
 
@@ -319,12 +353,20 @@ export function HomeVillageBridgeCard() {
                 </p>
               ) : (
                 data.localNews.map((n, i) => (
-                  <a
+                  <button
                     key={`${n.url}-${i}`}
-                    href={n.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-start justify-between gap-2 rounded-lg border border-white/10 bg-slate-900/80 px-2.5 py-2 hover:border-amber-400/50"
+                    type="button"
+                    onClick={() =>
+                      onOpenReader
+                        ? onOpenReader({
+                            title: n.title,
+                            source: n.source,
+                            url: n.url,
+                            subtitle: `${data.target.village}, ${data.target.state} · ${n.publishedAt || "Live"}`,
+                          })
+                        : window.open(n.url, "_blank", "noopener,noreferrer")
+                    }
+                    className="flex w-full text-left items-start justify-between gap-2 rounded-lg border border-white/10 bg-slate-900/80 px-2.5 py-2 hover:border-amber-400/50 transition"
                   >
                     <div className="min-w-0">
                       <span className="mr-1.5 rounded bg-amber-500/20 px-1 py-0.2 font-mono text-[8px] font-bold text-amber-200">
@@ -334,7 +376,7 @@ export function HomeVillageBridgeCard() {
                       <div className="mt-0.5 font-mono text-[8px] text-cyan-300">{n.source}</div>
                     </div>
                     <ExternalLink className="h-3 w-3 shrink-0 text-slate-400" />
-                  </a>
+                  </button>
                 ))
               )}
             </div>
@@ -378,7 +420,7 @@ export function HomeVillageBridgeCard() {
             <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
               {data.reliefReports.length === 0 ? (
                 <p className="font-mono text-[10px] text-slate-400">
-                  No active UN/ReliefWeb crisis bulletins for {data.target.lga}, {data.target.state}.
+                  No active humanitarian or rural crisis bulletins for {data.target.lga}, {data.target.state}.
                 </p>
               ) : (
                 data.reliefReports.map((r, i) => (

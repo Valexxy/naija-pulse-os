@@ -43,11 +43,11 @@ export function GlobeStage({
           <div className="flex items-center gap-2">
             <span className="inline-flex h-2 w-2 rounded-full bg-emerald-400" />
             <h2 className="font-sans text-sm font-bold tracking-tight text-white">
-              Real-Time 3D Nigeria Map
+              Live Coordinate &amp; Route Hub
             </h2>
           </div>
           <p className="mt-0.5 font-sans text-xs text-zinc-400">
-            Live 3D buildings, vector streets, moving traffic, flights, ships &amp; weather — tap anywhere for ground truth
+            Real-time road hold-ups, OSRM bypass routes, nearby airspace &amp; ports — jump to any city or open native maps
           </p>
         </div>
 

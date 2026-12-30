@@ -58,20 +58,20 @@ export function GodsEyeGlobalHub({
               GOD&apos;S EYE // GLOBAL PLANETARY & INFRASTRUCTURE RADAR
             </span>
             <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[8px] text-cyan-200">
-              ENGINE: NASA EONET + USGS + WIKIMEDIA + MARITIME
+              ENGINE: GLOBAL CLIMATE + SEISMIC + LIVE KNOWLEDGE + MARITIME
             </span>
           </div>
           <p className="text-[11px] text-slate-400">
-            Live global wildfires/storms, seismic quakes, real-time Wikipedia edits & NG/Global port corridors
+            Live global wildfires/storms, seismic quakes, real-time knowledge edits & NG/Global port corridors
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1 font-mono text-[9px]">
           {(
             [
-              { id: "EARTH", label: "NASA EARTH", icon: Globe2 },
-              { id: "QUAKES", label: "USGS QUAKES", icon: Activity },
-              { id: "WIKI", label: "LIVE WIKI", icon: Radar },
+              { id: "EARTH", label: "CLIMATE RADAR", icon: Globe2 },
+              { id: "QUAKES", label: "SEISMIC", icon: Activity },
+              { id: "WIKI", label: "LIVE KNOWLEDGE", icon: Radar },
               { id: "PORTS", label: "MARITIME", icon: Anchor },
             ] as const
           ).map((t) => {
@@ -104,7 +104,7 @@ export function GodsEyeGlobalHub({
               onClick={() =>
                 onOpenReader({
                   title: ev.title,
-                  source: `NASA EONET (${ev.category})`,
+                  source: `Global Climate (${ev.category})`,
                   url: ev.url,
                   subtitle: new Date(ev.date).toUTCString(),
                 })
@@ -120,7 +120,7 @@ export function GodsEyeGlobalHub({
                 </p>
               </div>
               <span className="mt-2 font-mono text-[9px] text-cyan-300">
-                {new Date(ev.date).toLocaleDateString()} · NASA LIVE
+                {new Date(ev.date).toLocaleDateString()} · LIVE RADAR
               </span>
             </button>
           ))}
@@ -136,7 +136,7 @@ export function GodsEyeGlobalHub({
               onClick={() =>
                 onOpenReader({
                   title: `M${q.mag} Earthquake — ${q.place}`,
-                  source: "USGS Global Seismic",
+                  source: "Global Seismic Desk",
                   url: q.url,
                   subtitle: new Date(q.time).toUTCString(),
                 })
@@ -167,7 +167,7 @@ export function GodsEyeGlobalHub({
               onClick={() =>
                 onOpenReader({
                   title: w.title,
-                  source: `Wikimedia Live Edit by ${w.user}`,
+                  source: `Knowledge Edit by ${w.user}`,
                   url: w.url,
                 })
               }
