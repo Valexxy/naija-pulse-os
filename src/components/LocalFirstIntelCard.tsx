@@ -25,6 +25,9 @@ import { LangMode } from "@/lib/types";
 import { ReaderTarget } from "./InAppReaderModal";
 import { ReceiptShareButton } from "./ReceiptShareButton";
 import { SpeakButton } from "./SpeakButton";
+import { useAuth } from "@/contexts";
+import { resilientPost } from "@/lib/offline-sync";
+import { pulseBus } from "@/lib/pulse-event-bus";
 
 export interface LocationIntelData {
   lat: number;
@@ -40,13 +43,38 @@ export interface LocationIntelData {
   country: string;
   weather: {
     temperatureC: number | null;
+    apparentTemperatureC?: number | null;
     humidity: number | null;
     windKmh: number | null;
     solarWm2: number | null;
     uvIndex: number | null;
+    visibilityKm?: number | null;
     sunrise?: string;
     sunset?: string;
     rainRadar?: Array<{ time: string; prob: number; mm: number }>;
+  };
+  nationwideIntel?: {
+    nearestAirport: {
+      code: string;
+      name: string;
+      distKm: number;
+      visibilityKm: number | null;
+      flightRisk: "CLEAR" | "HAZY" | "LOW VISIBILITY";
+    };
+    outdoorSafety: string;
+    postHarvestAdvisory?: string;
+    disco?: { name: string; fullName: string; support: string };
+    energy?: { lpg12kgNgn: number; dieselNgn: number; petrolNgn: number };
+    stateClub?: { name: string; stadium: string };
+    legalAidPhone?: string;
+    civicSchedule: {
+      isHoliday: boolean;
+      holidayName: string | null;
+      isWeekend: boolean;
+      bankGovOpen: boolean;
+      bankGovLabel: string;
+      bankGovHours: string;
+    };
   };
   weatherAdvisory?: {
     headline: string;
@@ -192,13 +220,14 @@ export function LocalFirstIntelCard({
   const [ruralTruth, setRuralTruth] = useState<{
     coordinate: { lat: number; lng: number; h3Cell: string };
     flood: { riverDischarge: number | null; risk: "LOW" | "MODERATE" | "HIGH" };
-    agro: { soilMoisture: number | null; soilTempC: number | null; rain3dMm: number; advisory: string };
+    agro: { soilMoisture: number | null; soilTempC: number | null; rain3dMm: number; waterStress?: string; advisory: string };
     infrastructure12km: {
-      counts: { health: number; markets: number; schools: number; water: number; fuel: number };
+      counts: { health: number; markets: number; schools: number; water: number; fuel: number; transit?: number; police?: number };
       nearest: Array<{ name: string; kind: string; distKm: number }>;
     };
     verifiedClaimsCount: number;
   } | null>(null);
+  const { user } = useAuth();
   const [ruralConfirmNotice, setRuralConfirmNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -383,84 +412,6 @@ export function LocalFirstIntelCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* 37-State Dropdown */}
-          <select
-            value={
-              NIGERIA_37_STATES.find(
-                (s) => s.name.toLowerCase() === (intel?.state ?? "").toLowerCase()
-              )?.name ?? ""
-            }
-            onChange={(e) => {
-              if (e.target.value) onSelectState(e.target.value);
-            }}
-            className="rounded-xl border border-cyan-500/40 bg-slate-950 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-cyan-200 focus:border-cyan-400 focus:outline-none"
-          >
-            <option value="">ALL 36 STATES + FCT...</option>
-            {NIGERIA_37_STATES.map((st) => (
-              <option key={st.name} value={st.name}>
-                {st.name} ({st.capital})
-              </option>
-            ))}
-          </select>
-
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={placeInput}
-              onChange={(e) => setPlaceInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && placeInput.trim()) {
-                  onSearchPlace(placeInput.trim());
-                }
-              }}
-              placeholder="Street / LGA / Town..."
-              className="w-40 rounded-xl border border-slate-700 bg-slate-950 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={handleVoiceSearch}
-            title="Voice search street, town or state"
-            className={`rounded-xl border px-2 py-1.5 font-mono text-[10px] transition ${
-              listeningVoice
-                ? "border-rose-400 bg-rose-500/20 text-rose-300 animate-pulse"
-                : "border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400 hover:text-cyan-200"
-            }`}
-          >
-            <Mic className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => placeInput.trim() && onSearchPlace(placeInput.trim())}
-            className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] font-semibold text-cyan-300 hover:border-cyan-400"
-          >
-            GO
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              vibrateTap();
-              onGpsDetect();
-            }}
-            className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1.5 font-mono text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/25"
-          >
-            {loading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Crosshair className="h-3.5 w-3.5" />
-            )}
-            GPS
-          </button>
-          <button
-            type="button"
-            onClick={onOpenPhoneBeam}
-            title="Beam exact ±5m GPS from your phone to this laptop"
-            className="hidden sm:inline-flex items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-2 py-1.5 font-mono text-[10px] font-bold text-cyan-300 hover:bg-cyan-500/20"
-          >
-            <Smartphone className="h-3.5 w-3.5" />
-            BEAM
-          </button>
           <button
             type="button"
             onClick={handleSharePin}
@@ -846,182 +797,23 @@ export function LocalFirstIntelCard({
             )}
           </div>
 
-          {/* Exact Address & Environment */}
-          <div className="space-y-2 rounded-xl border border-slate-800/90 bg-slate-950/75 p-3 lg:col-span-4">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-mono text-[10px] text-emerald-400 uppercase">
-                    EXACT PINPOINT // TOWN &amp; LGA LOCK
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const q = window.prompt("Correct your location (enter street, market, town, or state):", `${intel.town || intel.city}, ${intel.state}`);
-                      if (!q || !q.trim()) return;
-                      fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q.trim())}&countrycodes=ng&limit=1`)
-                        .then((r) => (r.ok ? r.json() : []))
-                        .then((arr: Array<{ lat: string; lon: string }>) => {
-                          if (arr?.[0]) {
-                            window.location.href = `/?lat=${arr[0].lat}&lng=${arr[0].lon}`;
-                          }
-                        })
-                        .catch(() => {});
-                    }}
-                    className="rounded border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-200 hover:bg-cyan-500/30"
-                    title="Immediately correct your location using OpenStreetMap Nominatim"
-                  >
-                    ✏️ Fix Location
-                  </button>
-                </div>
-                <h3 className="truncate text-sm font-bold text-white" title={intel.displayName}>
-                  {intel.pinpoint && !/^\s*-?\d+\.\d+/.test(intel.pinpoint)
-                    ? intel.pinpoint
-                    : intel.street || intel.neighbourhood || `${intel.town || intel.city}, ${intel.state}`}
-                </h3>
-                <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-mono text-[10px]">
-                  <div className="rounded-md border border-slate-800 bg-slate-900/80 px-2 py-1">
-                    <span className="block text-[8px] text-slate-400 uppercase">TOWN / AREA</span>
-                    <span className="font-semibold text-cyan-300">
-                      {intel.town || intel.city || "Detecting..."}
-                    </span>
-                  </div>
-                  <div className="rounded-md border border-slate-800 bg-slate-900/80 px-2 py-1">
-                    <span className="block text-[8px] text-slate-400 uppercase">LOCAL GOVT (LGA)</span>
-                    <span className="font-semibold text-amber-300">
-                      {intel.lga || "Detecting..."}
-                    </span>
-                  </div>
-                  <div className="rounded-md border border-slate-800 bg-slate-900/80 px-2 py-1">
-                    <span className="block text-[8px] text-slate-400 uppercase">STATE</span>
-                    <span className="font-semibold text-emerald-300">
-                      {intel.state || "Nigeria"}
-                    </span>
-                  </div>
-                  <div className="rounded-md border border-slate-800 bg-slate-900/80 px-2 py-1">
-                    <span className="block text-[8px] text-slate-400 uppercase">EXACT PIN</span>
-                    <span className="font-semibold text-violet-300 tabular-nums">
-                      {intel.lat.toFixed(6)}°, {intel.lng.toFixed(6)}°
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <span className={`shrink-0 font-mono text-[10px] font-bold ${aqi.cls}`}>
-                AQI {aqi.label}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-              <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-                <Thermometer className="h-3.5 w-3.5 text-amber-400" />
-                <div className="mt-1 font-mono text-sm font-bold text-white tabular-nums">
-                  {intel.weather.temperatureC ?? "--"}°C
-                </div>
-                <div className="font-mono text-[8px] text-slate-400">TEMP</div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-                <Sun className="h-3.5 w-3.5 text-yellow-400" />
-                <div className="mt-1 font-mono text-sm font-bold text-white tabular-nums">
-                  {intel.weather.solarWm2 ?? "--"}
-                </div>
-                <div className="font-mono text-[8px] text-slate-400">W/m² SOLAR</div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-                <Wind className="h-3.5 w-3.5 text-cyan-400" />
-                <div className="mt-1 font-mono text-sm font-bold text-white tabular-nums">
-                  {intel.weather.windKmh ?? "--"}
-                </div>
-                <div className="font-mono text-[8px] text-slate-400">KM/H</div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-                <span className="font-mono text-[9px] font-bold text-rose-300">
-                  PM2.5
-                </span>
-                <div className="mt-1 font-mono text-sm font-bold text-white tabular-nums">
-                  {intel.airQuality.pm25 ?? "--"}
-                </div>
-                <div className="font-mono text-[8px] text-slate-400">µg/m³</div>
-              </div>
-            </div>
-
-            {(intel.weather.sunrise || intel.weather.sunset) && (
-              <div className="flex items-center justify-between rounded-lg border border-slate-800/70 bg-slate-900/50 px-2.5 py-1.5 font-mono text-[10px] text-slate-300">
-                <span className="inline-flex items-center gap-1 text-amber-300">
-                  <Sunrise className="h-3.5 w-3.5" />
-                  {intel.weather.sunrise}
-                </span>
-                <span className="text-[9px] text-slate-500">GOD&apos;S EYE SOLAR</span>
-                <span className="inline-flex items-center gap-1 text-violet-300">
-                  <Sunset className="h-3.5 w-3.5" />
-                  {intel.weather.sunset}
-                </span>
-              </div>
-            )}
-
-            {intel.weather.rainRadar && intel.weather.rainRadar.length > 0 && (
-              <div className="rounded-lg border border-cyan-500/20 bg-slate-900/60 px-2.5 py-1.5">
-                <div className="mb-1 flex items-center gap-1 font-mono text-[9px] font-semibold text-cyan-300">
-                  <CloudRain className="h-3 w-3" />
-                  6H RAIN &amp; STORM RADAR (OPEN-METEO)
-                </div>
-                <div className="grid grid-cols-6 gap-1 font-mono text-[9px] tabular-nums">
-                  {intel.weather.rainRadar.map((r) => (
-                    <div key={r.time} className="rounded bg-slate-950/80 px-1 py-0.5 text-center">
-                      <div className="text-[8px] text-slate-400">{r.time}</div>
-                      <div className={r.prob >= 50 ? "font-bold text-cyan-300" : "text-slate-200"}>
-                        {r.prob}%
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {intel.weatherAdvisory && (
-              <div
-                className={`rounded-lg border px-2.5 py-2 text-[10px] leading-relaxed ${
-                  intel.weatherAdvisory.severity === "ALERT"
-                    ? "border-rose-500/40 bg-rose-500/10 text-rose-100"
-                    : intel.weatherAdvisory.severity === "CAUTION"
-                      ? "border-amber-500/40 bg-amber-500/10 text-amber-100"
-                      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-100"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-mono text-[9px] font-bold uppercase tracking-wide">
-                    {intel.weatherAdvisory.headline}
-                  </div>
-                  <SpeakButton
-                    text={`${intel.weatherAdvisory.headline}. ${
-                      lang === "PIDGIN"
-                        ? intel.weatherAdvisory.pidginSummary
-                        : intel.weatherAdvisory.summary
-                    }`}
-                  />
-                </div>
-                <p className="mt-0.5 text-[10px] opacity-95">
-                  {lang === "PIDGIN"
-                    ? intel.weatherAdvisory.pidginSummary
-                    : intel.weatherAdvisory.summary}
-                </p>
-              </div>
-            )}
-
-            {ruralTruth && (
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/20 p-2.5 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[9px]">
+          {/* Expanded Coordinate Rural & LGA Truth */}
+          <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-slate-950/75 p-3.5 lg:col-span-4">
+            {ruralTruth ? (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-xs">
                   <span className="font-bold uppercase text-emerald-300">
                     🌾 Coordinate Rural &amp; LGA Truth
                   </span>
-                  <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[8px] text-cyan-300">
+                  <span className="rounded-lg bg-slate-900 px-2 py-0.5 text-[10px] text-cyan-300">
                     H3: {ruralTruth.coordinate.h3Cell.slice(0, 10)}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 font-mono text-[9px]">
-                  <div className="rounded bg-slate-950/75 p-1.5">
-                    <div className="text-[8px] text-slate-400">RIVER / FLOOD RISK</div>
+                <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+                  <div className="rounded-xl bg-slate-900/80 border border-white/10 p-2">
+                    <div className="text-[10px] text-slate-400">RIVER / FLOOD RISK</div>
                     <div
-                      className={`font-bold ${
+                      className={`mt-0.5 font-bold ${
                         ruralTruth.flood.risk === "HIGH"
                           ? "text-rose-300"
                           : ruralTruth.flood.risk === "MODERATE"
@@ -1035,50 +827,122 @@ export function LocalFirstIntelCard({
                         : ""}
                     </div>
                   </div>
-                  <div className="rounded bg-slate-950/75 p-1.5">
-                    <div className="text-[8px] text-slate-400">SOIL &amp; 3D RAIN</div>
-                    <div className="font-bold text-cyan-200">
+                  <div className="rounded-xl bg-slate-900/80 border border-white/10 p-2">
+                    <div className="text-[10px] text-slate-400">SOIL &amp; 3D RAIN</div>
+                    <div className="mt-0.5 font-bold text-cyan-200">
                       {ruralTruth.agro.soilMoisture !== null
                         ? `${Math.round(ruralTruth.agro.soilMoisture * 100)}% moist`
                         : "Live"}{" "}
                       · {ruralTruth.agro.rain3dMm}mm
                     </div>
+                    {ruralTruth.agro.soilTempC !== null && (
+                      <div className="text-[10px] text-slate-400">Soil Temp: {ruralTruth.agro.soilTempC}°C</div>
+                    )}
                   </div>
                 </div>
-                <div className="rounded bg-slate-950/60 px-2 py-1 font-mono text-[8px] text-amber-200">
+                <div className="rounded-xl border border-amber-500/25 bg-amber-950/20 px-2.5 py-2 font-sans text-xs text-amber-100">
                   🌱 {ruralTruth.agro.advisory}
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[8px] text-slate-300">
-                  <span>
-                    12km: 🏥 {ruralTruth.infrastructure12km.counts.health} · 🛒{" "}
+                {intel?.nationwideIntel && (
+                  <div className="rounded-xl border border-cyan-500/25 bg-cyan-950/20 p-2.5 space-y-1.5 font-mono text-[10px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-cyan-300 font-bold">
+                        ✈️ {intel.nationwideIntel.nearestAirport.code} ({intel.nationwideIntel.nearestAirport.distKm}km)
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-bold ${
+                          intel.nationwideIntel.nearestAirport.flightRisk === "LOW VISIBILITY"
+                            ? "bg-rose-500/25 text-rose-200"
+                            : intel.nationwideIntel.nearestAirport.flightRisk === "HAZY"
+                              ? "bg-amber-500/25 text-amber-200"
+                              : "bg-emerald-500/25 text-emerald-200"
+                        }`}
+                      >
+                        {intel.nationwideIntel.nearestAirport.flightRisk}
+                        {intel.nationwideIntel.nearestAirport.visibilityKm !== null
+                          ? ` · ${intel.nationwideIntel.nearestAirport.visibilityKm}km vis`
+                          : ""}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-slate-200">
+                      <span>🏦 Banks &amp; Gov:</span>
+                      <span className={intel.nationwideIntel.civicSchedule.bankGovOpen ? "text-emerald-300 font-bold" : "text-amber-300 font-bold"}>
+                        {intel.nationwideIntel.civicSchedule.bankGovLabel} ({intel.nationwideIntel.civicSchedule.bankGovHours})
+                      </span>
+                    </div>
+                    <div className="text-slate-300">
+                      ☀️ Feels {intel.weather.apparentTemperatureC ?? intel.weather.temperatureC ?? "--"}°C · {intel.nationwideIntel.outdoorSafety}
+                    </div>
+                    {intel.nationwideIntel.postHarvestAdvisory && (
+                      <div className="text-emerald-200">
+                        🌾 Post-Harvest: {intel.nationwideIntel.postHarvestAdvisory}
+                      </div>
+                    )}
+                    {intel.nationwideIntel.stateClub && (
+                      <div className="text-amber-200">
+                        ⚽ State Club: {intel.nationwideIntel.stateClub.name} ({intel.nationwideIntel.stateClub.stadium})
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="rounded-xl border border-white/10 bg-slate-900/60 p-2.5 space-y-1.5">
+                  <div className="font-mono text-[10px] font-bold text-cyan-300">
+                    12KM ESSENTIAL INFRASTRUCTURE: 🏥 {ruralTruth.infrastructure12km.counts.health} · 🛒{" "}
                     {ruralTruth.infrastructure12km.counts.markets} · 💧{" "}
                     {ruralTruth.infrastructure12km.counts.water} · 🏫{" "}
-                    {ruralTruth.infrastructure12km.counts.schools}
+                    {ruralTruth.infrastructure12km.counts.schools} · ⛽{" "}
+                    {ruralTruth.infrastructure12km.counts.fuel} · 🚌{" "}
+                    {ruralTruth.infrastructure12km.counts.transit ?? 0} · 🚓{" "}
+                    {ruralTruth.infrastructure12km.counts.police ?? 0}
+                    {ruralTruth.agro.waterStress ? ` · Dryness: ${ruralTruth.agro.waterStress}` : ""}
+                  </div>
+                  {ruralTruth.infrastructure12km.nearest.length > 0 && (
+                    <div className="grid grid-cols-1 gap-1 pt-1">
+                      {ruralTruth.infrastructure12km.nearest.slice(0, 4).map((spot, idx) => (
+                        <div key={`${spot.name}-${idx}`} className="flex items-center justify-between font-mono text-[10px] text-slate-200">
+                          <span className="truncate">{spot.name} <span className="text-slate-400">({spot.kind})</span></span>
+                          <span className="shrink-0 ml-2 text-emerald-300 font-bold">{spot.distKm} km</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {ruralTruth.verifiedClaimsCount} verified claims here
                   </span>
                   <button
                     type="button"
                     onClick={async () => {
-                      try {
-                        const res = await fetch("/api/ground-truth/claims", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
-                            town: intel.town || intel.city,
-                            category: "event",
-                            text: `Coordinate truth verified (${ruralTruth.coordinate.lat.toFixed(4)}, ${ruralTruth.coordinate.lng.toFixed(4)}): Flood ${ruralTruth.flood.risk}, ${ruralTruth.agro.advisory}.`,
-                          }),
-                        });
-                        if (res.ok) setRuralConfirmNotice("✓ Coordinate truth logged & verified!");
-                      } catch {}
+                      if (!user) {
+                        setRuralConfirmNotice("Sign in required to confirm coordinate truth.");
+                        pulseBus.emit("auth:open", {});
+                        return;
+                      }
+                      const res = await resilientPost("/api/ground-truth/claims", {
+                        town: intel.town || intel.city,
+                        category: "event",
+                        text: `Coordinate truth verified (${ruralTruth.coordinate.lat.toFixed(4)}, ${ruralTruth.coordinate.lng.toFixed(4)}): Flood ${ruralTruth.flood.risk}, ${ruralTruth.agro.advisory}.`,
+                      });
+                      if (res.ok && !res.queued) {
+                        setRuralConfirmNotice("✓ Saved & verified on Ground Truth Board!");
+                        pulseBus.emit("ground-truth:updated", {});
+                      } else if (res.queued) {
+                        setRuralConfirmNotice("Offline: queued in outbox & will sync automatically!");
+                      }
                     }}
-                    className="rounded border border-emerald-400/40 bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-200 hover:bg-emerald-500/30"
+                    className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/30"
                   >
-                    ✓ CONFIRM COORDINATE TRUTH
+                    {user ? "✓ CONFIRM COORDINATE TRUTH" : "🔒 SIGN IN TO CONFIRM TRUTH"}
                   </button>
                 </div>
                 {ruralConfirmNotice && (
-                  <p className="font-mono text-[8px] font-bold text-emerald-300">{ruralConfirmNotice}</p>
+                  <p className="font-mono text-[10px] font-bold text-emerald-300">{ruralConfirmNotice}</p>
                 )}
+              </div>
+            ) : (
+              <div className="font-mono text-xs text-slate-400 py-4 text-center">
+                Scanning 12km rural infrastructure, soil moisture &amp; flood risk...
               </div>
             )}
           </div>

@@ -62,7 +62,6 @@ const BentoSkeleton = () => (
   <div className="bento-card h-44 w-full animate-pulse rounded-2xl border border-white/10 bg-white/5" />
 );
 
-const GlobeStage = dynamic(() => import("./GlobeStage").then((m) => m.GlobeStage), { ssr: false, loading: BentoSkeleton });
 const RemoteAndOpportunitiesHub = dynamic(() => import("./RemoteAndOpportunitiesHub").then((m) => m.RemoteAndOpportunitiesHub), { ssr: false, loading: BentoSkeleton });
 const GenZSportsSection = dynamic(() => import("./GenZSportsSection").then((m) => m.GenZSportsSection), { ssr: false, loading: BentoSkeleton });
 import {
@@ -77,10 +76,21 @@ import { InAppReaderModal, ReaderTarget } from "./InAppReaderModal";
 import { LocalFirstIntelCard } from "./LocalFirstIntelCard";
 import { SpeakButton } from "./SpeakButton";
 import { tStrings } from "@/lib/naija-i18n";
+import { buildDailyVibeCard } from "@/lib/viral-nigeria-greetings";
+import { getActiveReligiousAndCulturalSeason } from "@/lib/religious-seasons";
 import { NaijaViralCoordinateHub } from "./NaijaViralCoordinateHub";
 import { CulturalHarmonyCard } from "./CulturalHarmonyCard";
 import { HomeVillageBridgeCard } from "./HomeVillageBridgeCard";
+import { LocationTourGuideBanner } from "./LocationTourGuideBanner";
 import { NodeInspectorDrawer } from "./NodeInspectorDrawer";
+import { StateShowcaseHub } from "./StateShowcaseHub";
+import { StateAskEngine } from "./StateAskEngine";
+import { PartnerImpactStrip } from "./PartnerImpactStrip";
+import { WeatherIntelModal } from "./WeatherIntelModal";
+import { LgaProjectTracker } from "./LgaProjectTracker";
+import { FlyInCard, JumpTile, RotatingIcon } from "./ui/GenZMotionPrimitives";
+import { getTailoredWelcomeAndMotivation, loadIntelligenceBank, recordBankActivity, recordInteraction, toggleAlertTopic, type AlertTopicKey } from "@/lib/intelligence-bank";
+import { evaluateNigerianDailyIntelligence, type DailyLifeInsight } from "@/lib/daily-life-intelligence";
 import { NotificationCenterModal } from "./NotificationCenterModal";
 import { PhoneGpsBeamModal } from "./PhoneGpsBeamModal";
 import { SmartToolsModal } from "./SmartToolsModal";
@@ -102,7 +112,7 @@ export function NaijaPulseDashboard({
 }: {
   initialSnapshot: PulseSnapshot;
 }) {
-  const [activeDeck, setActiveDeck] = useState<"ALL" | "PA" | "NEWS" | "MARKET" | "MAP" | "MEDIA" | "LOCAL" | "SOS">("ALL");
+  const [activeDeck, setActiveDeck] = useState<"ALL" | "PA" | "NEWS" | "MARKET" | "MEDIA" | "LOCAL" | "SOS">("ALL");
   const [isOnline, setIsOnline] = useState(true);
   const [sfxOn, setSfxOn] = useState(true);
   const { scrollYProgress } = useScroll();
@@ -137,9 +147,30 @@ export function NaijaPulseDashboard({
   }, []);
   const { user: headerUser, setUser: setHeaderUser } = useAuth();
   const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [weatherModalOpen, setWeatherModalOpen] = useState(false);
+  const [alertsModalOpen, setAlertsModalOpen] = useState(false);
+  const [dailyIntelModalOpen, setDailyIntelModalOpen] = useState(false);
+  const [welcomeIntel, setWelcomeIntel] = useState<ReturnType<typeof getTailoredWelcomeAndMotivation> | null>(null);
+  const [dailyInsights, setDailyInsights] = useState<DailyLifeInsight[]>([]);
+  const [alertPriorities, setAlertPriorities] = useState<Record<AlertTopicKey, boolean>>({
+    news: true,
+    sports: true,
+    weather: true,
+    market: true,
+    civic: true,
+    faith: true,
+  });
   const [topState, setTopState] = useState<string>("");
   const [topLga, setTopLga] = useState<string>("");
   const [topLocLoading, setTopLocLoading] = useState(false);
+
+  useEffect(() => {
+    const onOpenAuth = () => setAuthOpen(true);
+    pulseBus.on("auth:open", onOpenAuth);
+    return () => {
+      pulseBus.off("auth:open", onOpenAuth);
+    };
+  }, []);
   const {
     geoLabel,
     geoLoading,
@@ -151,6 +182,16 @@ export function NaijaPulseDashboard({
     requestDeviceLocation,
     fetchLocationIntel,
   } = useGeo();
+
+  useEffect(() => {
+    const bank = loadIntelligenceBank();
+    setWelcomeIntel(getTailoredWelcomeAndMotivation(bank));
+    setAlertPriorities(bank.alertTopics);
+    recordBankActivity({
+      town: locationIntel?.town || locationIntel?.city,
+      state: locationIntel?.state,
+    });
+  }, [locationIntel?.town, locationIntel?.city, locationIntel?.state]);
   const { mediaData } = useMedia();
   const {
     toasts,
@@ -237,6 +278,7 @@ export function NaijaPulseDashboard({
     easyMode,
     setEasyMode,
     dataSaver,
+    setDataSaver,
     deviceInfo,
     feedRotate,
   } = useUI();
@@ -252,6 +294,35 @@ export function NaijaPulseDashboard({
   } = useSwarm();
 
   const liveSnap = snapshot ?? initialSnapshot;
+
+  useEffect(() => {
+    if (!locationIntel?.state && !locationIntel?.town && !locationIntel?.city) {
+      setDailyInsights([]);
+      return;
+    }
+    const watHour = Number(
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Africa/Lagos",
+        hour: "2-digit",
+        hour12: false,
+      }).format(new Date())
+    );
+    evaluateNigerianDailyIntelligence({
+      lat: locationIntel?.lat ?? 6.5244,
+      lng: locationIntel?.lng ?? 3.3792,
+      state: (locationIntel?.state || "").replace(/\s+state$/i, "").trim(),
+      town: locationIntel?.town || locationIntel?.city || "",
+      tempC: locationIntel?.weather?.temperatureC ?? null,
+      aqi: locationIntel?.airQuality?.usAqi ?? null,
+      usdNgn: liveSnap.fx?.usdNgn ?? null,
+      hourWat: Number.isFinite(watHour) ? watHour : 12,
+      bankGovLabel: locationIntel?.nationwideIntel?.civicSchedule?.bankGovLabel,
+      flightRisk: locationIntel?.nationwideIntel?.nearestAirport?.flightRisk,
+      nearestAirportCode: locationIntel?.nationwideIntel?.nearestAirport?.code,
+    })
+      .then(setDailyInsights)
+      .catch(() => {});
+  }, [locationIntel?.lat, locationIntel?.lng, locationIntel?.town, locationIntel?.city, locationIntel?.state, locationIntel?.weather?.temperatureC, locationIntel?.airQuality?.usAqi, locationIntel?.nationwideIntel, liveSnap.fx?.usdNgn]);
 
   const [selectedCity, setSelectedCity] = useState<CityTelemetry | null>(null);
   const [selectedFlight, setSelectedFlight] = useState<FlightState | null>(null);
@@ -300,7 +371,7 @@ export function NaijaPulseDashboard({
   }, [locationIntel?.state, locationIntel?.lga]);
 
   const topStateEntry = useMemo(
-    () => NIGERIA_STATES_LGAS.find((s) => s.state === topState) || NIGERIA_STATES_LGAS[0],
+    () => NIGERIA_STATES_LGAS.find((s) => s.state === topState) ?? null,
     [topState]
   );
 
@@ -322,7 +393,11 @@ export function NaijaPulseDashboard({
         if (!res.ok) continue;
         const arr = (await res.json()) as Array<{ lat: string; lon: string }>;
         if (arr?.[0]) {
-          window.location.href = `/?lat=${arr[0].lat}&lng=${arr[0].lon}`;
+          await fetchLocationIntel(
+            { lat: Number(arr[0].lat), lng: Number(arr[0].lon) },
+            `${cleanLga.toUpperCase()}, ${stateName.toUpperCase()}`,
+            true
+          );
           return;
         }
       }
@@ -464,21 +539,41 @@ export function NaijaPulseDashboard({
       <header className="magic-border-beam sticky top-2 z-30 mx-auto mb-5 max-w-7xl rounded-2xl border border-white/10 bg-zinc-950/75 px-4 py-2.5 backdrop-blur-2xl shadow-[0_16px_48px_-12px_rgba(0,0,0,0.75)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-400">
+            <RotatingIcon className="h-9 w-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 shadow-inner">
               <Radio className="h-4 w-4" />
-            </div>
+            </RotatingIcon>
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-sans text-sm font-bold tracking-tight text-white">
                   Naija Pulse OS
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  <motion.span
+                    animate={{ scale: [1, 1.4, 1], opacity: [0.7, 1, 0.7] }}
+                    transition={{ duration: 1.8, repeat: Infinity }}
+                    className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                  />
                   {sseConnected ? "Live" : "Sync"}
                 </span>
               </div>
-              <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-400 tabular-nums">
-                <span>WAT {lagosClock}</span>
+              <div className="flex items-center gap-1.5 font-mono text-xs text-zinc-300 tabular-nums">
+                {(() => {
+                  const [hh = 0, mm = 0, ss = 0] = lagosClock.split(":").map((n) => parseInt(n, 10) || 0);
+                  const dateLabel = new Date().toLocaleDateString("en-NG", {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                    timeZone: "Africa/Lagos",
+                  });
+                  return (
+                    <span className="inline-flex items-center font-bold text-emerald-300">
+                      <NumberFlow value={hh} format={{ minimumIntegerDigits: 2 }} />:
+                      <NumberFlow value={mm} format={{ minimumIntegerDigits: 2 }} />:
+                      <NumberFlow value={ss} format={{ minimumIntegerDigits: 2 }} />
+                      <span className="ml-1 text-zinc-400 font-normal">WAT · {dateLabel}</span>
+                    </span>
+                  );
+                })()}
                 <span>·</span>
                 <span><NumberFlow value={watchers} /> online</span>
               </div>
@@ -491,14 +586,13 @@ export function NaijaPulseDashboard({
             className="order-3 flex w-full flex-wrap items-center gap-1 border-t border-white/10 pt-2 font-sans text-xs font-medium xl:order-none xl:w-auto xl:border-0 xl:pt-0"
           >
             {([
-              { id: "ALL", label: "All 7 Pillars" },
+              { id: "ALL", label: "All Pillars" },
               { id: "PA", label: "1. AI Twin" },
               { id: "NEWS", label: "2. News" },
               { id: "MARKET", label: "3. Market" },
-              { id: "MAP", label: "4. Map & Traffic" },
-              { id: "MEDIA", label: "5. Media" },
-              { id: "LOCAL", label: "6. Local" },
-              { id: "SOS", label: "7. SOS" },
+              { id: "MEDIA", label: "4. Media" },
+              { id: "LOCAL", label: "5. Local" },
+              { id: "SOS", label: "6. SOS" },
             ] as const).map((deck) => {
               const active = activeDeck === deck.id;
               return (
@@ -508,6 +602,7 @@ export function NaijaPulseDashboard({
                   onClick={() => {
                     playUiSwitch();
                     setActiveDeck(deck.id);
+                    recordBankActivity({ deck: deck.id, topic: deck.label });
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
                   className={`relative shrink-0 rounded-full px-2.5 py-1 transition-colors ${
@@ -526,12 +621,6 @@ export function NaijaPulseDashboard({
               );
             })}
             <Link
-              href="/partners"
-              className="shrink-0 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/30 transition"
-            >
-              🏛️ Grants &amp; Partners
-            </Link>
-            <Link
               href="/labs"
               className="shrink-0 rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/30 transition"
             >
@@ -548,7 +637,9 @@ export function NaijaPulseDashboard({
               >
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
                 <span className="truncate">
-                  {locationIntel?.town || locationIntel?.lga || locationIntel?.city || "Lagos"}, {(locationIntel?.state || "NG").replace(/\s+state$/i, "")}
+                  {locationIntel
+                    ? `${[locationIntel.town, locationIntel.lga, locationIntel.city].find((v) => v && v.trim().toLowerCase() !== "nigeria") || (locationIntel.state || "").replace(/\s+state$/i, "")}${(locationIntel.state || "").replace(/\s+state$/i, "") ? `, ${(locationIntel.state || "").replace(/\s+state$/i, "")}` : ""}`
+                    : "Detecting location..."}
                 </span>
                 <ChevronDown className="h-3 w-3 shrink-0 text-cyan-300/80" />
               </button>
@@ -585,6 +676,7 @@ export function NaijaPulseDashboard({
                 }}
                 className="rounded-lg border border-white/15 bg-slate-950 px-2 py-1 font-sans text-[11px] text-white focus:border-cyan-400 focus:outline-none"
               >
+                {!topState && <option value="">Select State...</option>}
                 {NIGERIA_STATES_LGAS.map((entry) => (
                   <option key={entry.state} value={entry.state}>
                     {entry.state}
@@ -597,7 +689,8 @@ export function NaijaPulseDashboard({
                 onChange={(e) => setTopLga(e.target.value)}
                 className="max-w-[155px] rounded-lg border border-white/15 bg-slate-950 px-2 py-1 font-sans text-[11px] text-white focus:border-cyan-400 focus:outline-none"
               >
-                {topStateEntry.lgas.map((lga) => (
+                {!topStateEntry && <option value="">Select LGA...</option>}
+                {(topStateEntry?.lgas ?? []).map((lga) => (
                   <option key={lga} value={lga}>
                     {lga}
                   </option>
@@ -673,36 +766,35 @@ export function NaijaPulseDashboard({
               </button>
             </SmartTooltip>
 
-            <SmartTooltip content="Enable real-time Web Push alerts">
-              <button
-                type="button"
-                onClick={() => void handleNotifyMe()}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-sans text-xs font-medium transition ${
-                  isSubscribed
-                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-                    : "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
-                }`}
-              >
-                <BellRinging weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
-                <span>{isSubscribed ? "Push On" : "Alerts"}</span>
-              </button>
-            </SmartTooltip>
-
-            <SmartTooltip content="View live alert feed">
+            <SmartTooltip content="Centralized Alerts, Web Push & Topic Settings">
               <button
                 type="button"
                 onClick={() => setNotifOpen(true)}
-                className="relative inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-sans text-xs font-medium text-zinc-200 hover:bg-white/10 transition"
-                aria-label="Alert Inbox"
+                className="relative inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-sans text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 transition"
+                aria-label="Central Alert Center"
               >
-                {alertsEnabled ? <Pulse weight="duotone" className="h-3.5 w-3.5 text-cyan-300" /> : <BellSlash weight="duotone" className="h-3.5 w-3.5 text-zinc-500" />}
-                {notifItems.length > 0 && (
+                <BellRinging weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Alerts{isSubscribed ? " · On" : ""}</span>
+                {notifItems.filter((n) => !n.read).length > 0 && (
                   <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white">
-                    {notifItems.length}
+                    {notifItems.filter((n) => !n.read).length}
                   </span>
                 )}
               </button>
             </SmartTooltip>
+
+            <button
+              type="button"
+              onClick={() => setDataSaver(!dataSaver)}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
+                dataSaver
+                  ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
+                  : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
+              }`}
+              title="Toggle 3G Lite Data-Saver mode for slow connections"
+            >
+              <span>{dataSaver ? "⚡ 3G Lite: ON" : "⚡ 3G Lite"}</span>
+            </button>
 
             <button
               type="button"
@@ -757,30 +849,146 @@ export function NaijaPulseDashboard({
       <main className="relative z-10 mx-auto w-full max-w-7xl min-w-0 space-y-6 pb-24">
         <PwaInstallBanner />
 
-        {/* BOLD TOP GREETING & VITAL ELEMENTS */}
-        <section className="rounded-2xl border border-emerald-500/35 bg-gradient-to-r from-slate-950 via-[#071628] to-emerald-950/35 px-4 py-3.5 shadow-xl">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
+        {/* BOLD TOP GREETING, BRIEF EXPLANATION & iOS QUICK GUIDE */}
+        {(() => {
+          const nonNigeria = (v?: string | null) =>
+            v && v.trim().toLowerCase() !== "nigeria" ? v.trim() : "";
+          const activeStateName = nonNigeria(locationIntel?.state) || nonNigeria(topState);
+          const activeTownName =
+            nonNigeria(locationIntel?.town) ||
+            nonNigeria(locationIntel?.lga) ||
+            nonNigeria(locationIntel?.city) ||
+            nonNigeria(topLga) ||
+            activeStateName;
+          const hasLocation = Boolean(activeStateName || activeTownName);
+          const wxSummary =
+            locationIntel?.weather?.temperatureC != null
+              ? `${locationIntel.weather.temperatureC}°C · AQI ${locationIntel.airQuality?.usAqi ?? "--"}`
+              : undefined;
+          const peakRain = (locationIntel?.weather?.rainRadar ?? []).reduce((m, r) => Math.max(m, r.prob), 0);
+          const advisoryLine =
+            lang === "PIDGIN"
+              ? locationIntel?.weatherAdvisory?.pidginSummary || locationIntel?.weatherAdvisory?.summary
+              : locationIntel?.weatherAdvisory?.summary;
+          const vibe = buildDailyVibeCard({
+            state: activeStateName,
+            town: activeTownName,
+            weatherSummary: wxSummary,
+          });
+          return (
+        <FlyInCard>
+        <section className="bento-card liquid-shimmer border-emerald-500/35 bg-gradient-to-br from-slate-950/90 via-[#08192d]/90 to-emerald-950/35 p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-2 max-w-3xl">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-mono text-base sm:text-lg font-extrabold tracking-tight text-white">
-                  {(() => {
-                    const hr = parseInt(lagosClock.split(":")[0] || "12", 10);
-                    const s = tStrings(lang);
-                    const g = hr < 12 ? s.greetingMorning : hr < 17 ? s.greetingAfternoon : s.greetingEvening;
-                    return `${g}, ${headerUser ? `@${headerUser.username.replace(/^@+/, "")}` : "Nigeria"}!`;
-                  })()}
+                <h1 className="font-sans text-xl sm:text-3xl font-extrabold tracking-tight text-white text-balance">
+                    {vibe.localGreeting}
+                    {(headerUser || activeTownName) && (
+                      <>
+                        {" "}
+                        <span className="text-emerald-300">
+                          {headerUser ? `@${headerUser.username.replace(/^@+/, "")}` : activeTownName}!
+                        </span>
+                      </>
+                    )}
                 </h1>
-                <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-[9px] font-bold text-cyan-200">
-                  📍 {locationIntel?.town || locationIntel?.city || "Detecting..."}, {locationIntel?.state || "Nigeria"}
-                </span>
+                {hasLocation && (
+                  <span className="ios-squircle border border-cyan-400/40 bg-cyan-500/15 px-3 py-1 font-mono text-xs font-bold text-cyan-200">
+                    📍 {activeTownName}, {vibe.state} · {vibe.slogan}
+                  </span>
+                )}
               </div>
-              <div className="flex flex-wrap items-center gap-2.5 font-mono text-[10px] text-slate-300">
-                <span className="text-emerald-300 font-bold">🕒 {lagosClock} WAT</span>
-                <span>·</span>
-                <span className="text-amber-300 font-bold">
-                  🌡️ {locationIntel?.weather?.temperatureC ?? "--"}°C · AQI {locationIntel?.airQuality?.usAqi ?? "--"}
+              {hasLocation && (
+                <>
+                  <p className="font-sans text-sm sm:text-base font-medium text-amber-100/95 text-balance">
+                      Right now in {activeTownName}:{" "}
+                      <span className="text-cyan-200 font-bold">
+                        {locationIntel?.weather?.temperatureC ?? "--"}°C
+                      </span>{" "}
+                      (AQI {locationIntel?.airQuality?.usAqi ?? "--"}) —{" "}
+                      {peakRain >= 40
+                        ? `rain expected ahead (up to ${peakRain}% in the next 6h).`
+                        : `dry, clear skies expected (${peakRain}% rain chance next 6h).`}{" "}
+                      <span className="text-slate-200">✨ {vibe.cityPrideLine}</span>
+                  </p>
+                  <p className="font-sans text-sm sm:text-[15px] leading-relaxed text-slate-200">
+                    <span className="font-semibold text-amber-300">
+                      {locationIntel?.weatherAdvisory?.headline || "Daily Advisory"}:
+                    </span>{" "}
+                    {advisoryLine || vibe.englishPidginGreeting}
+                  </p>
+                </>
+              )}
+              {hasLocation && (
+                <LocationTourGuideBanner
+                  currentState={activeStateName}
+                  currentTown={activeTownName}
+                />
+              )}
+              {welcomeIntel && (
+                <div className="ios-squircle border border-cyan-500/25 bg-cyan-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="space-y-0.5 min-w-0 flex-1">
+                    <div className="font-mono text-[10px] font-bold uppercase text-cyan-300">
+                      ✨ {welcomeIntel.hasHistory ? "Welcome Back · Continuity & Daily Motivation" : `Daily Motivation · ${welcomeIntel.topInterest} Focus`}
+                    </div>
+                    <p className="font-sans text-xs sm:text-sm text-slate-100 leading-snug">
+                      {welcomeIntel.motivation}
+                    </p>
+                    {welcomeIntel.hasHistory && (
+                      <p className="font-mono text-[11px] text-emerald-300 pt-0.5">
+                        Last: <span className="font-bold text-white">{welcomeIntel.resumeLabel}</span>
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {welcomeIntel.hasHistory && (
+                      <button
+                        type="button"
+                        onClick={() => document.querySelector(welcomeIntel.resumeSelector)?.scrollIntoView({ behavior: "smooth" })}
+                        className="rounded-xl border border-cyan-400/50 bg-cyan-400/20 px-3 py-1.5 font-mono text-[11px] font-bold text-cyan-100 hover:bg-cyan-400/35 transition"
+                      >
+                        Continue →
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDailyIntelModalOpen(true)}
+                      className="rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-3 py-1.5 font-mono text-[11px] font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
+                    >
+                      ⚡ Quick Jump &amp; Daily Intel ({dailyInsights.length || 3})
+                    </button>
+                  </div>
+                </div>
+              )}
+              {!headerUser && (
+                <div className="ios-squircle border border-emerald-400/35 bg-emerald-500/12 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <p className="font-sans text-xs sm:text-sm leading-snug text-emerald-50">
+                    👋 <span className="font-bold text-emerald-300">Welcome, friend!</span> We can do even better for you — sign up free in 10 seconds so your AI Twin remembers your preferences, saves your Day Planner &amp; alarms, and unlocks XP &amp; personalized local alerts.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setAuthOpen(true)}
+                    className="shrink-0 rounded-xl bg-emerald-400 px-3.5 py-1.5 font-sans text-xs font-extrabold text-slate-950 hover:bg-emerald-300 transition shadow"
+                  >
+                    ✨ Sign Up Free
+                  </button>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 font-mono text-xs font-bold text-emerald-200">
+                  {getActiveReligiousAndCulturalSeason().badge}
                 </span>
-                <span>·</span>
+                {vibe.moments.map((m) => (
+                  <span
+                    key={m.id}
+                    title={m.message}
+                    className="rounded-full border border-white/15 bg-white/5 px-3 py-1 font-mono text-xs font-bold text-amber-200"
+                  >
+                    {m.badge}
+                  </span>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-slate-200 pt-0.5">
                 <span className="text-cyan-300 font-bold">💵 $1 = ₦{liveSnap.fx.usdNgn}</span>
                 <span>·</span>
                 <a href="tel:112" className="text-rose-300 font-bold hover:underline">
@@ -788,11 +996,259 @@ export function NaijaPulseDashboard({
                 </a>
               </div>
             </div>
-            <SpeakButton
-              text={`${tStrings(lang).greetingMorning}. You are in ${locationIntel?.town || locationIntel?.city || "Nigeria"}, ${locationIntel?.state || "Nigeria"}. Temperature is ${locationIntel?.weather?.temperatureC ?? "--"} degrees. Dollar is ${liveSnap.fx.usdNgn} Naira. National emergency is 112.`}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAlertsModalOpen(true)}
+                className="ios-squircle inline-flex items-center gap-1.5 border border-amber-400/45 bg-amber-500/20 px-3.5 py-2 font-mono text-xs font-bold text-amber-100 hover:bg-amber-500/30 transition"
+              >
+                🔔 My Top Alerts ({Object.values(alertPriorities).filter(Boolean).length}/6)
+              </button>
+              <button
+                type="button"
+                onClick={() => setWeatherModalOpen(true)}
+                className="ios-squircle inline-flex items-center gap-1.5 border border-cyan-400/45 bg-cyan-500/20 px-3.5 py-2 font-mono text-xs font-bold text-cyan-100 hover:bg-cyan-500/30 transition"
+              >
+                🌤️ More Weather &amp; Intel
+              </button>
+              <SpeakButton
+                text={(() => {
+                  const nw = locationIntel?.nationwideIntel;
+                  const topHeadline = filteredNews[0]?.title ? `Top headline: ${filteredNews[0].title}.` : "";
+                  const discoLine = nw?.disco ? `Power provider is ${nw.disco.name}.` : "";
+                  const bankLine = nw?.civicSchedule ? `Banks and government offices are ${nw.civicSchedule.bankGovLabel}.` : "";
+                  const airLine = nw?.nearestAirport ? `Nearest airport ${nw.nearestAirport.name} visibility is ${nw.nearestAirport.flightRisk}.` : "";
+                  return `${vibe.localGreeting} ${vibe.englishPidginGreeting} Daily 30-second briefing for ${activeTownName}, ${vibe.state}. Temperature is ${locationIntel?.weather?.temperatureC ?? "--"} degrees Celsius, Air Quality Index ${locationIntel?.airQuality?.usAqi ?? "--"}. ${advisoryLine || ""} ${discoLine} ${bankLine} ${airLine} Dollar rate is ${liveSnap.fx.usdNgn} Naira. ${topHeadline}`;
+                })()}
+              />
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(vibe.whatsappShareText)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ios-squircle inline-flex items-center gap-1.5 border border-emerald-400/45 bg-emerald-500/20 px-3.5 py-2 font-mono text-xs font-bold text-emerald-100 hover:bg-emerald-500/30"
+              >
+                ✨ Share City Vibe
+              </a>
+            </div>
+            <WeatherIntelModal
+              open={weatherModalOpen}
+              onClose={() => setWeatherModalOpen(false)}
+              intel={locationIntel}
+              townName={activeTownName}
+              stateName={vibe.state}
+              slogan={vibe.slogan}
+              prideLine={vibe.cityPrideLine}
+              lang={lang}
             />
+            {alertsModalOpen && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+                onClick={() => setAlertsModalOpen(false)}
+              >
+                <div
+                  className="w-full max-w-md rounded-3xl border border-amber-400/35 bg-slate-950 p-5 shadow-2xl space-y-4"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <div>
+                      <h3 className="font-sans text-sm font-extrabold text-white">🔔 My Top Alert Priorities</h3>
+                      <p className="font-mono text-[10px] text-amber-300">
+                        Choose which live Nigerian alerts pop up for you
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAlertsModalOpen(false)}
+                      className="rounded-xl border border-white/15 bg-white/5 px-2.5 py-1 font-mono text-xs text-slate-300 hover:text-white"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+                    {(
+                      [
+                        ["news", "📰 Viral News"],
+                        ["weather", "🌦️ Weather Shift"],
+                        ["sports", "⚽ Live Scores"],
+                        ["market", "💱 FX & Prices"],
+                        ["civic", "🏛️ State & LGA"],
+                        ["faith", "🙏 Faith & Hourly"],
+                      ] as Array<[AlertTopicKey, string]>
+                    ).map(([k, label]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setAlertPriorities(toggleAlertTopic(k).alertTopics)}
+                        className={`rounded-xl border px-3 py-2.5 text-left font-bold transition ${
+                          alertPriorities[k]
+                            ? "border-emerald-400/55 bg-emerald-500/20 text-emerald-100"
+                            : "border-white/10 bg-white/5 text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {alertPriorities[k] ? "✓ " : ""}
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAlertsModalOpen(false);
+                        setNotifOpen(true);
+                      }}
+                      className="rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3.5 py-2 font-mono text-xs font-bold text-cyan-200 hover:bg-cyan-500/25"
+                    >
+                      Open Alert Inbox →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAlertsModalOpen(false)}
+                      className="rounded-xl bg-amber-400 px-4 py-2 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {dailyIntelModalOpen && welcomeIntel && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+                onClick={() => setDailyIntelModalOpen(false)}
+              >
+                <div
+                  className="w-full max-w-2xl rounded-3xl border border-emerald-400/35 bg-slate-950 p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <div>
+                      <h3 className="font-sans text-sm font-extrabold text-white">⚡ Quick Jump &amp; Daily Life Intelligence</h3>
+                      <p className="font-mono text-[10px] text-emerald-300">
+                        {welcomeIntel.hasHistory
+                          ? `Last interaction: ${welcomeIntel.resumeLabel}`
+                          : "Jump directly to any section or check today's proactive advisories"}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDailyIntelModalOpen(false)}
+                      className="rounded-xl border border-white/15 bg-white/5 px-2.5 py-1 font-mono text-xs text-slate-300 hover:text-white"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="font-mono text-[10px] font-bold uppercase text-cyan-300">Go directly to:</div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {welcomeIntel.directSections.map((sec) => (
+                        <button
+                          key={sec.key}
+                          type="button"
+                          onClick={() => {
+                            recordInteraction({ kind: "SECTION", label: sec.label, selector: sec.selector });
+                            setDailyIntelModalOpen(false);
+                            document.querySelector(sec.selector)?.scrollIntoView({ behavior: "smooth" });
+                          }}
+                          className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs font-semibold text-slate-100 hover:border-cyan-400/50 hover:bg-cyan-500/15 transition"
+                        >
+                          <span>{sec.icon}</span>
+                          <span>{sec.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {dailyInsights.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-white/10">
+                      <div className="font-mono text-[10px] font-bold uppercase text-emerald-300">
+                        Today&apos;s Proactive Nigerian Daily Life Advisories
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {dailyInsights.map((ins) => (
+                          <button
+                            key={ins.id}
+                            type="button"
+                            onClick={() => {
+                              recordInteraction({ kind: "SECTION", label: ins.title, selector: ins.selector });
+                              setDailyIntelModalOpen(false);
+                              document.querySelector(ins.selector)?.scrollIntoView({ behavior: "smooth" });
+                            }}
+                            className="text-left rounded-xl border border-white/10 bg-slate-900/75 p-3 hover:border-emerald-400/45 hover:bg-slate-900 transition space-y-1.5"
+                          >
+                            <div className="font-mono text-[11px] font-bold text-emerald-300">
+                              {ins.icon} {ins.title}
+                            </div>
+                            <p className="font-sans text-xs text-slate-300 leading-snug">{ins.summary}</p>
+                            <span className="inline-block font-mono text-[10px] font-bold text-cyan-300">
+                              {ins.actionLabel} →
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* iOS-Style Squircle 4-Step Quick Guide with Gen-Z Spring Jump & Rotate */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 pt-1">
+            {[
+              {
+                icon: "📍",
+                title: "1. My Area & Farm",
+                sub: "Weather, Flood & Worship",
+                bg: "from-cyan-500/25 to-blue-600/20 border-cyan-400/35",
+                action: () => document.querySelector("#sec-local")?.scrollIntoView({ behavior: "smooth" }),
+              },
+              {
+                icon: "🔊",
+                title: easyMode ? "2. Voice Guide: ON" : "2. Tap to Listen",
+                sub: "Easy Voice for Everyone",
+                bg: "from-emerald-500/25 to-teal-600/20 border-emerald-400/35",
+                action: () => setEasyMode((v) => !v),
+              },
+              {
+                icon: "🌾",
+                title: "3. Market & Jobs",
+                sub: "Verified Prices & Quick Apply",
+                bg: "from-amber-500/25 to-orange-600/20 border-amber-400/35",
+                action: () => document.querySelector("#sec-market")?.scrollIntoView({ behavior: "smooth" }),
+              },
+              {
+                icon: "🚑",
+                title: "4. 112 / 122 SOS",
+                sub: "24/7 Rapid Response",
+                bg: "from-rose-500/25 to-pink-600/20 border-rose-400/35",
+                action: () => document.querySelector("#sec-sos")?.scrollIntoView({ behavior: "smooth" }),
+              },
+            ].map((item, idx) => (
+              <JumpTile
+                key={item.title}
+                delay={idx * 0.06}
+                onClick={item.action}
+                className={`ios-squircle flex items-center gap-3 border bg-gradient-to-br ${item.bg} p-3 text-left`}
+              >
+                <RotatingIcon className="h-10 w-10 shrink-0 rounded-xl bg-white/10 text-xl shadow-inner">
+                  {item.icon}
+                </RotatingIcon>
+                <div className="min-w-0">
+                  <div className="font-sans text-sm font-bold leading-snug text-white">{item.title}</div>
+                  <div className="font-mono text-xs leading-snug text-slate-200">{item.sub}</div>
+                </div>
+              </JumpTile>
+            ))}
           </div>
         </section>
+        </FlyInCard>
+          );
+        })()}
+
+        <PartnerImpactStrip onOpenReader={setReaderTarget} />
+        {(activeDeck === "ALL" || activeDeck === "PA") && (
+          <StateAskEngine onOpenReader={setReaderTarget} />
+        )}
 
         {/* PILLAR 1 (LOCAL-FIRST): LOCAL & COORDINATE UPDATES AT THE VERY TOP */}
         {(activeDeck === "ALL" || activeDeck === "LOCAL") && (
@@ -811,8 +1267,9 @@ export function NaijaPulseDashboard({
             onOpenReader={setReaderTarget}
           />
           <CulturalHarmonyCard />
+          <LgaProjectTracker />
           <NaijaViralCoordinateHub lang={lang} />
-          <HomeVillageBridgeCard />
+          <StateShowcaseHub onOpenReader={setReaderTarget} />
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
             <div className="min-w-0 lg:col-span-6">
               <ProminentPlaces />
@@ -832,42 +1289,6 @@ export function NaijaPulseDashboard({
         </section>
         )}
 
-        {/* LIVE MAP & TRAFFIC (COORDINATE-FIRST) */}
-        {(activeDeck === "ALL" || activeDeck === "MAP") && (
-        <section id="sec-map" data-section="map" className="space-y-3.5 min-w-0">
-          <GlobeStage
-            cities={liveSnap.cities}
-            flights={liveSnap.flights}
-            arcs={liveSnap.arcs}
-            airspaceSource={liveSnap.airspaceSource}
-            lens={lens}
-            lang={lang}
-            activeCityId={activeCityId}
-            touchedPoint={locationIntel ? { lat: locationIntel.lat, lng: locationIntel.lng } : null}
-            onTouchLocation={(pLat, pLng) => void fetchLocationIntel({ lat: pLat, lng: pLng }, "GLOBE PINPOINT", true)}
-            onSelectCity={(c) => {
-              setActiveCityId(c.id);
-              setSelectedCity(c);
-            }}
-            onSelectFlight={setSelectedFlight}
-          />
-        </section>
-        )}
-
-        {/* AI DIGITAL TWIN */}
-        {(activeDeck === "ALL" || activeDeck === "PA") && (
-        <section id="sec-pa" className="min-w-0">
-          <AgenticPaGreetingAndPlanner
-            lagosClock={lagosClock}
-            lang={lang}
-            usdNgn={liveSnap.fx.usdNgn}
-            flightsCount={liveSnap.flights.length}
-            newsCount={filteredNews.length}
-            cityFallback={{ ...activeCity, name: locationIntel?.town || "Detecting..." }}
-          />
-        </section>
-        )}
-
         {/* PILLAR 2: NEWS WATCH RADAR */}
         {(activeDeck === "ALL" || activeDeck === "NEWS") && (
         <section id="sec-news" className="space-y-3.5 min-w-0">
@@ -876,6 +1297,7 @@ export function NaijaPulseDashboard({
             social={rotatedSocial}
             onOpenReader={setReaderTarget}
           />
+          <HomeVillageBridgeCard onOpenReader={setReaderTarget} />
         </section>
         )}
 
@@ -1047,22 +1469,6 @@ export function NaijaPulseDashboard({
       <GenZQuickDock />
       <PersistentMediaBar />
       <CrossEngineIntelligence usdNgn={liveSnap.fx.usdNgn} />
-      {(() => {
-        const breaking = filteredNews.find((n) => /breaking|urgent|alert/i.test(n.title));
-        if (breaking && typeof window !== "undefined") {
-          setTimeout(() => {
-            pulseBus.emit("ai:intelligence-trigger", {
-              ruleId: `news-${breaking.title.slice(0, 28)}`,
-              title: "📰 Breaking Nigeria News",
-              body: `${breaking.title} (${breaking.source})`,
-              accent: "rose",
-              actionLabel: "📰 Read Gist",
-              actionSelector: "#sec-news",
-            });
-          }, 1500);
-        }
-        return null;
-      })()}
       <Toaster position="top-right" richColors theme={resolvedTheme === "light" ? "light" : "dark"} />
     </div>
   );

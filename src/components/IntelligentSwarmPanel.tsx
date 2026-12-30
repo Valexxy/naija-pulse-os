@@ -634,7 +634,7 @@ export function IntelligentSwarmPanel({
               {aroundEta?.aiGuide && (
                 <div className="rounded-lg border border-cyan-500/35 bg-cyan-950/25 p-2.5 font-mono text-[10px] leading-relaxed text-cyan-100 whitespace-pre-line">
                   <div className="mb-1 font-bold text-cyan-300">
-                    🧠 GROQ AI CLEAR ROUTE GUIDE → {aroundEta.target.toUpperCase()}
+                    🧠 AI CLEAR ROUTE GUIDE → {aroundEta.target.toUpperCase()}
                   </div>
                   {aroundEta.aiGuide}
                 </div>
@@ -826,7 +826,7 @@ export function IntelligentSwarmPanel({
 
           {placesLoading ? (
             <div className="py-6 text-center font-mono text-xs text-cyan-300 animate-pulse">
-              Scanning Geoapify + OpenStreetMap for businesses, churches, schools, markets &amp; hospitals around you...
+              Scanning nearby businesses, churches, schools, markets &amp; hospitals around you...
             </div>
           ) : (
             <div className="grid max-h-[340px] grid-cols-1 gap-2.5 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-3">
@@ -871,7 +871,7 @@ export function IntelligentSwarmPanel({
                         rel="noopener noreferrer"
                         className="rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 font-bold text-cyan-200 hover:bg-cyan-500/30"
                       >
-                        📍 GOOGLE MAPS
+                        📍 OPEN DIRECTIONS
                       </a>
                       <button
                         type="button"

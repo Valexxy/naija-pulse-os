@@ -4,13 +4,23 @@ import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useGeo } from "@/contexts";
 import { tStrings } from "@/lib/naija-i18n";
+import { resilientPost } from "@/lib/offline-sync";
+import { getBorderStateArbitrage } from "@/lib/nigeria-local-directory";
 import { LangMode } from "@/lib/types";
 import { ShareCardButton } from "./SocialShareCard";
 import { SpeakButton } from "./SpeakButton";
+import { pulseBus } from "@/lib/pulse-event-bus";
 
 interface ViralPulseData {
   location: { lat: number; lng: number; town: string; lga: string; state: string };
-  nepaSolar: { solarWm2: number; status: string; bestChargeWindow: string };
+  nepaSolar: {
+    solarWm2: number;
+    watHour?: number;
+    rainProbNextHr?: number;
+    status: string;
+    advice?: string;
+    bestChargeWindow: string;
+  };
   fareEstimator: {
     destination: string;
     distanceKm: number;
@@ -67,7 +77,8 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
   const [data, setData] = useState<ViralPulseData | null>(null);
   const [loading, setLoading] = useState(false);
   const [lightClicks, setLightClicks] = useState(0);
-  const [lightConfirmed, setLightConfirmed] = useState(false);
+  const [lightConfirmed, setLightConfirmed] = useState<string | null>(null);
+  const [gridChoice, setGridChoice] = useState<"POWER_ON" | "NO_LIGHT" | "LOW_VOLT" | "SOLAR_ON" | null>(null);
   const [destOverride, setDestOverride] = useState<{
     lat: number;
     lng: number;
@@ -112,21 +123,26 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
     void loadPulse();
   }, [loadPulse]);
 
-  const handleLightTap = async () => {
+  const handleGridReport = async (
+    kind: "POWER_ON" | "NO_LIGHT" | "LOW_VOLT" | "SOLAR_ON",
+    label: string
+  ) => {
+    setGridChoice(kind);
     setLightClicks((c) => c + 1);
-    setLightConfirmed(true);
+    setLightConfirmed(label);
     if (!locationIntel) return;
-    try {
-      await fetch("/api/ground-truth/claims", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          town: locationIntel.town || locationIntel.city || locationIntel.state,
-          category: "shop-status",
-          text: `⚡ Light Just Come in ${locationIntel.town || locationIntel.city} (${locationIntel.state})!`,
-        }),
-      });
-    } catch {}
+    const townLabel = locationIntel.town || locationIntel.city || locationIntel.state;
+    const result = await resilientPost("/api/ground-truth/claims", {
+      town: townLabel,
+      state: locationIntel.state,
+      lat: locationIntel.lat,
+      lng: locationIntel.lng,
+      category: "shop-status",
+      text: `${label} in ${townLabel} (${locationIntel.state}) — Solar ${data?.nepaSolar.solarWm2 ?? 0} W/m².`,
+    });
+    if (result.ok && !result.queued) {
+      pulseBus.emit("ground-truth:updated", {});
+    }
   };
 
   if (!data) {
@@ -198,26 +214,39 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
       {/* 1. NEPA & Solar Power Tracker */}
       {tab === "LIGHT" && (
         <div className="rounded-xl border border-amber-500/30 bg-slate-950/75 p-3 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span className="font-mono text-[9px] text-amber-300 uppercase">POWER &amp; SOLAR YIELD</span>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[9px] text-amber-300 uppercase">
+                <span>POWER &amp; SOLAR YIELD</span>
+                {typeof data.nepaSolar.watHour === "number" && (
+                  <span className="rounded bg-white/10 px-1.5 py-0.5 text-cyan-200">
+                    {String(data.nepaSolar.watHour).padStart(2, "0")}:00 WAT
+                  </span>
+                )}
+                {typeof data.nepaSolar.rainProbNextHr === "number" && (
+                  <span className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+                    ☁️ Rain {data.nepaSolar.rainProbNextHr}%
+                  </span>
+                )}
+              </div>
               <div className="font-mono text-sm font-extrabold text-white">
                 {data.nepaSolar.status} · {data.nepaSolar.solarWm2} W/m²
               </div>
+              {data.nepaSolar.advice && (
+                <p className="font-sans text-xs text-slate-200">{data.nepaSolar.advice}</p>
+              )}
               <p className="font-mono text-[10px] text-emerald-300">
                 🔋 Best Charge Window: {data.nepaSolar.bestChargeWindow}
               </p>
+              {locationIntel?.nationwideIntel?.disco && (
+                <p className="font-mono text-[10px] text-cyan-200">
+                  🏢 DisCo: {locationIntel.nationwideIntel.disco.name} ({locationIntel.nationwideIntel.disco.fullName}) · Fault Line: {locationIntel.nationwideIntel.disco.support}
+                </p>
+              )}
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleLightTap()}
-                className="rounded-xl bg-amber-400 px-3 py-1.5 font-mono text-[10px] font-extrabold text-slate-950 hover:bg-amber-300 transition"
-              >
-                ⚡ LIGHT JUST COME! {lightClicks > 0 ? `(${lightClicks})` : ""}
-              </button>
               <SpeakButton
-                text={`${data.location.town}: ${data.nepaSolar.status}. Solar ${data.nepaSolar.solarWm2} watts per square meter. Best charge window: ${data.nepaSolar.bestChargeWindow}.`}
+                text={`${data.location.town}: ${data.nepaSolar.status}. Solar ${data.nepaSolar.solarWm2} watts per square meter. ${data.nepaSolar.advice || ""} Best charge window: ${data.nepaSolar.bestChargeWindow}.`}
               />
               <ShareCardButton
                 payload={{
@@ -228,9 +257,32 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
               />
             </div>
           </div>
+          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">
+            {(
+              [
+                { id: "POWER_ON", label: "⚡ Light Just Come!", activeCls: "bg-amber-400 text-slate-950 border-amber-300" },
+                { id: "NO_LIGHT", label: "🔌 No Light / Outage", activeCls: "bg-rose-500 text-white border-rose-400" },
+                { id: "LOW_VOLT", label: "⚠️ Low Voltage", activeCls: "bg-orange-400 text-slate-950 border-orange-300" },
+                { id: "SOLAR_ON", label: "☀️ On Solar / Inverter", activeCls: "bg-emerald-400 text-slate-950 border-emerald-300" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => void handleGridReport(opt.id, opt.label)}
+                className={`rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-extrabold transition ${
+                  gridChoice === opt.id
+                    ? opt.activeCls
+                    : "border-white/15 bg-white/5 text-slate-200 hover:bg-white/15"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           {lightConfirmed && (
-            <p className="font-mono text-[9px] font-bold text-emerald-300">
-              ✓ Recorded live grid pulse for {data.location.town}!
+            <p className="font-mono text-[10px] font-bold text-emerald-300">
+              ✓ Reported &ldquo;{lightConfirmed}&rdquo; to Ground Truth Board for {data.location.town} ({lightClicks} logged)!
             </p>
           )}
         </div>
@@ -309,7 +361,7 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
           <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             {data.atmCash.items.length === 0 ? (
               <p className="font-mono text-[10px] text-slate-400">
-                No bank/ATM nodes tagged within 12km on OpenStreetMap.
+                No bank/ATM nodes tagged within 12km in our directory.
               </p>
             ) : (
               data.atmCash.items.map((a, i) => (
@@ -323,16 +375,44 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
               ))
             )}
           </div>
+          {(() => {
+            const arb = getBorderStateArbitrage(data.location.state);
+            return (
+              <div className="rounded-lg border border-cyan-500/25 bg-cyan-950/20 p-2.5 space-y-1.5 font-mono text-[9px]">
+                <div className="font-bold text-cyan-300 uppercase">
+                  🧭 Border-State Energy Arbitrage (vs {arb.currentState})
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                  {arb.neighbors.map((nb) => (
+                    <div key={nb.state} className="rounded-md border border-white/10 bg-black/40 px-2 py-1.5 space-y-0.5">
+                      <div className="font-bold text-white">{nb.state}</div>
+                      <div className={nb.petrolDiff < 0 ? "text-emerald-300" : "text-amber-200"}>
+                        Petrol: ₦{nb.petrolNgn}/L ({nb.petrolDiff < 0 ? `${Math.abs(nb.petrolDiff)} cheaper` : `+₦${nb.petrolDiff}`})
+                      </div>
+                      <div className={nb.lpgDiff < 0 ? "text-emerald-300" : "text-slate-300"}>
+                        12.5kg Gas: ₦{nb.lpg12kgNgn.toLocaleString()} ({nb.lpgDiff < 0 ? `₦${Math.abs(nb.lpgDiff)} less` : `+₦${nb.lpgDiff}`})
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
       {/* 4. Fuel Queue & Verified Pump Price */}
       {tab === "FUEL" && (
         <div className="rounded-xl border border-amber-500/30 bg-slate-950/75 p-3 space-y-2">
-          <div className="flex items-center justify-between font-mono text-[9px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9px]">
             <span className="font-bold text-amber-300 uppercase">
-              NEARBY FUEL STATIONS · BENCHMARK ₦{data.fuelRadar.verifiedPumpNgn}/L
+              NEARBY FUEL STATIONS · PETROL ₦{locationIntel?.nationwideIntel?.energy?.petrolNgn ?? data.fuelRadar.verifiedPumpNgn}/L
             </span>
+            {locationIntel?.nationwideIntel?.energy && (
+              <span className="rounded bg-white/10 px-2 py-0.5 text-cyan-200">
+                🔥 12.5kg Cooking Gas: ~₦{locationIntel.nationwideIntel.energy.lpg12kgNgn.toLocaleString()} · 🚛 Diesel: ~₦{locationIntel.nationwideIntel.energy.dieselNgn.toLocaleString()}/L
+              </span>
+            )}
           </div>
           <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             {data.fuelRadar.stations.length === 0 ? (
@@ -351,6 +431,29 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
               ))
             )}
           </div>
+          {(() => {
+            const arb = getBorderStateArbitrage(data.location.state);
+            return (
+              <div className="rounded-lg border border-cyan-500/25 bg-cyan-950/20 p-2.5 space-y-1.5 font-mono text-[9px]">
+                <div className="font-bold text-cyan-300 uppercase">
+                  🧭 Border-State Energy Arbitrage (vs {arb.currentState})
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                  {arb.neighbors.map((nb) => (
+                    <div key={nb.state} className="rounded-md border border-white/10 bg-black/40 px-2 py-1.5 space-y-0.5">
+                      <div className="font-bold text-white">{nb.state}</div>
+                      <div className={nb.petrolDiff < 0 ? "text-emerald-300" : "text-amber-200"}>
+                        Petrol: ₦{nb.petrolNgn}/L ({nb.petrolDiff < 0 ? `${Math.abs(nb.petrolDiff)} cheaper` : `+₦${nb.petrolDiff}`})
+                      </div>
+                      <div className={nb.lpgDiff < 0 ? "text-emerald-300" : "text-slate-300"}>
+                        12.5kg Gas: ₦{nb.lpg12kgNgn.toLocaleString()} ({nb.lpgDiff < 0 ? `₦${Math.abs(nb.lpgDiff)} less` : `+₦${nb.lpgDiff}`})
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -377,6 +480,29 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
               ))
             )}
           </div>
+          {(() => {
+            const arb = getBorderStateArbitrage(data.location.state);
+            return (
+              <div className="rounded-lg border border-cyan-500/25 bg-cyan-950/20 p-2.5 space-y-1.5 font-mono text-[9px]">
+                <div className="font-bold text-cyan-300 uppercase">
+                  🧭 Border-State Energy Arbitrage (vs {arb.currentState})
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                  {arb.neighbors.map((nb) => (
+                    <div key={nb.state} className="rounded-md border border-white/10 bg-black/40 px-2 py-1.5 space-y-0.5">
+                      <div className="font-bold text-white">{nb.state}</div>
+                      <div className={nb.petrolDiff < 0 ? "text-emerald-300" : "text-amber-200"}>
+                        Petrol: ₦{nb.petrolNgn}/L ({nb.petrolDiff < 0 ? `${Math.abs(nb.petrolDiff)} cheaper` : `+₦${nb.petrolDiff}`})
+                      </div>
+                      <div className={nb.lpgDiff < 0 ? "text-emerald-300" : "text-slate-300"}>
+                        12.5kg Gas: ₦{nb.lpg12kgNgn.toLocaleString()} ({nb.lpgDiff < 0 ? `₦${Math.abs(nb.lpgDiff)} less` : `+₦${nb.lpgDiff}`})
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -429,6 +555,16 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
             </div>
           </div>
           <p className="font-sans text-xs text-slate-200">{data.roadSafety.summary}</p>
+          {locationIntel?.nationwideIntel && (
+            <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-white/10 font-mono text-[10px]">
+              <span className="rounded bg-cyan-500/15 px-2 py-0.5 text-cyan-200">
+                ✈️ {locationIntel.nationwideIntel.nearestAirport.code} ({locationIntel.nationwideIntel.nearestAirport.distKm}km): {locationIntel.nationwideIntel.nearestAirport.flightRisk}
+              </span>
+              <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-200">
+                🏦 Banks &amp; Gov: {locationIntel.nationwideIntel.civicSchedule.bankGovLabel}
+              </span>
+            </div>
+          )}
         </div>
       )}
     </section>
