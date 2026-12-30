@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "node scripts/prelaunch-test.mjs",
     "eval:ai": "node scripts/eval-ai-pa.mjs"
   },
   "dependencies": {

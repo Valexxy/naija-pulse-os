@@ -9,12 +9,8 @@ export default function GlobalLoading() {
         {/* Orbital Spatial Core + Kinetic Waveform */}
         <div className="flex items-center gap-4">
           <div className="relative flex h-14 w-14 shrink-0 items-center justify-center">
-            <span className="absolute inset-0 rounded-full border-2 border-emerald-400/30 border-t-emerald-400 animate-spin" />
-            <span
-              className="absolute inset-1.5 rounded-full border-2 border-cyan-400/25 border-b-fuchsia-400 animate-spin"
-              style={{ animationDirection: "reverse", animationDuration: "1.4s" }}
-            />
-            <span className="h-3.5 w-3.5 rounded-full bg-gradient-to-tr from-emerald-400 via-cyan-300 to-fuchsia-400 shadow-[0_0_16px_rgba(16,185,129,0.9)] animate-pulse" />
+            <span className="absolute inset-0 rounded-2xl bg-emerald-400/20 blur-md animate-pulse" />
+            <img src="/icon.svg" alt="Naija Pulse OS" className="relative h-14 w-14 rounded-2xl shadow-lg" />
           </div>
 
           <div className="min-w-0 flex-1 space-y-1">

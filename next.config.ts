@@ -13,7 +13,20 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   serverExternalPackages: ["node:sqlite"],
   experimental: {
-    optimizePackageImports: ["lucide-react", "motion", "canvas-confetti"],
+    optimizePackageImports: ["lucide-react", "motion", "canvas-confetti", "@phosphor-icons/react", "@tanstack/react-table"],
+  },
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "interest-cohort=()" },
+        ],
+      },
+    ];
   },
   turbopack: {
     root: __dirname,
