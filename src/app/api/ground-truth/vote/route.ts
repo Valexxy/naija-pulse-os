@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { currentHourBucket, makePseudonym } from "@/lib/geohash";
 import { ensurePresence, voteClaim } from "@/lib/presence-store";
 
@@ -11,6 +12,13 @@ import { ensurePresence, voteClaim } from "@/lib/presence-store";
  * weights its future claims more heavily.
  */
 export async function POST(req: Request) {
+  const rl = checkRateLimit(req, "gt-vote", 30, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { ok: false, error: `Rate limit exceeded. Try again in ${rl.retryAfterSec}s.` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
   try {
     const body = (await req.json()) as {
       claimId?: string;

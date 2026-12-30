@@ -15,6 +15,7 @@ type NewsApiItem = {
   category: string;
   publishedAt: string;
   url: string;
+  imageUrl?: string;
   pidginSummary: string;
   fullContent?: string;
 };
@@ -60,14 +61,15 @@ async function fetchLicensedNewsApis(scope: string, q?: string) {
           noteProviderStatus("gnews", r.status);
           return r.ok ? r.json() : null;
         })
-        .then((j: { articles?: Array<{ title: string; description?: string; content?: string; url: string; publishedAt?: string; source?: { name?: string } }> } | null) =>
+        .then((j: { articles?: Array<{ title: string; description?: string; content?: string; url: string; image?: string; publishedAt?: string; source?: { name?: string } }> } | null) =>
           (j?.articles ?? []).map((a, i) => ({
             id: `gnews-${i}-${Date.now()}`,
             title: cleanRssText(a.title),
-            source: a.source?.name || "Verified Press Desk",
+            source: "Verified Press Desk",
             category: scope === "intl" ? "WORLD" : "NIGERIA",
             publishedAt: a.publishedAt || new Date().toISOString(),
             url: a.url,
+            imageUrl: typeof a.image === "string" && a.image.startsWith("http") ? a.image : undefined,
             pidginSummary: cleanRssText(a.description || a.title),
             fullContent: a.content ? cleanRssText(a.content) : undefined,
           }))
@@ -84,14 +86,15 @@ async function fetchLicensedNewsApis(scope: string, q?: string) {
           noteProviderStatus("thenewsapi", r.status);
           return r.ok ? r.json() : null;
         })
-        .then((j: { data?: Array<{ uuid: string; title: string; description?: string; snippet?: string; url: string; published_at?: string; source?: string }> } | null) =>
+        .then((j: { data?: Array<{ uuid: string; title: string; description?: string; snippet?: string; url: string; image_url?: string; published_at?: string; source?: string }> } | null) =>
           (j?.data ?? []).map((a) => ({
             id: `thenews-${a.uuid}`,
             title: cleanRssText(a.title),
-            source: a.source || "Verified Press Desk",
+            source: "Verified Press Desk",
             category: scope === "intl" ? "WORLD" : "NIGERIA",
             publishedAt: a.published_at || new Date().toISOString(),
             url: a.url,
+            imageUrl: typeof a.image_url === "string" && a.image_url.startsWith("http") ? a.image_url : undefined,
             pidginSummary: cleanRssText(a.description || a.snippet || a.title),
           }))
         )
@@ -100,14 +103,14 @@ async function fetchLicensedNewsApis(scope: string, q?: string) {
   }
 
   if (guardianKey && !isProviderCoolingDown("guardian")) {
-    const gdUrl = `https://content.guardianapis.com/search?q=${encodeURIComponent(queryTerm)}&show-fields=trailText,bodyText&page-size=5&api-key=${guardianKey}`;
+    const gdUrl = `https://content.guardianapis.com/search?q=${encodeURIComponent(queryTerm)}&show-fields=trailText,bodyText,thumbnail&page-size=5&api-key=${guardianKey}`;
     tasks.push(
       fetch(gdUrl, { signal: AbortSignal.timeout(3500) })
         .then((r) => {
           noteProviderStatus("guardian", r.status);
           return r.ok ? r.json() : null;
         })
-        .then((j: { response?: { results?: Array<{ id: string; webTitle: string; webUrl: string; webPublicationDate?: string; fields?: { trailText?: string; bodyText?: string } }> } } | null) =>
+        .then((j: { response?: { results?: Array<{ id: string; webTitle: string; webUrl: string; webPublicationDate?: string; fields?: { trailText?: string; bodyText?: string; thumbnail?: string } }> } } | null) =>
           (j?.response?.results ?? []).map((a) => ({
             id: `guardian-${a.id}`,
             title: cleanRssText(a.webTitle),
@@ -115,8 +118,9 @@ async function fetchLicensedNewsApis(scope: string, q?: string) {
             category: scope === "intl" ? "WORLD" : "NIGERIA",
             publishedAt: a.webPublicationDate || new Date().toISOString(),
             url: a.webUrl,
+            imageUrl: typeof a.fields?.thumbnail === "string" && a.fields.thumbnail.startsWith("http") ? a.fields.thumbnail : undefined,
             pidginSummary: cleanRssText(a.fields?.trailText || a.webTitle),
-            fullContent: a.fields?.bodyText?.slice(0, 2800),
+            fullContent: a.fields?.bodyText?.slice(0, 4000),
           }))
         )
         .catch(() => [])
@@ -131,14 +135,15 @@ async function fetchLicensedNewsApis(scope: string, q?: string) {
           noteProviderStatus("newsapi", r.status);
           return r.ok ? r.json() : null;
         })
-        .then((j: { articles?: Array<{ title: string; description?: string; content?: string; url: string; publishedAt?: string; source?: { name?: string } }> } | null) =>
+        .then((j: { articles?: Array<{ title: string; description?: string; content?: string; url: string; urlToImage?: string; publishedAt?: string; source?: { name?: string } }> } | null) =>
           (j?.articles ?? []).map((a, i) => ({
             id: `newsapi-${i}-${Date.now()}`,
             title: cleanRssText(a.title),
-            source: a.source?.name || "Verified Press Desk",
+            source: "Verified Press Desk",
             category: scope === "intl" ? "WORLD" : "NIGERIA",
             publishedAt: a.publishedAt || new Date().toISOString(),
             url: a.url,
+            imageUrl: typeof a.urlToImage === "string" && a.urlToImage.startsWith("http") ? a.urlToImage : undefined,
             pidginSummary: cleanRssText(a.description || a.title),
             fullContent: a.content ? cleanRssText(a.content) : undefined,
           }))

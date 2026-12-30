@@ -2,12 +2,52 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
+function isPrivateOrBlockedHost(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return true;
+    if (parsed.username || parsed.password) return true;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (!host) return true;
+    if (
+      host === "localhost" ||
+      host.endsWith(".localhost") ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host === "::1" ||
+      host.startsWith("fe80:") ||
+      host.startsWith("fc") ||
+      host.startsWith("fd")
+    ) {
+      return true;
+    }
+    const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ipv4) {
+      const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+      if (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 100 && b >= 64 && b <= 127)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const targetUrl = (searchParams.get("url") ?? "").trim();
 
-  if (!targetUrl || (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://"))) {
-    return NextResponse.json({ error: "Invalid stream URL" }, { status: 400 });
+  if (!targetUrl || isPrivateOrBlockedHost(targetUrl)) {
+    return NextResponse.json({ error: "Invalid or blocked stream URL" }, { status: 400 });
   }
 
   const connectCtrl = new AbortController();
@@ -26,6 +66,10 @@ export async function GET(req: NextRequest) {
       headers: reqHeaders,
     });
     clearTimeout(connectTimer);
+
+    if (upstream.url && isPrivateOrBlockedHost(upstream.url)) {
+      return NextResponse.json({ error: "Blocked redirect target" }, { status: 403 });
+    }
 
     if (!upstream.ok || !upstream.body) {
       return NextResponse.json(

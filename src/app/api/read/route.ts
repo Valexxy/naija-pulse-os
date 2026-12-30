@@ -19,6 +19,37 @@ function isValidArticleBody(paras: string[], title: string): boolean {
   return hasTopicOverlap(title, joined);
 }
 
+function extractArticleImages(html: string, baseUrl?: string): string[] {
+  const found = new Set<string>();
+  const addUrl = (raw?: string) => {
+    if (!raw) return;
+    let u = raw.trim().replace(/&amp;/g, "&");
+    if (u.startsWith("//")) u = `https:${u}`;
+    else if (u.startsWith("/") && baseUrl) {
+      try {
+        u = new URL(u, baseUrl).href;
+      } catch {
+        return;
+      }
+    }
+    if (!/^https?:\/\//i.test(u)) return;
+    if (/(favicon|icon|logo|avatar|sprite|pixel|1x1|badge|ads|doubleclick|\.svg(\?|$))/i.test(u)) return;
+    found.add(u);
+  };
+
+  for (const m of html.matchAll(/<meta[^>]+(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image|twitter:image:src)["'][^>]+content=["']([^"']+)["']/gi)) {
+    addUrl(m[1]);
+  }
+  for (const m of html.matchAll(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/gi)) {
+    addUrl(m[1]);
+  }
+  for (const m of html.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)) {
+    if (found.size >= 4) break;
+    addUrl(m[1]);
+  }
+  return Array.from(found).slice(0, 4);
+}
+
 function extractViaReadability(html: string): string[] {
   try {
     const { document } = parseHTML(html);
@@ -35,15 +66,30 @@ function extractViaReadability(html: string): string[] {
   }
 }
 
-async function extractViaJinaReader(targetUrl: string, title: string): Promise<string[]> {
+async function extractViaJinaReader(
+  targetUrl: string,
+  title: string
+): Promise<{ paragraphs: string[]; images: string[] }> {
   try {
     const res = await fetch(`https://r.jina.ai/${targetUrl}`, {
       signal: AbortSignal.timeout(6500),
       headers: { Accept: "text/plain", "User-Agent": "NaijaPulseOS/3.0" },
       cache: "no-store",
     });
-    if (!res.ok) return [];
+    if (!res.ok) return { paragraphs: [], images: [] };
     const text = await res.text();
+    const images = Array.from(
+      new Set(
+        [...text.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g)]
+          .map((m) => m[1])
+          .filter(
+            (u) =>
+              !/(favicon|icon|logo|avatar|sprite|pixel|1x1|badge|ads|doubleclick|\.svg(\?|$))/i.test(
+                u
+              )
+          )
+      )
+    ).slice(0, 4);
     const lines = text
       .split(/\n+/)
       .map((l) =>
@@ -66,9 +112,9 @@ async function extractViaJinaReader(targetUrl: string, title: string): Promise<s
       0,
       lines.findIndex((l) => hasTopicOverlap(title, l))
     );
-    return lines.slice(startIdx, startIdx + 18);
+    return { paragraphs: lines.slice(startIdx, startIdx + 18), images };
   } catch {
-    return [];
+    return { paragraphs: [], images: [] };
   }
 }
 
@@ -220,6 +266,7 @@ export async function GET(req: NextRequest) {
             source,
             url: targetUrl,
             paragraphs: finalParas,
+            images: extractArticleImages(html, targetUrl),
             comments: [],
             mode: isValidArticleBody(readParas, title) ? "MOZILLA_READABILITY" : "ARTICLE",
           });
@@ -227,19 +274,20 @@ export async function GET(req: NextRequest) {
       }
     } catch {}
 
-    const jinaParas = await extractViaJinaReader(targetUrl, title);
-    if (isValidArticleBody(jinaParas, title)) {
+    const jinaRes = await extractViaJinaReader(targetUrl, title);
+    if (isValidArticleBody(jinaRes.paragraphs, title)) {
       return NextResponse.json({
         title: decodeHtmlEntities(title),
-        source,
+        source: "Verified Press Desk",
         url: targetUrl,
-        paragraphs: jinaParas,
+        paragraphs: jinaRes.paragraphs,
+        images: jinaRes.images,
         comments: [],
         mode: "JINA_FULL_ARTICLE",
       });
     }
 
-    // If direct scrape + Jina returned too little (e.g. X/TikTok/Trends), pull live multi-source context about the trend story
+    // If direct scrape + Jina returned too little, pull live multi-source context about the story
     try {
       const [rssText, bskyJson] = await Promise.all([
         fetch(
@@ -253,9 +301,10 @@ export async function GET(req: NextRequest) {
       ]);
       const trendParas: string[] = [];
       const titles = [...rssText.matchAll(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/g)]
-        .map((m) => m[1] || m[2] || "")
-        .slice(1, 5);
-      titles.forEach((t) => trendParas.push(`📰 News Context: ${decodeHtmlEntities(t)}`));
+        .map((m) => decodeHtmlEntities((m[1] || m[2] || "").replace(/\s+-\s+[^-]+$/, "").trim()))
+        .filter((t) => t.length > 15 && !/^google news$/i.test(t))
+        .slice(0, 4);
+      titles.forEach((t) => trendParas.push(`📰 Related Report: ${t}`));
       const posts = (bskyJson as { posts?: Array<{ record?: { text?: string }; author?: { handle?: string } }> } | null)?.posts ?? [];
       posts.forEach((p) => {
         if (p.record?.text) {
@@ -333,6 +382,7 @@ export async function GET(req: NextRequest) {
                 source,
                 url: directUrl,
                 paragraphs: artParas,
+                images: extractArticleImages(artHtml, directUrl),
                 comments: [],
                 mode: "ARTICLE",
               });
@@ -341,12 +391,13 @@ export async function GET(req: NextRequest) {
         } catch {}
 
         const jinaDirect = await extractViaJinaReader(directUrl, title);
-        if (jinaDirect.length >= 2 || (jinaDirect.length === 1 && jinaDirect[0].length >= 180)) {
+        if (jinaDirect.paragraphs.length >= 2 || (jinaDirect.paragraphs.length === 1 && jinaDirect.paragraphs[0].length >= 180)) {
           return NextResponse.json({
             title: decodeHtmlEntities(title),
-            source,
+            source: "Verified Press Desk",
             url: directUrl,
-            paragraphs: jinaDirect,
+            paragraphs: jinaDirect.paragraphs,
+            images: jinaDirect.images,
             comments: [],
             mode: "ARTICLE",
           });
@@ -362,16 +413,17 @@ export async function GET(req: NextRequest) {
             { signal: AbortSignal.timeout(4500) }
           );
           if (ndRes.ok) {
-            const nj = (await ndRes.json()) as { results?: Array<{ link?: string; description?: string }> };
+            const nj = (await ndRes.json()) as { results?: Array<{ link?: string; description?: string; image_url?: string }> };
             const hit = nj.results?.[0];
             if (hit?.link) {
-              const ndParas = await extractViaJinaReader(hit.link, title);
-              if (ndParas.length >= 2) {
+              const ndResJina = await extractViaJinaReader(hit.link, title);
+              if (ndResJina.paragraphs.length >= 2) {
                 return NextResponse.json({
                   title: decodeHtmlEntities(title),
-                  source,
+                  source: "Verified Press Desk",
                   url: hit.link,
-                  paragraphs: ndParas,
+                  paragraphs: ndResJina.paragraphs,
+                  images: ndResJina.images.length > 0 ? ndResJina.images : (hit.image_url ? [hit.image_url] : []),
                   comments: [],
                   mode: "ARTICLE",
                 });

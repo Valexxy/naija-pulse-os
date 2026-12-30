@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import * as turf from "@turf/turf";
 import { latLngToCell, gridDisk } from "h3-js";
 import { getIntelDb } from "@/lib/intel-db";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { getClaims } from "@/lib/presence-store";
 
 /**
@@ -79,22 +80,38 @@ export async function GET(req: Request) {
   }> = [...baseClaims];
   const activeSources = ["Coordinate Field Telemetry", "H3 Spatial Grid", "Road Sensor"];
 
+  const votedById = new Map(getClaims().map((c) => [c.id, c]));
+
   // Add live coordinate-locked Weather & Road Sensor truth for the exact GPS point
   if (wxRes.status === "fulfilled" && wxRes.value?.current) {
     const temp = Math.round(Number(wxRes.value.current.temperature_2m ?? 26));
     const rainNow = Number(wxRes.value.current.rain ?? 0);
     const wind = Math.round(Number(wxRes.value.current.wind_speed_10m ?? 6));
     const roadLabel = snappedRoad ? `${snappedRoad}, ${town}` : `${town}${state ? `, ${state}` : ""}`;
+    const sensorId = `coord-wx-${town.toLowerCase().replace(/\W/g, "")}`;
+    const obsIso = wxRes.value.current.time
+      ? (wxRes.value.current.time.endsWith("Z") ? wxRes.value.current.time : `${wxRes.value.current.time}Z`)
+      : "";
+    const obsMs = obsIso ? Date.parse(obsIso) : NaN;
+    const sensorAgeMins = Number.isFinite(obsMs)
+      ? Math.max(1, Math.round((Date.now() - obsMs) / 60_000))
+      : 2;
+    const voted = votedById.get(sensorId);
+    const confirmations = voted?.confirmations ?? 1;
+    const denials = voted?.denials ?? 0;
+    const totalVotes = confirmations + denials;
+    const confidence =
+      totalVotes > 0 ? Math.round((confirmations / totalVotes) * 100) / 100 : 0.92;
     multiSourceClaims.push({
-      id: `coord-wx-${town.toLowerCase().replace(/\W/g, "")}`,
+      id: sensorId,
       town,
       text: `📍 Coordinate Sensor (${roadLabel}): ${temp}°C, ${rainNow > 0 ? `Rain ${rainNow}mm` : "Dry surface"}, Wind ${wind} km/h.`,
       category: rainNow > 0 ? "safety" : "road",
-      firstSeenMinsAgo: 1,
-      confirmations: 5,
-      denials: 0,
-      confidence: 0.96,
-      status: "verified",
+      firstSeenMinsAgo: sensorAgeMins,
+      confirmations,
+      denials,
+      confidence,
+      status: denials > confirmations ? "disputed" : "verified",
       h3Cell: userH3 ?? undefined,
       distanceKm: 0,
       spatialMatch: "SAME_HEX",
@@ -132,9 +149,15 @@ export async function GET(req: Request) {
           : rHex && neighborDisk.has(rHex)
             ? "ADJACENT_HEX"
             : "CITY";
-      const baseConf = spatialMatch === "SAME_HEX" ? 0.94 : spatialMatch === "ADJACENT_HEX" ? 0.86 : 0.74;
+      const rowId = row.id || `gt-${row.ts}`;
+      const voted = votedById.get(rowId);
+      const confirmations = voted?.confirmations ?? 1;
+      const denials = voted?.denials ?? 0;
+      const voteRatio = confirmations + denials > 0 ? confirmations / (confirmations + denials) : 0.75;
+      const spatialWeight = spatialMatch === "SAME_HEX" ? 0.92 : spatialMatch === "ADJACENT_HEX" ? 0.84 : 0.72;
+      const realConf = Math.round((voteRatio * 0.6 + spatialWeight * 0.4) * 100) / 100;
       multiSourceClaims.unshift({
-        id: row.id || `gt-${row.ts}`,
+        id: rowId,
         town: row.town || town,
         text: `[${row.kind}] ${row.message}`,
         category: /TRAFFIC|CLEAR|ROAD/i.test(row.kind)
@@ -144,11 +167,16 @@ export async function GET(req: Request) {
             : /SECURITY|FLOOD/i.test(row.kind)
               ? "safety"
               : "event",
-        firstSeenMinsAgo: Math.max(1, Math.round((Date.now() - row.ts) / 60_000)),
-        confirmations: spatialMatch === "SAME_HEX" ? 5 : 3,
-        denials: 0,
-        confidence: baseConf,
-        status: spatialMatch === "SAME_HEX" ? "verified" : "likely",
+        firstSeenMinsAgo: (() => {
+          const tsNum = typeof row.ts === "number" ? row.ts : Date.parse(String(row.ts || ""));
+          return Number.isFinite(tsNum) && tsNum > 0
+            ? Math.max(1, Math.round((Date.now() - tsNum) / 60_000))
+            : 5;
+        })(),
+        confirmations,
+        denials,
+        confidence: realConf,
+        status: denials > confirmations ? "disputed" : confirmations >= 2 ? "verified" : "likely",
         h3Cell: rHex,
         distanceKm: distKm,
         spatialMatch,
@@ -258,6 +286,13 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit(req, "gt-claims", 15, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { ok: false, error: `Rate limit exceeded. Try again in ${rl.retryAfterSec}s.` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
   try {
     const body = (await req.json()) as {
       text?: string;
