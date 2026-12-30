@@ -1,11 +1,36 @@
 import { LANG_LABELS } from "./naija-i18n";
 import type { LangMode } from "./types";
 
+let activeAudio: HTMLAudioElement | null = null;
+let activeObjectUrl: string | null = null;
+let ttsGeneration = 0;
+
+// Tiny 44-byte silent WAV to unlock the Audio element synchronously during user click
+const SILENT_WAV =
+  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
 export function stopSpeaking(): void {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  if (typeof window === "undefined") return;
+  ttsGeneration += 1;
   try {
-    window.speechSynthesis.cancel();
+    if (activeAudio) {
+      activeAudio.onended = null;
+      activeAudio.onerror = null;
+      activeAudio.pause();
+      activeAudio.removeAttribute("src");
+      activeAudio.load();
+      activeAudio = null;
+    }
+    if (activeObjectUrl) {
+      URL.revokeObjectURL(activeObjectUrl);
+      activeObjectUrl = null;
+    }
   } catch {}
+  if ("speechSynthesis" in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
+  }
 }
 
 function normalizeForSpeech(text: string, hasNativeVoice: boolean): string {
@@ -13,6 +38,8 @@ function normalizeForSpeech(text: string, hasNativeVoice: boolean): string {
     .replace(/[#*_`>~]/g, " ")
     .replace(/https?:\/\/\S+/g, "")
     .replace(/₦/g, " Naira ")
+    .replace(/\bWAT\b/g, "West Africa Time")
+    .replace(/\bLGA\b/g, "Local Government Area")
     .replace(/°C/g, " degrees ")
     .replace(/km\/h/gi, " kilometers per hour ")
     .replace(/\s+/g, " ")
@@ -33,14 +60,8 @@ function normalizeForSpeech(text: string, hasNativeVoice: boolean): string {
   return clean;
 }
 
-export function speakAloud(
-  rawText: string,
-  lang: LangMode = "EN",
-  onEnd?: () => void
-): boolean {
+function speakBrowserFallback(rawText: string, lang: LangMode, onEnd?: () => void): boolean {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return false;
-  if (!rawText.trim()) return false;
-
   try {
     window.speechSynthesis.cancel();
     const targetBcp = LANG_LABELS[lang]?.bcp47 || "en-NG";
@@ -69,4 +90,52 @@ export function speakAloud(
   } catch {
     return false;
   }
+}
+
+export function speakAloud(
+  rawText: string,
+  lang: LangMode = "EN",
+  onEnd?: () => void,
+  voice: "ezinne" | "abeo" = "ezinne"
+): boolean {
+  if (typeof window === "undefined") return false;
+  const trimmed = rawText.trim();
+  if (!trimmed) return false;
+
+  stopSpeaking();
+  const myGen = ttsGeneration;
+
+  // Create & unlock Audio element synchronously inside the user-click gesture
+  const audio = new Audio(SILENT_WAV);
+  audio.volume = 1.0;
+  activeAudio = audio;
+  void audio.play().catch(() => {});
+
+  const url = `/api/tts?voice=${voice}&text=${encodeURIComponent(trimmed.slice(0, 650))}`;
+  fetch(url)
+    .then(async (res) => {
+      if (!res.ok) throw new Error("TTS HTTP error");
+      const blob = await res.blob();
+      if (myGen !== ttsGeneration || activeAudio !== audio) return;
+      const objUrl = URL.createObjectURL(blob);
+      activeObjectUrl = objUrl;
+      audio.src = objUrl;
+      audio.onended = () => {
+        if (myGen === ttsGeneration) stopSpeaking();
+        onEnd?.();
+      };
+      audio.onerror = () => {
+        if (myGen !== ttsGeneration) return;
+        stopSpeaking();
+        if (!speakBrowserFallback(trimmed, lang, onEnd)) onEnd?.();
+      };
+      await audio.play();
+    })
+    .catch(() => {
+      if (myGen !== ttsGeneration) return;
+      stopSpeaking();
+      if (!speakBrowserFallback(trimmed, lang, onEnd)) onEnd?.();
+    });
+
+  return true;
 }
