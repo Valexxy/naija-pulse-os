@@ -1,5 +1,7 @@
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
+import { getIntelDb } from "@/lib/intel-db";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   findUserByUsernameAsync,
   sanitizeUser,
@@ -40,6 +42,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const rl = checkRateLimit(req, "auth", 18, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Too many requests. Try again in ${rl.retryAfterSec}s.` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
   try {
     const body = (await req.json()) as {
       action?: "login" | "register" | "continue" | "sync" | "logout";
@@ -190,4 +199,19 @@ export async function POST(req: NextRequest) {
     const msg = err instanceof Error ? err.message : "Auth request failed";
     return NextResponse.json({ error: msg }, { status: 400 });
   }
+}
+
+export async function DELETE(req: NextRequest) {
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  const verified = token ? await verifySessionToken(token) : null;
+  if (!verified) {
+    return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  }
+  try {
+    const db = getIntelDb();
+    db.prepare("DELETE FROM users WHERE lower(username) = lower(?)").run(verified.username);
+  } catch {}
+  const res = NextResponse.json({ ok: true, deleted: true });
+  res.cookies.delete(SESSION_COOKIE);
+  return res;
 }
