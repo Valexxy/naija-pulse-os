@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import NextTopLoader from "nextjs-toploader";
+import { OfflineSyncMount } from "@/components/OfflineSyncMount";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -47,6 +49,8 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
       <body className="min-h-full bg-telemetry-grid font-sans text-slate-100 touch-manipulation selection:bg-emerald-500/30 selection:text-emerald-200">
+        <NextTopLoader color="#10b981" height={3} showSpinner={true} shadow="0 0 12px #10b981,0 0 6px #22d3ee" />
+        <OfflineSyncMount />
         {children}
       </body>
     </html>

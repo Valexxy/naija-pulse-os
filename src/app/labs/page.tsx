@@ -71,9 +71,17 @@ export default function LabsStudioPage() {
               </p>
             </div>
           </div>
-          <span className="rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-3 py-1 font-mono text-[10px] font-bold text-fuchsia-200">
-            SECONDARY LABS MODULE
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/partners"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-mono text-xs font-bold text-emerald-200 hover:bg-emerald-500/30 transition"
+            >
+              🏛️ Grants &amp; Partners Portal
+            </Link>
+            <span className="rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-3 py-1 font-mono text-[10px] font-bold text-fuchsia-200">
+              SECONDARY LABS MODULE
+            </span>
+          </div>
         </header>
 
         {/* 1. XP Arcade & Leaderboards */}
