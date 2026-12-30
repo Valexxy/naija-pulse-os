@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { motion, useScroll, useSpring } from "motion/react";
 import NumberFlow from "@number-flow/react";
 import { SmartTooltip } from "./ui/SmartTooltip";
@@ -45,6 +45,12 @@ import { pulseBus } from "@/lib/pulse-event-bus";
 import { NIGERIA_STATES_LGAS } from "@/lib/nigeria-states-lgas";
 import { AreaChampionsTicker } from "./AreaChampionsTicker";
 import { GenZQuickDock } from "./GenZQuickDock";
+import {
+  flushOfflineOutbox,
+  getMobileNetworkProfile,
+  subscribeBatterySaver,
+  syncAppBadge,
+} from "@/lib/mobile-device-engine";
 import { PwaInstallBanner } from "./PwaInstallBanner";
 import { CommodityPriceTracker } from "./CommodityPriceTracker";
 import { ProverbRefresh } from "./ProverbRefresh";
@@ -55,7 +61,6 @@ import { CommandPalette } from "./CommandPalette";
 import { ThemeStudioPopover, type DisplayModeId } from "./ThemeStudioPopover";
 import { AgenticPaGreetingAndPlanner } from "./AgenticPaGreetingAndPlanner";
 import confetti from "canvas-confetti";
-import { DailyFacts } from "./DailyFacts";
 import { EmergencyAndMemoryHub } from "./EmergencyAndMemoryHub";
 import { GroundTruthBoard } from "./GroundTruthBoard";
 const BentoSkeleton = () => (
@@ -80,14 +85,11 @@ import { buildDailyVibeCard } from "@/lib/viral-nigeria-greetings";
 import { getActiveReligiousAndCulturalSeason } from "@/lib/religious-seasons";
 import { NaijaViralCoordinateHub } from "./NaijaViralCoordinateHub";
 import { CulturalHarmonyCard } from "./CulturalHarmonyCard";
-import { HomeVillageBridgeCard } from "./HomeVillageBridgeCard";
 import { LocationTourGuideBanner } from "./LocationTourGuideBanner";
 import { NodeInspectorDrawer } from "./NodeInspectorDrawer";
 import { StateShowcaseHub } from "./StateShowcaseHub";
 import { StateAskEngine } from "./StateAskEngine";
-import { PartnerImpactStrip } from "./PartnerImpactStrip";
 import { WeatherIntelModal } from "./WeatherIntelModal";
-import { LgaProjectTracker } from "./LgaProjectTracker";
 import { FlyInCard, JumpTile, RotatingIcon } from "./ui/GenZMotionPrimitives";
 import { getTailoredWelcomeAndMotivation, loadIntelligenceBank, recordBankActivity, recordInteraction, toggleAlertTopic, type AlertTopicKey } from "@/lib/intelligence-bank";
 import { evaluateNigerianDailyIntelligence, type DailyLifeInsight } from "@/lib/daily-life-intelligence";
@@ -113,6 +115,22 @@ export function NaijaPulseDashboard({
   initialSnapshot: PulseSnapshot;
 }) {
   const [activeDeck, setActiveDeck] = useState<"ALL" | "PA" | "NEWS" | "MARKET" | "MEDIA" | "LOCAL" | "SOS">("ALL");
+  const touchStartRef = useRef<{ x: number; y: number; scrollY: number } | null>(null);
+
+  useEffect(() => {
+    const onSwitchPillar = (e: Event) => {
+      const detail = (e as CustomEvent<{ deck?: "ALL" | "PA" | "NEWS" | "MARKET" | "MEDIA" | "LOCAL" | "SOS"; selector?: string }>).detail;
+      if (!detail?.deck) return;
+      setActiveDeck(detail.deck);
+      if (detail.selector && detail.selector !== "all-pillars") {
+        setTimeout(() => {
+          document.querySelector(detail.selector!)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 70);
+      }
+    };
+    window.addEventListener("np:switch-pillar", onSwitchPillar);
+    return () => window.removeEventListener("np:switch-pillar", onSwitchPillar);
+  }, []);
   const [isOnline, setIsOnline] = useState(true);
   const [sfxOn, setSfxOn] = useState(true);
   const { scrollYProgress } = useScroll();
@@ -282,6 +300,38 @@ export function NaijaPulseDashboard({
     deviceInfo,
     feedRotate,
   } = useUI();
+
+  // Mobile Device-First Integrations: Data-Saver, Battery Ultra-Saver, App Badge & Offline Outbox Sync
+  useEffect(() => {
+    const net = getMobileNetworkProfile();
+    if (net.shouldConserveData) {
+      setDataSaver(true);
+    }
+    const unsubBattery = subscribeBatterySaver(({ lowBattery }) => {
+      if (lowBattery) {
+        setDisplayMode("DARK");
+        setDataSaver(true);
+        toast.info("Battery <= 20%: OLED Ultra-Saver active");
+      }
+    });
+    const onOnlineSync = async () => {
+      const count = await flushOfflineOutbox();
+      if (count > 0) {
+        toast.success(`Synced ${count} offline action${count > 1 ? "s" : ""} back to Naija Pulse OS`);
+      }
+    };
+    window.addEventListener("online", onOnlineSync);
+    void onOnlineSync();
+    return () => {
+      unsubBattery();
+      window.removeEventListener("online", onOnlineSync);
+    };
+  }, [setDataSaver]);
+
+  const unreadBadgeCount = notifItems.filter((n) => !n.read).length;
+  useEffect(() => {
+    syncAppBadge(unreadBadgeCount);
+  }, [unreadBadgeCount]);
 
   const {
     activeAgent,
@@ -535,19 +585,27 @@ export function NaijaPulseDashboard({
         style={{ scaleX: smoothScroll }}
         className="fixed top-0 left-0 right-0 z-50 h-[2.5px] origin-left bg-gradient-to-r from-emerald-400 via-cyan-400 to-fuchsia-400 pointer-events-none"
       />
-      {/* Spatial OS Dynamic Header */}
-      <header className="magic-border-beam sticky top-2 z-30 mx-auto mb-5 max-w-7xl rounded-2xl border border-white/10 bg-zinc-950/75 px-4 py-2.5 backdrop-blur-2xl shadow-[0_16px_48px_-12px_rgba(0,0,0,0.75)]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <RotatingIcon className="h-9 w-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 shadow-inner">
-              <Radio className="h-4 w-4" />
-            </RotatingIcon>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-sans text-sm font-bold tracking-tight text-white">
+      {/* Spatial OS 2026 3-Tier Command Header */}
+      <motion.header
+        initial={{ opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ type: "spring", stiffness: 260, damping: 24 }}
+        className="magic-border-beam relative sm:sticky sm:top-2 z-30 mx-auto mb-5 max-w-7xl rounded-2xl border border-white/12 bg-zinc-950/85 px-3 py-2.5 sm:px-4 backdrop-blur-2xl shadow-[0_16px_48px_-12px_rgba(0,0,0,0.78)] space-y-2"
+      >
+        {/* Row 1: Brand + Clock (Left) & Core Pillars (Right) */}
+        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src="/icon.svg"
+              alt="Naija Pulse OS"
+              className="h-9 w-9 shrink-0 rounded-xl shadow-[0_0_16px_rgba(16,185,129,0.45)]"
+            />
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-sans text-sm font-extrabold tracking-tight text-white whitespace-nowrap">
                   Naija Pulse OS
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
                   <motion.span
                     animate={{ scale: [1, 1.4, 1], opacity: [0.7, 1, 0.7] }}
                     transition={{ duration: 1.8, repeat: Infinity }}
@@ -556,7 +614,7 @@ export function NaijaPulseDashboard({
                   {sseConnected ? "Live" : "Sync"}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 font-mono text-xs text-zinc-300 tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-zinc-300 tabular-nums">
                 {(() => {
                   const [hh = 0, mm = 0, ss = 0] = lagosClock.split(":").map((n) => parseInt(n, 10) || 0);
                   const dateLabel = new Date().toLocaleDateString("en-NG", {
@@ -566,33 +624,42 @@ export function NaijaPulseDashboard({
                     timeZone: "Africa/Lagos",
                   });
                   return (
-                    <span className="inline-flex items-center font-bold text-emerald-300">
-                      <NumberFlow value={hh} format={{ minimumIntegerDigits: 2 }} />:
-                      <NumberFlow value={mm} format={{ minimumIntegerDigits: 2 }} />:
-                      <NumberFlow value={ss} format={{ minimumIntegerDigits: 2 }} />
-                      <span className="ml-1 text-zinc-400 font-normal">WAT · {dateLabel}</span>
-                    </span>
+                    <>
+                      <span className="inline-flex flex-nowrap items-center whitespace-nowrap font-bold text-emerald-300">
+                        <NumberFlow value={hh} format={{ minimumIntegerDigits: 2 }} />
+                        <span>:</span>
+                        <NumberFlow value={mm} format={{ minimumIntegerDigits: 2 }} />
+                        <span>:</span>
+                        <NumberFlow value={ss} format={{ minimumIntegerDigits: 2 }} />
+                        <span className="ml-1 text-emerald-400/80 font-semibold">WAT</span>
+                      </span>
+                      <span className="text-zinc-500">·</span>
+                      <span className="whitespace-nowrap text-zinc-300">{dateLabel}</span>
+                    </>
                   );
                 })()}
-                <span>·</span>
-                <span><NumberFlow value={watchers} /> online</span>
+                <span className="text-zinc-500">·</span>
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-cyan-300 font-semibold">
+                  <NumberFlow value={watchers} />
+                  <span>online</span>
+                </span>
               </div>
             </div>
           </div>
 
-          {/* Spatial OS Core 7 Pillars + Labs Link */}
+          {/* Spatial OS Core Pillars + Labs */}
           <nav
             aria-label="Spatial OS Core Pillars"
-            className="order-3 flex w-full flex-wrap items-center gap-1 border-t border-white/10 pt-2 font-sans text-xs font-medium xl:order-none xl:w-auto xl:border-0 xl:pt-0"
+            className="flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1 font-sans text-xs font-medium"
           >
             {([
-              { id: "ALL", label: "All Pillars" },
-              { id: "PA", label: "1. AI Twin" },
-              { id: "NEWS", label: "2. News" },
-              { id: "MARKET", label: "3. Market" },
-              { id: "MEDIA", label: "4. Media" },
-              { id: "LOCAL", label: "5. Local" },
-              { id: "SOS", label: "6. SOS" },
+              { id: "ALL", label: "All Pillars", selector: "" },
+              { id: "PA", label: "1. AI Twin", selector: "#sec-pa" },
+              { id: "NEWS", label: "2. News", selector: "#sec-news" },
+              { id: "MARKET", label: "3. Market", selector: "#sec-market" },
+              { id: "MEDIA", label: "4. Media", selector: "#sec-media" },
+              { id: "LOCAL", label: "5. Local", selector: "#sec-local" },
+              { id: "SOS", label: "6. SOS", selector: "#sec-sos" },
             ] as const).map((deck) => {
               const active = activeDeck === deck.id;
               return (
@@ -603,7 +670,15 @@ export function NaijaPulseDashboard({
                     playUiSwitch();
                     setActiveDeck(deck.id);
                     recordBankActivity({ deck: deck.id, topic: deck.label });
-                    window.scrollTo({ top: 0, behavior: "smooth" });
+                    if (!deck.selector) {
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    } else {
+                      setTimeout(() => {
+                        document
+                          .querySelector(deck.selector)
+                          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }, 60);
+                    }
                   }}
                   className={`relative shrink-0 rounded-full px-2.5 py-1 transition-colors ${
                     active ? "text-zinc-950 font-semibold" : "text-zinc-400 hover:text-white"
@@ -627,7 +702,10 @@ export function NaijaPulseDashboard({
               ✨ Labs &amp; Studio
             </Link>
           </nav>
+        </div>
 
+        {/* Row 2: Location Lock & Utility Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <SmartTooltip content="Click to switch Nigerian State, LGA, or Town">
               <button
@@ -746,6 +824,37 @@ export function NaijaPulseDashboard({
               </Link>
             </SmartTooltip>
 
+            <SmartTooltip content="Pre-cache current local news, market prices & emergency intel for offline use">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    if (typeof caches !== "undefined") {
+                      const cache = await caches.open("naija-pulse-offline-v1");
+                      const urls = [
+                        "/offline",
+                        "/api/pulse",
+                        "/api/commodity-prices",
+                        `/api/news?state=${encodeURIComponent(locationIntel?.state || "Nigeria")}&limit=6`,
+                        ...(locationIntel?.lat != null && locationIntel?.lng != null
+                          ? [`/api/location-intel?lat=${locationIntel.lat}&lng=${locationIntel.lng}`]
+                          : []),
+                      ];
+                      await Promise.allSettled(urls.map((u) => cache.add(u)));
+                    }
+                    toast.success("Saved for Offline Access", {
+                      description: "Local intel, market prices & emergency numbers cached.",
+                    });
+                  } catch {
+                    toast.error("Offline cache unavailable in this browser");
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 font-mono text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/20 transition"
+              >
+                <span>Save Offline</span>
+              </button>
+            </SmartTooltip>
+
             <SmartTooltip content={sfxOn ? "Mute UI sound effects" : "Enable tactile UI sounds"}>
               <button
                 type="button"
@@ -844,9 +953,40 @@ export function NaijaPulseDashboard({
             </button>
           </div>
         </div>
-      </header>
+      </motion.header>
 
-      <main className="relative z-10 mx-auto w-full max-w-7xl min-w-0 space-y-6 pb-24">
+      <main
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          if (t) touchStartRef.current = { x: t.clientX, y: t.clientY, scrollY: window.scrollY };
+        }}
+        onTouchEnd={(e) => {
+          const start = touchStartRef.current;
+          const t = e.changedTouches[0];
+          touchStartRef.current = null;
+          if (!start || !t) return;
+          const dx = t.clientX - start.x;
+          const dy = t.clientY - start.y;
+          // Pull-to-refresh when at top of page
+          if (start.scrollY <= 5 && dy > 110 && Math.abs(dx) < 60) {
+            if (navigator.vibrate) navigator.vibrate(15);
+            toast.info("Refreshing local coordinate telemetry...");
+            void handleDetectGps();
+            return;
+          }
+          // Horizontal swipe between pillars
+          if (Math.abs(dx) > 85 && Math.abs(dy) < 45) {
+            const order: Array<typeof activeDeck> = ["ALL", "PA", "NEWS", "MARKET", "MEDIA", "LOCAL", "SOS"];
+            const idx = order.indexOf(activeDeck);
+            const nextIdx = dx < 0 ? Math.min(order.length - 1, idx + 1) : Math.max(0, idx - 1);
+            if (nextIdx !== idx) {
+              if (navigator.vibrate) navigator.vibrate(10);
+              setActiveDeck(order[nextIdx]);
+            }
+          }
+        }}
+        className="relative z-10 mx-auto w-full max-w-7xl min-w-0 space-y-6 pb-4"
+      >
         <PwaInstallBanner />
 
         {/* BOLD TOP GREETING, BRIEF EXPLANATION & iOS QUICK GUIDE */}
@@ -878,19 +1018,20 @@ export function NaijaPulseDashboard({
           return (
         <FlyInCard>
         <section className="bento-card liquid-shimmer border-emerald-500/35 bg-gradient-to-br from-slate-950/90 via-[#08192d]/90 to-emerald-950/35 p-4 sm:p-5 space-y-3.5">
+          {/* Tier 1: Greetings & Primary Actions First (Before All Pillars) */}
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-2 max-w-3xl">
+            <div className="space-y-1.5 min-w-[240px] flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-sans text-xl sm:text-3xl font-extrabold tracking-tight text-white text-balance">
-                    {vibe.localGreeting}
-                    {(headerUser || activeTownName) && (
-                      <>
-                        {" "}
-                        <span className="text-emerald-300">
-                          {headerUser ? `@${headerUser.username.replace(/^@+/, "")}` : activeTownName}!
-                        </span>
-                      </>
-                    )}
+                  {vibe.localGreeting}
+                  {(headerUser || activeTownName) && (
+                    <>
+                      {" "}
+                      <span className="text-emerald-300">
+                        {headerUser ? `@${headerUser.username.replace(/^@+/, "")}` : activeTownName}!
+                      </span>
+                    </>
+                  )}
                 </h1>
                 {hasLocation && (
                   <span className="ios-squircle border border-cyan-400/40 bg-cyan-500/15 px-3 py-1 font-mono text-xs font-bold text-cyan-200">
@@ -899,118 +1040,14 @@ export function NaijaPulseDashboard({
                 )}
               </div>
               {hasLocation && (
-                <>
-                  <p className="font-sans text-sm sm:text-base font-medium text-amber-100/95 text-balance">
-                      Right now in {activeTownName}:{" "}
-                      <span className="text-cyan-200 font-bold">
-                        {locationIntel?.weather?.temperatureC ?? "--"}°C
-                      </span>{" "}
-                      (AQI {locationIntel?.airQuality?.usAqi ?? "--"}) —{" "}
-                      {peakRain >= 40
-                        ? `rain expected ahead (up to ${peakRain}% in the next 6h).`
-                        : `dry, clear skies expected (${peakRain}% rain chance next 6h).`}{" "}
-                      <span className="text-slate-200">✨ {vibe.cityPrideLine}</span>
-                  </p>
-                  <p className="font-sans text-sm sm:text-[15px] leading-relaxed text-slate-200">
-                    <span className="font-semibold text-amber-300">
-                      {locationIntel?.weatherAdvisory?.headline || "Daily Advisory"}:
-                    </span>{" "}
-                    {advisoryLine || vibe.englishPidginGreeting}
-                  </p>
-                </>
+                <p className="font-sans text-xs font-medium text-amber-200/90">
+                  {locationIntel?.weatherAdvisory?.headline || "Daily Advisory"} —{" "}
+                  <span className="text-slate-300">{vibe.cityPrideLine}</span>
+                </p>
               )}
-              {hasLocation && (
-                <LocationTourGuideBanner
-                  currentState={activeStateName}
-                  currentTown={activeTownName}
-                />
-              )}
-              {welcomeIntel && (
-                <div className="ios-squircle border border-cyan-500/25 bg-cyan-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="space-y-0.5 min-w-0 flex-1">
-                    <div className="font-mono text-[10px] font-bold uppercase text-cyan-300">
-                      ✨ {welcomeIntel.hasHistory ? "Welcome Back · Continuity & Daily Motivation" : `Daily Motivation · ${welcomeIntel.topInterest} Focus`}
-                    </div>
-                    <p className="font-sans text-xs sm:text-sm text-slate-100 leading-snug">
-                      {welcomeIntel.motivation}
-                    </p>
-                    {welcomeIntel.hasHistory && (
-                      <p className="font-mono text-[11px] text-emerald-300 pt-0.5">
-                        Last: <span className="font-bold text-white">{welcomeIntel.resumeLabel}</span>
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {welcomeIntel.hasHistory && (
-                      <button
-                        type="button"
-                        onClick={() => document.querySelector(welcomeIntel.resumeSelector)?.scrollIntoView({ behavior: "smooth" })}
-                        className="rounded-xl border border-cyan-400/50 bg-cyan-400/20 px-3 py-1.5 font-mono text-[11px] font-bold text-cyan-100 hover:bg-cyan-400/35 transition"
-                      >
-                        Continue →
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setDailyIntelModalOpen(true)}
-                      className="rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-3 py-1.5 font-mono text-[11px] font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
-                    >
-                      ⚡ Quick Jump &amp; Daily Intel ({dailyInsights.length || 3})
-                    </button>
-                  </div>
-                </div>
-              )}
-              {!headerUser && (
-                <div className="ios-squircle border border-emerald-400/35 bg-emerald-500/12 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                  <p className="font-sans text-xs sm:text-sm leading-snug text-emerald-50">
-                    👋 <span className="font-bold text-emerald-300">Welcome, friend!</span> We can do even better for you — sign up free in 10 seconds so your AI Twin remembers your preferences, saves your Day Planner &amp; alarms, and unlocks XP &amp; personalized local alerts.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setAuthOpen(true)}
-                    className="shrink-0 rounded-xl bg-emerald-400 px-3.5 py-1.5 font-sans text-xs font-extrabold text-slate-950 hover:bg-emerald-300 transition shadow"
-                  >
-                    ✨ Sign Up Free
-                  </button>
-                </div>
-              )}
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 font-mono text-xs font-bold text-emerald-200">
-                  {getActiveReligiousAndCulturalSeason().badge}
-                </span>
-                {vibe.moments.map((m) => (
-                  <span
-                    key={m.id}
-                    title={m.message}
-                    className="rounded-full border border-white/15 bg-white/5 px-3 py-1 font-mono text-xs font-bold text-amber-200"
-                  >
-                    {m.badge}
-                  </span>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-slate-200 pt-0.5">
-                <span className="text-cyan-300 font-bold">💵 $1 = ₦{liveSnap.fx.usdNgn}</span>
-                <span>·</span>
-                <a href="tel:112" className="text-rose-300 font-bold hover:underline">
-                  🚑 SOS 112 / 122
-                </a>
-              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setAlertsModalOpen(true)}
-                className="ios-squircle inline-flex items-center gap-1.5 border border-amber-400/45 bg-amber-500/20 px-3.5 py-2 font-mono text-xs font-bold text-amber-100 hover:bg-amber-500/30 transition"
-              >
-                🔔 My Top Alerts ({Object.values(alertPriorities).filter(Boolean).length}/6)
-              </button>
-              <button
-                type="button"
-                onClick={() => setWeatherModalOpen(true)}
-                className="ios-squircle inline-flex items-center gap-1.5 border border-cyan-400/45 bg-cyan-500/20 px-3.5 py-2 font-mono text-xs font-bold text-cyan-100 hover:bg-cyan-500/30 transition"
-              >
-                🌤️ More Weather &amp; Intel
-              </button>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <SpeakButton
                 text={(() => {
                   const nw = locationIntel?.nationwideIntel;
@@ -1021,15 +1058,123 @@ export function NaijaPulseDashboard({
                   return `${vibe.localGreeting} ${vibe.englishPidginGreeting} Daily 30-second briefing for ${activeTownName}, ${vibe.state}. Temperature is ${locationIntel?.weather?.temperatureC ?? "--"} degrees Celsius, Air Quality Index ${locationIntel?.airQuality?.usAqi ?? "--"}. ${advisoryLine || ""} ${discoLine} ${bankLine} ${airLine} Dollar rate is ${liveSnap.fx.usdNgn} Naira. ${topHeadline}`;
                 })()}
               />
+              <button
+                type="button"
+                onClick={() => setAlertsModalOpen(true)}
+                className="ios-squircle inline-flex items-center gap-1.5 border border-amber-400/45 bg-amber-500/20 px-3 py-1.5 font-mono text-xs font-bold text-amber-100 hover:bg-amber-500/30 transition"
+              >
+                🔔 Top Alerts ({Object.values(alertPriorities).filter(Boolean).length}/6)
+              </button>
               <a
                 href={`https://wa.me/?text=${encodeURIComponent(vibe.whatsappShareText)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ios-squircle inline-flex items-center gap-1.5 border border-emerald-400/45 bg-emerald-500/20 px-3.5 py-2 font-mono text-xs font-bold text-emerald-100 hover:bg-emerald-500/30"
+                className="ios-squircle inline-flex items-center gap-1.5 border border-emerald-400/45 bg-emerald-500/20 px-3 py-1.5 font-mono text-xs font-bold text-emerald-100 hover:bg-emerald-500/30"
               >
-                ✨ Share City Vibe
+                ✨ Share Vibe
               </a>
             </div>
+          </div>
+
+          {/* Tier 2: Compact Live Telemetry & FX Strip */}
+          {hasLocation && (
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] font-bold">
+              <span className="rounded-lg border border-cyan-400/35 bg-cyan-500/15 px-2.5 py-1 text-cyan-200">
+                🌡️ {locationIntel?.weather?.temperatureC ?? "--"}°C · {locationIntel?.weather?.humidity ?? "--"}% Hum
+              </span>
+              <span
+                className={`rounded-lg border px-2.5 py-1 ${
+                  (locationIntel?.airQuality?.usAqi ?? 0) > 150
+                    ? "border-rose-400/45 bg-rose-500/15 text-rose-200"
+                    : "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
+                }`}
+              >
+                {(locationIntel?.airQuality?.usAqi ?? 0) > 150
+                  ? `😷 AQI ${locationIntel?.airQuality?.usAqi} · Wear Mask`
+                  : `🍃 AQI ${locationIntel?.airQuality?.usAqi ?? "--"} · Clean Air`}
+              </span>
+              <span className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-sky-200">
+                🌧️ {peakRain}% Rain
+              </span>
+              <span className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1 text-amber-200">
+                ☀️ {locationIntel?.weather?.solarWm2 ?? "--"} W/m²
+              </span>
+              <span className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-emerald-200">
+                💵 $1 = ₦{liveSnap.fx.usdNgn}
+              </span>
+              <a
+                href="tel:112"
+                className="rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 py-1 text-rose-200 hover:bg-rose-500/25 transition"
+              >
+                🚑 SOS 112/122
+              </a>
+              <button
+                type="button"
+                onClick={() => setWeatherModalOpen(true)}
+                className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-slate-200 hover:border-cyan-400/45 hover:text-white transition"
+              >
+                Full Forecast ↗
+              </button>
+            </div>
+          )}
+
+          {/* Tier 3: Welcome Back Continuity + Sign Up + Tour Guide */}
+          <div className="space-y-2.5">
+            {welcomeIntel && (
+              <div className="ios-squircle border border-cyan-500/25 bg-cyan-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="space-y-0.5 min-w-[220px] flex-1">
+                  <div className="font-mono text-[10px] font-bold uppercase text-cyan-300">
+                    ✨ {welcomeIntel.hasHistory ? "Welcome Back · Continuity & Daily Motivation" : `Daily Motivation · ${welcomeIntel.topInterest} Focus`}
+                  </div>
+                  <p className="font-sans text-xs sm:text-sm text-slate-100 leading-snug">
+                    {welcomeIntel.motivation}
+                  </p>
+                  {welcomeIntel.hasHistory && (
+                    <p className="font-mono text-[11px] text-emerald-300 pt-0.5">
+                      Last: <span className="font-bold text-white">{welcomeIntel.resumeLabel}</span>
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  {welcomeIntel.hasHistory && (
+                    <button
+                      type="button"
+                      onClick={() => document.querySelector(welcomeIntel.resumeSelector)?.scrollIntoView({ behavior: "smooth" })}
+                      className="rounded-xl border border-cyan-400/50 bg-cyan-400/20 px-3 py-1.5 font-mono text-[11px] font-bold text-cyan-100 hover:bg-cyan-400/35 transition"
+                    >
+                      Continue →
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDailyIntelModalOpen(true)}
+                    className="rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-3 py-1.5 font-mono text-[11px] font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
+                  >
+                    ⚡ Quick Jump &amp; Daily Intel ({dailyInsights.length || 3})
+                  </button>
+                </div>
+              </div>
+            )}
+            {!headerUser && (
+              <div className="ios-squircle border border-emerald-400/35 bg-emerald-500/12 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                <p className="min-w-[220px] flex-1 font-sans text-xs sm:text-sm leading-snug text-emerald-50">
+                  👋 <span className="font-bold text-emerald-300">Sign up free in 10s</span> — unlock AI Twin memory, saved alarms &amp; local alerts.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setAuthOpen(true)}
+                  className="shrink-0 rounded-xl bg-emerald-400 px-3.5 py-1.5 font-sans text-xs font-extrabold text-slate-950 hover:bg-emerald-300 transition shadow"
+                >
+                  ✨ Sign Up Free
+                </button>
+              </div>
+            )}
+            {hasLocation && (
+              <LocationTourGuideBanner
+                currentState={activeStateName}
+                currentTown={activeTownName}
+              />
+            )}
             <WeatherIntelModal
               open={weatherModalOpen}
               onClose={() => setWeatherModalOpen(false)}
@@ -1245,14 +1390,13 @@ export function NaijaPulseDashboard({
           );
         })()}
 
-        <PartnerImpactStrip onOpenReader={setReaderTarget} />
         {(activeDeck === "ALL" || activeDeck === "PA") && (
           <StateAskEngine onOpenReader={setReaderTarget} />
         )}
 
         {/* PILLAR 1 (LOCAL-FIRST): LOCAL & COORDINATE UPDATES AT THE VERY TOP */}
         {(activeDeck === "ALL" || activeDeck === "LOCAL") && (
-        <section id="sec-local" className="space-y-3.5 min-w-0">
+        <section id="sec-local" className="scroll-mt-6 space-y-3.5 min-w-0">
           <LocalFirstIntelCard
             intel={locationIntel}
             loading={intelLoading}
@@ -1267,7 +1411,6 @@ export function NaijaPulseDashboard({
             onOpenReader={setReaderTarget}
           />
           <CulturalHarmonyCard />
-          <LgaProjectTracker />
           <NaijaViralCoordinateHub lang={lang} />
           <StateShowcaseHub onOpenReader={setReaderTarget} />
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
@@ -1278,32 +1421,24 @@ export function NaijaPulseDashboard({
               <GroundTruthBoard />
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-            <div className="min-w-0 lg:col-span-6">
-              <ProverbRefresh />
-            </div>
-            <div className="min-w-0 lg:col-span-6">
-              <DailyFacts />
-            </div>
-          </div>
+          <ProverbRefresh />
         </section>
         )}
 
         {/* PILLAR 2: NEWS WATCH RADAR */}
         {(activeDeck === "ALL" || activeDeck === "NEWS") && (
-        <section id="sec-news" className="space-y-3.5 min-w-0">
+        <section id="sec-news" className="scroll-mt-6 space-y-3.5 min-w-0">
           <NewsWatchRadar
             news={filteredNews}
             social={rotatedSocial}
             onOpenReader={setReaderTarget}
           />
-          <HomeVillageBridgeCard onOpenReader={setReaderTarget} />
         </section>
         )}
 
         {/* PILLAR 3: MONEY & MARKET */}
         {(activeDeck === "ALL" || activeDeck === "MARKET") && (
-        <section id="sec-market" className="space-y-3.5 min-w-0">
+        <section id="sec-market" className="scroll-mt-6 space-y-3.5 min-w-0">
           <div className="flex items-center gap-2 pt-1">
             <span className="text-base leading-none">💸</span>
             <h2 className="font-mono text-[11px] font-extrabold uppercase tracking-[0.25em] text-emerald-300">
@@ -1329,6 +1464,7 @@ export function NaijaPulseDashboard({
                     ? `${locationIntel.town || locationIntel.city}, ${locationIntel.state}`
                     : undefined
                 }
+                fxRates={liveSnap.fx}
                 onPriceSelected={() => {}}
               />
             </div>
@@ -1347,7 +1483,7 @@ export function NaijaPulseDashboard({
 
         {/* PILLAR 5: MUSIC, TV & LIVE RADIO */}
         {(activeDeck === "ALL" || activeDeck === "MEDIA") && (
-        <section id="sec-media" data-section="media-hub" className="space-y-4 min-w-0">
+        <section id="sec-media" data-section="media-hub" className="scroll-mt-6 space-y-4 min-w-0">
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
             <div className="min-w-0 lg:col-span-6">
               <GenZMusicSection
@@ -1374,7 +1510,7 @@ export function NaijaPulseDashboard({
 
         {/* PILLAR 7: SOS & EMERGENCY SERVICES */}
         {(activeDeck === "ALL" || activeDeck === "SOS") && (
-        <section id="sec-sos" data-section="emergency" className="space-y-4 min-w-0">
+        <section id="sec-sos" data-section="emergency" className="scroll-mt-6 space-y-4 min-w-0">
           <EmergencyNumbersTopBar />
           <EmergencyAndMemoryHub
             activeState={locationIntel?.state || ""}

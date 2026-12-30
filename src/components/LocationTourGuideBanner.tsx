@@ -141,22 +141,11 @@ export function LocationTourGuideBanner({
               {heritage.tagline} · {heritage.zone}
             </span>
           </div>
-          <p className="font-sans text-xs sm:text-sm text-slate-100 leading-snug">
-            The people here are rich in{" "}
-            <span className="font-semibold text-amber-200">
-              {heritage.richIn.crafts[0]}
-            </span>
-            ,{" "}
-            <span className="font-semibold text-emerald-200">
-              {heritage.richIn.commerceAndAgro[0]}
-            </span>{" "}
-            &amp;{" "}
-            <span className="font-semibold text-cyan-200">
-              {heritage.richIn.minerals[0]}
-            </span>
-            {" — "}famous for{" "}
-            <span className="font-semibold text-white">{heritage.heritageLandmarks[0]}</span> &amp;{" "}
-            <span className="font-semibold text-amber-100">{heritage.signatureDishes[0]}</span>.
+          <p className="font-mono text-[11px] text-slate-200 leading-snug">
+            <span className="text-amber-200">{heritage.richIn.crafts[0]}</span> ·{" "}
+            <span className="text-emerald-200">{heritage.richIn.commerceAndAgro[0]}</span> ·{" "}
+            <span className="text-cyan-200">{heritage.heritageLandmarks[0]}</span> ·{" "}
+            <span className="text-white">{heritage.signatureDishes[0]}</span>
           </p>
         </div>
 

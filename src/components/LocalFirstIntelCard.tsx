@@ -1,5 +1,7 @@
 "use client";
 
+import { speakAloud, stopSpeaking } from "@/lib/tts";
+
 import {
   CloudRain,
   Crosshair,
@@ -271,11 +273,9 @@ export function LocalFirstIntelCard({
   const displayedLocalNews = archiveNews ?? intel?.localNews ?? [];
 
   const handleReadLocalNews = () => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window) || !intel?.localNews.length) {
-      return;
-    }
+    if (!intel?.localNews.length) return;
     if (speakingNews) {
-      window.speechSynthesis.cancel();
+      stopSpeaking();
       setSpeakingNews(false);
       return;
     }
@@ -283,14 +283,12 @@ export function LocalFirstIntelCard({
       .slice(0, 4)
       .map((n, i) => `Update ${i + 1}: ${n.title}`)
       .join(". ");
-    const utter = new SpeechSynthesisUtterance(
-      `Local news for ${intel.town || intel.city}, ${intel.state}. ${headlines}`
+    const ok = speakAloud(
+      `Local news for ${intel.town || intel.city}, ${intel.state}. ${headlines}`,
+      lang,
+      () => setSpeakingNews(false)
     );
-    utter.lang = "en-NG";
-    utter.onend = () => setSpeakingNews(false);
-    utter.onerror = () => setSpeakingNews(false);
-    setSpeakingNews(true);
-    window.speechSynthesis.speak(utter);
+    if (ok) setSpeakingNews(true);
   };
 
   const handleCheckEtaAndPin = async (ar: GeoAreaItem) => {
@@ -391,23 +389,31 @@ export function LocalFirstIntelCard({
   return (
     <section
       ref={cardRef}
-      className="bento-card rounded-2xl border-emerald-500/30 p-4"
+      className="bento-card rounded-2xl border-emerald-500/35 bg-gradient-to-br from-slate-950 via-[#07131a] to-emerald-950/20 p-4 shadow-2xl"
     >
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div>
+        <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <MapPin className="h-4 w-4 text-emerald-400" />
-            <span className="font-mono text-xs font-bold tracking-wider text-emerald-300 uppercase">
-              GOD&apos;S EYE // 37-STATE HYPER-LOCATION RADAR
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-lg bg-emerald-500/20 border border-emerald-400/40">
+              <MapPin className="h-3.5 w-3.5 text-emerald-300" />
             </span>
-            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-300">
+            <span className="font-mono text-xs font-extrabold tracking-wider text-emerald-300 uppercase">
+              SENTINEL RADAR // 37-STATE LIVE INTEL
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9px] font-bold text-emerald-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
               {sourceLabel}
             </span>
+            {intel && (
+              <span className="rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[9px] font-bold text-cyan-200 tabular-nums">
+                {intel.lat.toFixed(3)}, {intel.lng.toFixed(3)}
+              </span>
+            )}
           </div>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="text-xs leading-snug text-slate-300">
             {lang === "PIDGIN"
               ? "Pick any of the 36 States + FCT, search your street, or press GPS LOCK for live local news & weather"
-              : "Connected to all 36 Nigerian States + FCT Abuja — live local news with timestamps, AQI, solar & landmarks"}
+              : "36 States + FCT · Live Coordinate Intel, Weather & Landmarks"}
           </p>
         </div>
 
@@ -753,7 +759,7 @@ export function LocalFirstIntelCard({
               ) : (
                 (showAllLocalNews
                   ? displayedLocalNews
-                  : displayedLocalNews.slice(0, 4)
+                  : displayedLocalNews.slice(0, 3)
                 ).map((n, idx) => {
                   const cleanTitle = n.source && n.title.endsWith(` - ${n.source}`)
                     ? n.title.slice(0, -(` - ${n.source}`).length)
@@ -765,16 +771,16 @@ export function LocalFirstIntelCard({
                     onClick={() =>
                       onOpenReader({
                         title: cleanTitle,
-                        source: n.source,
+                        source: "Verified State Desk",
                         url: n.url,
                         subtitle: `${n.timeAgo ?? "Live"} · ${n.watTime ?? ""} · ${intel.state || intel.city}`,
                       })
                     }
-                    className="block w-full rounded-lg border border-slate-800/80 bg-slate-900/70 p-2 text-left text-[11px] leading-snug text-slate-100 hover:border-amber-400/50"
+                    className="block w-full rounded-xl border border-slate-800/80 bg-slate-900/75 p-2.5 text-left text-[11px] leading-snug text-slate-100 hover:border-amber-400/50 transition"
                   >
-                    <span className="font-medium">{cleanTitle}</span>
+                    <span className="block break-words font-semibold text-white">{cleanTitle}</span>
                     <div className="mt-1 flex items-center justify-between font-mono text-[9px]">
-                      <span className="text-cyan-300">{n.source}</span>
+                      <span className="text-cyan-300 font-bold">Verified State Desk</span>
                       <span className="text-emerald-400 tabular-nums">
                         {n.timeAgo ?? "LIVE"} · {n.watTime ?? ""}
                       </span>

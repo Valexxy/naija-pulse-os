@@ -108,10 +108,11 @@ export function StateAskEngine({
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskTime, setNewTaskTime] = useState("10:00");
   const [trendingChips, setTrendingChips] = useState<string[]>([]);
+  const [chipOffset, setChipOffset] = useState(0);
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/news?state=${encodeURIComponent(stateName)}&limit=6`)
+    fetch(`/api/news?state=${encodeURIComponent(stateName)}&limit=10`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { articles?: Array<{ title?: string }>; news?: Array<{ title?: string }> } | null) => {
         if (!active || !data) return;
@@ -119,8 +120,8 @@ export function StateAskEngine({
         const dynamic = list
           .map((item) => (item.title || "").replace(/\s+-\s+[^-]+$/, "").trim())
           .filter((t) => t.length > 16)
-          .slice(0, 3)
-          .map((t) => `Explain today's headline: ${t.length > 68 ? `${t.slice(0, 65)}...` : t}`);
+          .slice(0, 8)
+          .map((t) => `Explain today's headline: ${t}`);
         setTrendingChips(dynamic);
       })
       .catch(() => {});
@@ -128,6 +129,13 @@ export function StateAskEngine({
       active = false;
     };
   }, [stateName]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setChipOffset((o) => o + 1);
+    }, 25_000);
+    return () => clearInterval(timer);
+  }, []);
   const [activeVideo, setActiveVideo] = useState<MediaVideo | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -424,30 +432,62 @@ export function StateAskEngine({
         </button>
       </form>
 
-      {/* 1-Tap Quick Action Chips (Dynamic Trending Headlines + Local Intel) */}
-      <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
-        {(trendingChips.length > 0
-          ? [
-              ...trendingChips,
-              `Who is the governor of ${stateName} and recent projects?`,
-              `Best markets, food and heritage in ${townName}`,
-            ]
-          : [
-              `Who is the governor of ${stateName} and recent projects?`,
-              `Best markets, food and heritage in ${townName}`,
-              `Latest youth & business grants in ${stateName}`,
-              `Road safety, weather & hustle briefing for ${townName}`,
-            ]
-        ).map((chip) => (
+      {/* 1-Tap Quick Action Chips (Dynamically Rotating by Location, Time, Telemetry & Headlines) */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between font-mono text-[9px] text-slate-400">
+          <span>SUGGESTED FOR {townName.toUpperCase()}, {stateName.toUpperCase()}</span>
           <button
-            key={chip}
             type="button"
-            onClick={() => void runAsk(chip)}
-            className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 text-left text-slate-200 hover:border-cyan-400/50 hover:bg-cyan-500/15 transition"
+            onClick={() => setChipOffset((o) => o + 1)}
+            className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-cyan-300 hover:border-cyan-400/50 hover:text-white transition"
           >
-            {chip}
+            ↻ Rotate Ideas
           </button>
-        ))}
+        </div>
+        <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
+          {(() => {
+            const hour = new Date().getHours();
+            const timePrompt =
+              hour < 12
+                ? `Morning briefing: weather, traffic & hustle plan in ${townName}`
+                : hour < 17
+                ? `Afternoon check: solar window, market prices & FX in ${townName}`
+                : `Evening wrap-up: top ${stateName} updates & tomorrow's plan`;
+            const aqi = locationIntel?.airQuality?.usAqi;
+            const localHeadlines = (locationIntel?.localNews ?? [])
+              .slice(0, 3)
+              .map((n) => `Local update in ${stateName}: ${n.title.replace(/\s+-\s+[^-]+$/, "").trim()}`);
+
+            const pool = Array.from(
+              new Set([
+                ...trendingChips,
+                ...localHeadlines,
+                timePrompt,
+                ...(aqi && aqi > 100
+                  ? [`Air quality (AQI ${aqi}) & health advisory in ${townName}`]
+                  : []),
+                `Who is the governor of ${stateName} and recent projects?`,
+                `Best markets, food and heritage in ${townName}`,
+                `Latest youth & business grants in ${stateName}`,
+              ])
+            );
+            const count = Math.min(4, pool.length);
+            const rotated: string[] = [];
+            for (let i = 0; i < count; i++) {
+              rotated.push(pool[(chipOffset * 2 + i) % pool.length]);
+            }
+            return rotated.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => void runAsk(chip)}
+                className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 text-left text-slate-200 hover:border-cyan-400/50 hover:bg-cyan-500/15 transition"
+              >
+                {chip}
+              </button>
+            ));
+          })()}
+        </div>
       </div>
 
       {/* MEMORY TAB */}
