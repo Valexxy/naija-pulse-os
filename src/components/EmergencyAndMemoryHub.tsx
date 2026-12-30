@@ -359,7 +359,7 @@ export function EmergencyAndMemoryHub({
       </div>
 
       {showEmergency && (
-        <div className="grid grid-cols-1 gap-2 rounded-xl border border-rose-500/30 bg-rose-950/20 p-2.5 text-xs sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-rose-500/30 bg-rose-950/20 p-2.5 text-xs sm:grid-cols-4">
           <a href={`tel:${em.police.split(" ")[0]}`} className="rounded-lg border border-rose-500/20 bg-slate-900/80 p-2 hover:border-rose-400">
             <div className="text-[10px] font-bold text-rose-300">🚓 POLICE / CONTROL ({activeState})</div>
             <div className="font-mono font-bold text-white">{em.police}</div>
@@ -372,158 +372,10 @@ export function EmergencyAndMemoryHub({
             <div className="text-[10px] font-bold text-emerald-300">🚑 FRSC / AMBULANCE (ALL STATES)</div>
             <div className="font-mono font-bold text-white">{em.road} / 112</div>
           </a>
-        </div>
-      )}
-
-      {/* Multi-Location Live Event Monitor Controls (Max 3 States) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-          <span className="inline-flex items-center gap-1 font-bold text-cyan-300">
-            <Bell className="h-3 w-3 text-cyan-400" />
-            LIVE WATCH MONITOR ({watched.length}/3):
-          </span>
-          <select
-            value={pickState}
-            onChange={(e) => setPickState(e.target.value)}
-            className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-slate-200"
-          >
-            {ALL_STATES.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={watched.length >= 3 || watched.includes(pickState)}
-            onClick={addWatch}
-            className="rounded border border-cyan-400/40 bg-cyan-500/20 px-2 py-0.5 font-bold text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-40"
-          >
-            + MONITOR
-          </button>
-          {watched.length === 0 && (
-            <span className="inline-flex items-center gap-1 text-slate-500">
-              <AlertTriangle className="h-3 w-3" /> Add up to 3 states to monitor live events simultaneously
-            </span>
-          )}
-        </div>
-
-        {watched.length > 0 && (
-          <button
-            type="button"
-            onClick={() => refreshWatchedFeeds(watched)}
-            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[9px] font-bold text-cyan-300 hover:border-cyan-400/50"
-          >
-            <RefreshCw className={`h-2.5 w-2.5 ${watchLoading ? "animate-spin" : ""}`} />
-            REFRESH WATCH
-          </button>
-        )}
-      </div>
-
-      {/* Live Side-by-Side Event Cards for Watched Locations */}
-      {watched.length > 0 && (
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-          {watched.map((st) => {
-            const feed = watchFeeds[st];
-            return (
-              <div
-                key={st}
-                className="rounded-xl border border-cyan-500/25 bg-slate-950/85 p-2.5 flex flex-col justify-between gap-2"
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <MapPin className="h-3 w-3 shrink-0 text-cyan-400" />
-                    <span className="truncate font-mono text-[11px] font-bold text-white uppercase">
-                      {st}
-                    </span>
-                    {feed?.tempC != null && (
-                      <span className="rounded bg-slate-800 px-1.5 py-0.2 font-mono text-[9px] text-amber-300 tabular-nums">
-                        {feed.tempC}°C{feed.usAqi != null ? ` · AQI ${feed.usAqi}` : ""}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {feed && (
-                      <span className="font-mono text-[8px] text-slate-400 tabular-nums">
-                        {feed.headlines.length}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCollapsedWatch((prev) => ({ ...prev, [st]: !prev[st] }))
-                      }
-                      className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[8px] font-bold text-slate-300 hover:text-white"
-                      title="Collapse or expand feed"
-                    >
-                      {collapsedWatch[st] ? "▼" : "▲"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectLocation(st)}
-                      className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[8px] font-bold text-cyan-300 hover:bg-cyan-500/30"
-                      title="Switch main dashboard to this location"
-                    >
-                      LOCK
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeWatch(st)}
-                      className="rounded px-1 py-0.5 font-mono text-[9px] text-slate-400 hover:text-rose-300"
-                      title="Remove from watch monitor"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-
-                {!collapsedWatch[st] && (
-                <div className="max-h-[250px] space-y-1.5 overflow-y-auto pr-1">
-                  {!feed ? (
-                    <p className="font-mono text-[9px] text-slate-500 animate-pulse">
-                      Syncing live events for {st}...
-                    </p>
-                  ) : feed.headlines.length === 0 ? (
-                    <p className="font-mono text-[9px] text-slate-500">
-                      No breaking headlines in {st} right now.
-                    </p>
-                  ) : (
-                    feed.headlines.map((h, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() =>
-                          onOpenReader?.({
-                            title: h.title,
-                            source: h.source,
-                            url: h.url,
-                            subtitle: `${st} Watch Monitor · ${h.timeAgo || "Live"}`,
-                          })
-                        }
-                        className="group block w-full rounded-lg border border-slate-800/80 bg-slate-900/65 p-1.5 text-left transition hover:border-cyan-400/50"
-                      >
-                        <p className="line-clamp-2 text-[10px] font-medium leading-snug text-slate-200 group-hover:text-cyan-200">
-                          {h.title}
-                        </p>
-                        <div className="mt-0.5 flex items-center justify-between font-mono text-[8px] text-slate-400">
-                          <span className="text-cyan-300">{h.source}</span>
-                          <span className="inline-flex items-center gap-0.5 text-emerald-400">
-                            {h.timeAgo || "LIVE"}
-                            <ArrowUpRight className="h-2.5 w-2.5" />
-                          </span>
-                        </div>
-                      </button>
-                    ))
-                  )}
-                </div>
-                )}
-
-                {feed && (
-                  <div className="font-mono text-[8px] text-slate-500 text-right tabular-nums">
-                    Synced {feed.updatedAt} WAT
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          <a href="tel:08000000112" className="rounded-lg border border-cyan-500/20 bg-slate-900/80 p-2 hover:border-cyan-400">
+            <div className="text-[10px] font-bold text-cyan-300">⚖️ LEGAL AID / RIGHTS DESK</div>
+            <div className="font-mono font-bold text-white">0800-000-0112</div>
+          </a>
         </div>
       )}
     </section>

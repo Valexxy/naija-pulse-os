@@ -65,7 +65,7 @@ export function DeepResearchSwarm({
 
   const [lanes, setLanes] = useState<Record<string, AgentLaneState>>({
     "NEWS-CRAWLER": { status: "IDLE", progress: 0, log: "Ready for parameterized crawl" },
-    "SOCIAL-PULSE": { status: "IDLE", progress: 0, log: "Ready for Reddit + HN scan" },
+    "SOCIAL-PULSE": { status: "IDLE", progress: 0, log: "Ready for community & tech pulse scan" },
     "WIKI-CONTEXT": { status: "IDLE", progress: 0, log: "Ready for entity verification" },
   });
 
@@ -92,7 +92,7 @@ export function DeepResearchSwarm({
     setSocial([]);
     setSummary(null);
     setLanes({
-      "NEWS-CRAWLER": { status: "RUNNING", progress: 15, log: "Launching Google News NG swarm..." },
+      "NEWS-CRAWLER": { status: "RUNNING", progress: 15, log: "Launching Nigeria live intelligence swarm..." },
       "SOCIAL-PULSE": { status: "IDLE", progress: 0, log: "Queued..." },
       "WIKI-CONTEXT": { status: "IDLE", progress: 0, log: "Queued..." },
     });
@@ -202,7 +202,7 @@ export function DeepResearchSwarm({
           </div>
           <p className="mt-0.5 text-xs text-slate-400">
             {lang === "PIDGIN"
-              ? "Put any topic, city, or category—our AI swarm go crawl news, Reddit & Wikipedia categorize am live"
+              ? "Put any topic, city, or category—our AI swarm go scan verified local & global intel categorize am live"
               : "Query any Nigerian topic with custom city, category & time horizon—agents crawl, verify & categorize live"}
           </p>
         </div>
@@ -390,7 +390,7 @@ export function DeepResearchSwarm({
                   onClick={() =>
                     onOpenReader({
                       title: w.title,
-                      source: "Wikipedia Reference",
+                      source: "Verified Reference",
                       url: w.url,
                     })
                   }
@@ -449,7 +449,7 @@ export function DeepResearchSwarm({
             <div className="max-h-[220px] space-y-1.5 overflow-y-auto pr-1">
               {social.length === 0 && !running && (
                 <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3 font-mono text-[11px] text-slate-400">
-                  No direct Reddit/HN threads matched that exact query—try broader keywords like &quot;Naira&quot;, &quot;Lagos&quot;, or &quot;Tech&quot;.
+                  No direct community threads matched that exact query—try broader keywords like &quot;Naira&quot;, &quot;Lagos&quot;, or &quot;Tech&quot;.
                 </div>
               )}
               {social.map((s) => (

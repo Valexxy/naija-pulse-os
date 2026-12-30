@@ -100,17 +100,17 @@ export function EmergencyNumbersTopBar() {
           <SpeakButton
             text={`${strings.emergencyVoicePrefix} ${activeState} numbers: ${numbers.slice(0, 3).map((n) => `${n.agency}: ${n.phone}`).join(". ")}`}
           />
-          <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-300">
+          <span className="pulse-ring flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-300">
             <ShieldAlert className="h-4 w-4 animate-pulse" />
           </span>
           <div>
-            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-extrabold uppercase tracking-wider text-rose-200">
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs font-extrabold uppercase tracking-wider text-rose-200">
               <span>🚨 SOS &amp; EMERGENCY LINES · {activeState.toUpperCase()}</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 px-2 py-0.5 text-[8px] text-cyan-200">
-                <Sparkles className="h-2.5 w-2.5" /> {aiEngine}
+              <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 px-2 py-0.5 text-[10px] text-cyan-200">
+                <Sparkles className="h-3 w-3" /> {aiEngine}
               </span>
             </div>
-            <p className="text-[10px] text-slate-300">{aiNote}</p>
+            <p className="text-xs text-slate-300">{aiNote}</p>
           </div>
         </div>
 

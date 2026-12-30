@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import useEmblaCarousel from "embla-carousel-react";
+import Autoplay from "embla-carousel-autoplay";
 import { useGeo } from "@/contexts";
 import { EmojiReactionBar } from "./EmojiReactionBar";
 import { CommentDrawer } from "./CommentDrawer";
@@ -33,7 +34,10 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
   const [fact, setFact] = useState<DailyFact | null>(null);
   const [activeZoneIdx, setActiveZoneIdx] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true });
+  const [expanded, setExpanded] = useState(false);
+  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true }, [
+    Autoplay({ delay: 5500, stopOnInteraction: true }),
+  ]);
 
   const fetchFact = async () => {
     if (!locationIntel?.state) return;
@@ -138,12 +142,19 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
             </>
           )}
           <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
-            {zones.length} zones · swipe
+            {zones.length} zones
           </span>
+          <button
+            type="button"
+            onClick={() => setExpanded((e) => !e)}
+            className="rounded-lg border border-cyan-500/30 bg-slate-900 px-2.5 py-1 font-mono text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/20 transition"
+          >
+            {expanded ? "Collapse ▲" : "All Zones ▼"}
+          </button>
         </div>
       </div>
 
-      {/* Embla Swipeable Hero Banner */}
+      {/* Embla Auto-Changing 1-Item Spotlight (Always Visible) */}
       {fact && activeZone && (
         <div>
           <div ref={emblaRef} className="overflow-hidden border-b border-white/10">
@@ -222,7 +233,7 @@ export function DailyFacts({ onRefresh }: { onRefresh?: () => void } = {}) {
               </div>
 
             {/* Interactive Zone Pills across the State */}
-            {zones.length > 1 && (
+            {expanded && zones.length > 1 && (
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                 {zones.map((z, idx) => (
                   <button

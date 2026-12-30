@@ -222,7 +222,7 @@ export function FunPlacesEventsHub({
       ) : tab === "all" || tab === "places" || tab === "health" ? (
         activePlaces.length === 0 ? (
           <div className="text-xs text-slate-400 py-4 text-center">
-            No OpenStreetMap hangout spots mapped within 6km yet. Try switching city or GPS.
+            No verified hangout spots mapped within 6km yet. Try switching city or GPS.
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
