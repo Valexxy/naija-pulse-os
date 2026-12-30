@@ -6,6 +6,7 @@ import { useGeo } from "@/contexts";
 import { EmojiReactionBar } from "./EmojiReactionBar";
 import { CommentDrawer } from "./CommentDrawer";
 import { ShareCardButton } from "./SocialShareCard";
+import { SpeakButton } from "./SpeakButton";
 import * as Collapsible from "@radix-ui/react-collapsible";
 import {
   Sparkle,
@@ -125,10 +126,18 @@ export function ProverbRefresh({ onRefresh }: { onRefresh?: () => void } = {}) {
         <div className="flex items-center gap-2 font-sans text-xs font-semibold tracking-tight text-white">
           <Sparkle weight="duotone" className="h-4 w-4 text-amber-400" />
           <span>
-            {data ? `${data.language} · ${data.town} Wisdom & Gist` : "Local Wisdom & Gist"}
+            {data
+              ? `👴 Grandfather's Wisdom · ${data.language} (${data.town})`
+              : "👴 Grandfather's Wisdom & Ancestral Proverbs"}
           </span>
         </div>
         <div className="flex items-center gap-1.5">
+          {data && (
+            <SpeakButton
+              text={`Grandfather's Wisdom from ${data.town}, ${data.state}. ${data.sections.proverb.text}. Meaning: ${data.sections.proverb.english}. ${data.sections.wiseWords.text}`}
+              compact
+            />
+          )}
           <button
             type="button"
             onClick={() => void fetchWisdom(true)}

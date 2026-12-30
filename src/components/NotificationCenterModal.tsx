@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Drawer } from "vaul";
 import { Bell, BellRinging, Checks, SpeakerHigh, SpeakerSlash, Trash, X } from "@phosphor-icons/react";
+import { loadIntelligenceBank, toggleAlertTopic, type AlertTopicKey } from "@/lib/intelligence-bank";
 
 export interface NotificationItem {
   id: string;
@@ -33,6 +35,22 @@ export function NotificationCenterModal({
   onMarkAllRead: () => void;
   onClearAll: () => void;
 }) {
+  const [topics, setTopics] = useState<Record<AlertTopicKey, boolean>>({
+    news: true,
+    sports: true,
+    weather: true,
+    market: true,
+    civic: true,
+    faith: true,
+  });
+  const [testPushMsg, setTestPushMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setTopics(loadIntelligenceBank().alertTopics);
+    }
+  }, [open]);
+
   const dotCls = (accent: NotificationItem["accent"]) => {
     if (accent === "amber") return "bg-amber-400";
     if (accent === "cyan") return "bg-sky-400";
@@ -91,6 +109,25 @@ export function NotificationCenterModal({
 
             <button
               type="button"
+              onClick={async () => {
+                setTestPushMsg("Sending...");
+                try {
+                  const r = await fetch("/api/push/briefing", { method: "POST" });
+                  const j = (await r.json()) as { sentCount?: number; subscribers?: number };
+                  setTestPushMsg(
+                    j.subscribers ? `Sent (${j.sentCount ?? 0}/${j.subscribers}) ✓` : "Enable Browser Push first"
+                  );
+                } catch {
+                  setTestPushMsg("Failed");
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/35 bg-cyan-500/15 px-2.5 py-1.5 font-medium text-cyan-200 hover:bg-cyan-500/25"
+            >
+              📲 Test Live Push
+            </button>
+
+            <button
+              type="button"
               onClick={onMarkAllRead}
               className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-medium text-zinc-300 hover:bg-white/10"
             >
@@ -104,6 +141,43 @@ export function NotificationCenterModal({
             >
               <Trash className="h-3.5 w-3.5" /> Clear
             </button>
+          </div>
+
+          {testPushMsg && (
+            <p className="mt-1.5 font-mono text-[11px] text-emerald-300">{testPushMsg}</p>
+          )}
+
+          {/* User-Chosen Alert Categories */}
+          <div className="mt-3 rounded-2xl border border-white/10 bg-white/5 p-2.5 space-y-1.5">
+            <div className="font-mono text-[10px] font-bold uppercase text-zinc-400">
+              Choose Updates You Want:
+            </div>
+            <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+              {(
+                [
+                  ["news", "📰 Breaking News"],
+                  ["sports", "⚽ Live Scores"],
+                  ["weather", "🌦️ Weather & Solar"],
+                  ["market", "💱 FX & Prices"],
+                  ["civic", "🏛️ State & LGA"],
+                  ["faith", "🙏 Faith & Hourly"],
+                ] as Array<[AlertTopicKey, string]>
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setTopics(toggleAlertTopic(k).alertTopics)}
+                  className={`rounded-lg border px-2 py-1 font-bold transition ${
+                    topics[k]
+                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                      : "border-white/10 bg-black/30 text-zinc-400"
+                  }`}
+                >
+                  {topics[k] ? "✓ " : ""}
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="mt-3 max-h-[55vh] space-y-2 overflow-y-auto pr-1">

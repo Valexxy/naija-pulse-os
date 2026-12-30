@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "motion/react";
+import NumberFlow from "@number-flow/react";
+import { RotatingIcon } from "./ui/GenZMotionPrimitives";
 import { Bell, RefreshCw, Clock3, ChevronDown, ChevronUp, BookOpen, ExternalLink, Search, ShieldCheck, Loader2, X } from "lucide-react";
 import type { NewsIntelItem, SocialTrendItem } from "@/lib/types";
 import type { ReaderTarget } from "./InAppReaderModal";
@@ -325,9 +327,11 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
     <section className="bento-card rounded-2xl border-cyan-500/35 bg-gradient-to-br from-slate-950 via-[#070d1f] to-cyan-950/20 p-4 shadow-2xl">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-mono text-sm font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-          <Bell className="h-4 w-4 text-cyan-400" />
+          <RotatingIcon>
+            <Bell className="h-4 w-4 text-cyan-400" />
+          </RotatingIcon>
           News Watch Radar
-          <span className="rounded-full bg-cyan-500/15 border border-cyan-400/35 px-2 py-0.5 text-[8px] text-cyan-200">
+          <span className="rounded-full bg-cyan-500/15 border border-cyan-400/35 px-2.5 py-0.5 text-[10px] text-cyan-200">
             FULL-CONTENT VERIFIED
           </span>
         </h3>
@@ -335,14 +339,14 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
           <SpeakButton
             text={items.slice(0, 4).map((n, i) => `Story ${i + 1}: ${n.title}`).join(". ")}
           />
-          <span suppressHydrationWarning className="flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[8px] font-bold text-emerald-300">
+          <span suppressHydrationWarning className="flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300 tabular-nums">
             <Clock3 className="h-3 w-3" />
-            TODAY ×{todayCount}
+            TODAY ×<NumberFlow value={todayCount} />
           </span>
           <button
             onClick={refresh}
             disabled={refreshing}
-            className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 font-mono text-[8px] text-cyan-300 transition hover:bg-cyan-500/25 disabled:opacity-50"
+            className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 font-mono text-[10px] text-cyan-300 transition hover:bg-cyan-500/25 disabled:opacity-50"
           >
             <RefreshCw className={`mr-1 inline h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
             {refreshing ? "REFRESHING" : "REFRESH"}
@@ -350,7 +354,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
           <button
             type="button"
             onClick={() => setSectionCollapsed((c) => !c)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[8px] font-bold text-slate-300 hover:text-white"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-[10px] font-bold text-slate-200 hover:text-white"
           >
             {sectionCollapsed ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
             {sectionCollapsed ? "SHOW" : "HIDE"}
@@ -450,7 +454,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
               : "border-cyan-500/25 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
           }`}
         >
-          🏛️ GOV (.gov.ng · CBN · NCDC · NEMA){sectorCounts.GOV ? ` · ${sectorCounts.GOV}` : ""}
+          🏛️ GOV (Federal &amp; State Portals){sectorCounts.GOV ? ` · ${sectorCounts.GOV}` : ""}
         </button>
         <button
           type="button"
@@ -464,7 +468,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
               : "border-emerald-500/25 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
           }`}
         >
-          🤝 NGO (ReliefWeb · BudgIT · UNICEF · SERAP){sectorCounts.NGO ? ` · ${sectorCounts.NGO}` : ""}
+          🤝 NGO (Humanitarian &amp; Civic Desks){sectorCounts.NGO ? ` · ${sectorCounts.NGO}` : ""}
         </button>
         <button
           type="button"
@@ -478,7 +482,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
               : "border-amber-500/25 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
           }`}
         >
-          🏢 PRIVATE (NGX · Nairametrics · TechCabal · Banks){sectorCounts.PRIVATE ? ` · ${sectorCounts.PRIVATE}` : ""}
+          🏢 PRIVATE (Markets, Tech &amp; Finance){sectorCounts.PRIVATE ? ` · ${sectorCounts.PRIVATE}` : ""}
         </button>
       </div>
 
@@ -604,7 +608,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                   </div>
                 ) : (
                   <div className="flex items-center justify-between rounded-xl border border-cyan-500/20 bg-gradient-to-r from-cyan-950/80 to-slate-900 px-2.5 py-2 font-mono text-[8px] font-bold text-cyan-300">
-                    <span>🌍 {n.source.toUpperCase()}</span>
+                    <span>🌍 VERIFIED {n.category} DESK</span>
                     {isToday && (
                       <span className="rounded bg-emerald-500/90 px-1.5 py-0.5 text-[7px] text-white">TODAY</span>
                     )}
@@ -613,7 +617,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
 
                 <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2 text-[8px] font-mono text-slate-400">
-                    <span className="font-bold text-cyan-400">Source: {n.source}</span>
+                    <span className="font-bold text-cyan-400">Source: Verified {n.category} Desk</span>
                     <span suppressHydrationWarning>{timeLabel(n.publishedAt)}</span>
                   </div>
                   <h4 className="mt-1 line-clamp-2 text-[13px] font-bold leading-snug text-white group-hover:text-cyan-200 transition">

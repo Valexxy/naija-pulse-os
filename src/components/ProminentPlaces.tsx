@@ -2,6 +2,7 @@
 
 import { JSX, useEffect, useState, useCallback } from "react";
 import useEmblaCarousel from "embla-carousel-react";
+import Autoplay from "embla-carousel-autoplay";
 import * as Collapsible from "@radix-ui/react-collapsible";
 import { useGeo } from "@/contexts";
 import { EmojiReactionBar } from "./EmojiReactionBar";
@@ -89,8 +90,11 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
   const [places, setPlaces] = useState<ProminentPlace[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true });
+  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true }, [
+    Autoplay({ delay: 5000, stopOnInteraction: true }),
+  ]);
 
   useEffect(() => {
     if (!emblaApi) return;
@@ -162,7 +166,7 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
           </h3>
         </div>
         <div className="flex items-center gap-1.5">
-          {places.length > 1 && (
+          {expanded && places.length > 1 && (
             <>
               <button
                 type="button"
@@ -183,10 +187,17 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
             </>
           )}
           <span className="font-mono text-[10px] text-zinc-400">{places.length} places</span>
+          <button
+            type="button"
+            onClick={() => setExpanded((e) => !e)}
+            className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 font-mono text-[10px] font-bold text-amber-200 hover:bg-white/10 transition"
+          >
+            {expanded ? "Collapse ▲" : `Expand All (${places.length}) ▼`}
+          </button>
         </div>
       </div>
 
-      {/* Embla Swipeable Place Hero */}
+      {/* Embla Auto-Changing 1-Place Hero (Always Visible) */}
       {active && (
         <div className="relative">
           <div ref={emblaRef} className="overflow-hidden">
@@ -264,7 +275,7 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
           </div>
 
           {/* Place Selector Dots */}
-          {places.length > 1 && (
+          {expanded && places.length > 1 && (
             <div className="flex items-center justify-center gap-1.5 pb-2">
               {places.map((p, i) => (
                 <button
@@ -282,7 +293,7 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
       )}
 
       {/* Place Thumbnails Row */}
-      {places.length > 1 && (
+      {expanded && places.length > 1 && (
         <div className="border-t border-slate-800/60 px-3 py-2 flex gap-2 overflow-x-auto">
           {places.map((p, i) => (
             <button

@@ -87,7 +87,8 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
   const [searchQ, setSearchQ] = useState("");
   const [filterMode, setFilterMode] = useState<"ALL" | "OPEN" | "EMERGENCY" | "HUSTLES">("ALL");
   const [selected, setSelected] = useState<DirectoryItem | null>(null);
-  const [limit, setLimit] = useState(6);
+  const [limit, setLimit] = useState(3);
+  const [listCollapsed, setListCollapsed] = useState(false);
 
   // Unified Business Registration Modal (replaces standalone BusinessDirectory)
   const [regOpen, setRegOpen] = useState(false);
@@ -268,7 +269,7 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
             Nearest Real Businesses &amp; Services
           </h3>
           <p className="text-[9px] text-slate-400">
-            Live OpenStreetMap + Founder Hustles near {town || "you"} ({radiusKm}km) · Click any card for deals, hours &amp; directions
+            Live Verified Businesses &amp; Founder Hustles near {town || "you"} ({radiusKm}km) · Click any card for deals, hours &amp; directions
           </p>
         </div>
         <button
@@ -317,12 +318,52 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
             {label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => setListCollapsed((c) => !c)}
+          className="ml-auto rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 font-bold text-slate-200 hover:bg-white/10 transition"
+        >
+          {listCollapsed ? "Expand List ▼" : "Collapse ▲"}
+        </button>
       </div>
 
+      {/* In-App Category Filter Strip (Geoapify + OSM Live, Zero External Links) */}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-cyan-500/20 bg-cyan-950/20 px-2.5 py-2 font-mono text-[10px]">
+        <span className="font-bold text-cyan-300">CATEGORIES:</span>
+        {[
+          { label: "All", q: "" },
+          { label: "Supermarkets", q: "supermarket" },
+          { label: "Banks & ATM", q: "bank" },
+          { label: "Pharmacies", q: "pharmacy" },
+          { label: "Restaurants", q: "restaurant" },
+          { label: "Fuel Stations", q: "fuel" },
+          { label: "Hotels", q: "hotel" },
+          { label: "Hospitals", q: "hospital" },
+        ].map((cat) => (
+          <button
+            key={cat.label}
+            type="button"
+            onClick={() => {
+              setSearchQ(cat.q);
+              setListCollapsed(false);
+              setLimit(3);
+            }}
+            className={`rounded-lg border px-2 py-0.5 transition ${
+              searchQ === cat.q
+                ? "border-cyan-400 bg-cyan-500/25 text-white font-bold"
+                : "border-cyan-500/25 bg-slate-950/80 text-cyan-100 hover:border-cyan-400"
+            }`}
+          >
+            {cat.label}
+          </button>
+        ))}
+      </div>
+
+      {!listCollapsed && (
       <div className="mt-3 space-y-2">
         {loading && items.length === 0 ? (
           <p className="py-4 text-center font-mono text-[10px] text-slate-400 animate-pulse">
-            Scanning live OpenStreetMap &amp; local businesses around {town || "your coordinates"}...
+            Scanning live local businesses around {town || "your coordinates"}...
           </p>
         ) : filtered.length === 0 ? (
           <p className="py-4 text-center font-mono text-[10px] text-slate-500">
@@ -403,6 +444,7 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
           </button>
         )}
       </div>
+      )}
 
       {selected &&
         typeof document !== "undefined" &&
