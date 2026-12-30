@@ -25,10 +25,47 @@ function normalizeNigerianSpeech(raw: string): string {
     .slice(0, 650);
 }
 
+async function fetchGoogleTranslateTts(text: string, lang = "EN"): Promise<Buffer> {
+  const tlMap: Record<string, string> = {
+    YO: "yo",
+    IG: "ig",
+    HA: "ha",
+    PIDGIN: "en-NG",
+    EN: "en-NG",
+  };
+  const tl = tlMap[lang.toUpperCase()] || "en-NG";
+  // Split into <=185-char chunks at word/sentence boundaries
+  const words = text.split(/\s+/);
+  const chunks: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    if ((cur + " " + w).trim().length > 185) {
+      if (cur) chunks.push(cur);
+      cur = w;
+    } else {
+      cur = (cur + " " + w).trim();
+    }
+  }
+  if (cur) chunks.push(cur);
+
+  const buffers: Buffer[] = [];
+  for (const c of chunks.slice(0, 4)) {
+    const u = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(c)}&tl=${tl}&client=tw-ob`;
+    const res = await fetch(u, {
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) throw new Error(`GTTS HTTP ${res.status}`);
+    buffers.push(Buffer.from(await res.arrayBuffer()));
+  }
+  return Buffer.concat(buffers);
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const rawText = (searchParams.get("text") || "").trim();
   const voiceParam = (searchParams.get("voice") || "ezinne").toLowerCase();
+  const langParam = (searchParams.get("lang") || "EN").toUpperCase();
 
   const text = normalizeNigerianSpeech(rawText);
   if (!text) {
@@ -36,7 +73,7 @@ export async function GET(req: NextRequest) {
   }
 
   const voice = voiceParam === "abeo" ? "en-NG-AbeoNeural" : "en-NG-EzinneNeural";
-  const cacheKey = `${voice}:${text}`;
+  const cacheKey = `${voice}:${langParam}:${text}`;
   const cached = audioCache.get(cacheKey);
   if (cached) {
     return new NextResponse(Buffer.from(cached), {
@@ -56,7 +93,7 @@ export async function GET(req: NextRequest) {
 
     const chunks: Buffer[] = [];
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("TTS timeout")), 6000);
+      const timer = setTimeout(() => reject(new Error("TTS timeout")), 3500);
       audioStream.on("data", (chunk: Buffer) => chunks.push(chunk));
       audioStream.on("end", () => {
         clearTimeout(timer);
@@ -81,6 +118,19 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch {
-    return NextResponse.json({ error: "Nigerian neural TTS unavailable" }, { status: 503 });
+    try {
+      const fallbackBuf = await fetchGoogleTranslateTts(text, langParam);
+      audioCache.set(cacheKey, new Uint8Array(fallbackBuf));
+      return new NextResponse(new Uint8Array(fallbackBuf), {
+        headers: {
+          "Content-Type": "audio/mpeg",
+          "Content-Length": String(fallbackBuf.byteLength),
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "public, max-age=1800",
+        },
+      });
+    } catch {
+      return NextResponse.json({ error: "Nigerian neural TTS unavailable" }, { status: 503 });
+    }
   }
 }
