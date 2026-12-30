@@ -9,6 +9,16 @@ import {
 
 export const dynamic = "force-dynamic";
 
+const BOILERPLATE_RX = /^(read also|also read|advertisement|sponsored|follow us|subscribe|cookie|sign in|menu|share this|leave a reply|copyright|all rights reserved|click here|join our whatsapp|related news|trending now)/i;
+const CAPTCHA_OR_JUNK_RX = /(unusual traffic from your computer|recaptcha|verify you are human|enable javascript|cloudflare|access denied|403 forbidden|robot check|automated queries|malware.*google)/i;
+
+function isValidArticleBody(paras: string[], title: string): boolean {
+  if (paras.length < 2) return false;
+  const joined = paras.join(" ");
+  if (CAPTCHA_OR_JUNK_RX.test(joined)) return false;
+  return hasTopicOverlap(title, joined);
+}
+
 function extractViaReadability(html: string): string[] {
   try {
     const { document } = parseHTML(html);
@@ -18,7 +28,7 @@ function extractViaReadability(html: string): string[] {
     return article.textContent
       .split(/\n+/)
       .map((p) => p.replace(/\s+/g, " ").trim())
-      .filter((p) => p.length >= 50)
+      .filter((p) => p.length >= 50 && !BOILERPLATE_RX.test(p))
       .slice(0, 20);
   } catch {
     return [];
@@ -185,7 +195,7 @@ export async function GET(req: NextRequest) {
 
   // 3. Standard web article / resolved Google News link -> direct extract + Jina Reader full-article fallback
   const targetUrl = url.includes("news.google.com") ? await resolveGoogleNewsUrl(url) : url;
-  if (!targetUrl.includes("news.google.com")) {
+  if (!targetUrl.includes("news.google.com") && !targetUrl.includes("support.google.com")) {
     try {
       const res = await fetch(targetUrl, {
         signal: AbortSignal.timeout(5500),
@@ -198,23 +208,27 @@ export async function GET(req: NextRequest) {
       if (res.ok) {
         const html = await res.text();
         const readParas = extractViaReadability(html);
-        const { paragraphs, verifiedMatch } = extractVerifiedArticleParagraphs(html, title);
-        const finalParas = readParas.length >= 3 ? readParas : paragraphs;
-        if ((readParas.length >= 3 || verifiedMatch) && finalParas.length >= 2) {
+        const { paragraphs } = extractVerifiedArticleParagraphs(html, title);
+        const finalParas = isValidArticleBody(readParas, title)
+          ? readParas
+          : isValidArticleBody(paragraphs, title)
+            ? paragraphs
+            : [];
+        if (finalParas.length >= 2) {
           return NextResponse.json({
             title: decodeHtmlEntities(title),
             source,
             url: targetUrl,
             paragraphs: finalParas,
             comments: [],
-            mode: readParas.length >= 3 ? "MOZILLA_READABILITY" : "ARTICLE",
+            mode: isValidArticleBody(readParas, title) ? "MOZILLA_READABILITY" : "ARTICLE",
           });
         }
       }
     } catch {}
 
     const jinaParas = await extractViaJinaReader(targetUrl, title);
-    if (jinaParas.length >= 2) {
+    if (isValidArticleBody(jinaParas, title)) {
       return NextResponse.json({
         title: decodeHtmlEntities(title),
         source,

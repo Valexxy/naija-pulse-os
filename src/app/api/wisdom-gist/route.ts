@@ -350,9 +350,39 @@ export async function GET(req: NextRequest) {
     },
   ];
 
+  // Fetch live daily local headlines for town & state so Spotlight always carries today's fresh updates
+  let liveSpotlightZones: Array<{ zone: string; title: string; detail: string }> = [];
+  try {
+    const rssQ = `${town} ${state} Nigeria`.trim();
+    const rssRes = await fetch(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(rssQ)}&hl=en-NG&gl=NG&ceid=NG:en`,
+      { signal: AbortSignal.timeout(3000), cache: "no-store" }
+    );
+    if (rssRes.ok) {
+      const xml = await rssRes.text();
+      const titles = [...xml.matchAll(/<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/gi)]
+        .map((m) => m[1].replace(/<[^>]+>/g, "").trim())
+        .filter((t) => t.length > 12)
+        .slice(0, 3);
+      if (titles.length > 0) {
+        liveSpotlightZones.push({
+          zone: `Today in ${town}`,
+          title: titles[0].slice(0, 72),
+          detail: `Live ${new Date().toLocaleDateString("en-NG", { month: "short", day: "numeric" })} pulse: ${titles.join(" · ")}`,
+        });
+      }
+    }
+  } catch {}
+
+  const mergedRawZones = [...liveSpotlightZones, ...rawZones];
+
   // Rotate zone order daily so Spotlight refreshes every day
   const dayOfYear = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86_400_000);
-  const rotatedZones = rawZones.map((_, i) => rawZones[(i + dayOfYear) % rawZones.length]);
+  const rotatedZones = [
+    ...liveSpotlightZones,
+    ...rawZones.map((_, i) => rawZones[(i + dayOfYear) % rawZones.length]),
+  ];
+  void mergedRawZones;
 
   // Fetch exact unique Wikipedia/Wikimedia picture for EACH Spotlight zone
   const usedZoneUrls = new Set<string>();

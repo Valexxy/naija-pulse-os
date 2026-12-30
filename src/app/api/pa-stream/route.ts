@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { streamText, tool } from "ai";
-import { groq } from "@ai-sdk/groq";
-import { google } from "@ai-sdk/google";
+import { stepCountIs, streamText, tool } from "ai";
+import { createGroq } from "@ai-sdk/groq";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { z } from "zod";
 import { searchCredibleIntel1Year } from "@/app/api/ask-intel/route";
 import { LANG_LABELS } from "@/lib/naija-i18n";
+import { isPromptInjectionAttempt, SAFE_REFUSAL_MESSAGE, sanitizeAiOutput } from "@/lib/ai-safety-guard";
 import type { LangMode } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +31,12 @@ export async function POST(req: NextRequest) {
     const q = (body.input || "").trim();
     if (!q) {
       return NextResponse.json({ error: "Empty prompt" }, { status: 400 });
+    }
+    if (isPromptInjectionAttempt(q)) {
+      return new Response(SAFE_REFUSAL_MESSAGE, {
+        status: 200,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
     }
 
     const city = body.city || "Nigeria";
@@ -124,46 +131,71 @@ LIVE CONTEXT:
       }),
     };
 
-    const model = process.env.GROQ_API_KEY
-      ? groq("llama-3.1-8b-instant")
-      : process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY
-        ? google("gemini-2.5-flash")
-        : null;
+    const groqKey = process.env.GROQ_API_KEY;
+    const googleKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    const groqProvider = groqKey ? createGroq({ apiKey: groqKey }) : null;
+    const googleProvider = googleKey ? createGoogleGenerativeAI({ apiKey: googleKey }) : null;
 
-    if (!model) {
+    const primaryModel = googleProvider
+      ? googleProvider("gemini-2.5-flash")
+      : groqProvider
+        ? groqProvider("llama-3.1-8b-instant")
+        : null;
+    const fallbackModel = googleProvider && groqProvider ? groqProvider("llama-3.1-8b-instant") : null;
+
+    if (!primaryModel) {
       return NextResponse.json({ error: "No AI provider configured" }, { status: 503 });
     }
 
-    const result = streamText({
-      model,
-      system,
-      messages,
-      tools,
-      maxOutputTokens: 280,
-      temperature: 0.35,
-    });
+    const runStream = async (modelToUse: NonNullable<typeof primaryModel>, controller: ReadableStreamDefaultController<Uint8Array>, encoder: TextEncoder) => {
+      let emittedText = false;
+      const result = streamText({
+        model: modelToUse,
+        system,
+        messages,
+        tools,
+        stopWhen: stepCountIs(3),
+        maxOutputTokens: 280,
+        temperature: 0.35,
+      });
+
+      for await (const part of result.fullStream) {
+        if (part.type === "text-delta" && part.text) {
+          emittedText = true;
+          controller.enqueue(encoder.encode(JSON.stringify({ t: sanitizeAiOutput(part.text) }) + "\n"));
+        } else if (part.type === "tool-call") {
+          controller.enqueue(
+            encoder.encode(
+              JSON.stringify({
+                a: { type: part.toolName, ...(part.input as Record<string, unknown>) },
+              }) + "\n"
+            )
+          );
+        } else if (part.type === "error") {
+          throw new Error("Stream error");
+        }
+      }
+      return emittedText;
+    };
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
         try {
-          for await (const part of result.fullStream) {
-            if (part.type === "text-delta") {
-              controller.enqueue(encoder.encode(JSON.stringify({ t: part.text }) + "\n"));
-            } else if (part.type === "tool-call") {
-              controller.enqueue(
-                encoder.encode(
-                  JSON.stringify({
-                    a: { type: part.toolName, ...(part.input as Record<string, unknown>) },
-                  }) + "\n"
-                )
-              );
-            }
+          const ok = await runStream(primaryModel, controller, encoder);
+          if (!ok && fallbackModel) {
+            await runStream(fallbackModel, controller, encoder);
           }
         } catch {
+          if (fallbackModel) {
+            try {
+              const ok2 = await runStream(fallbackModel, controller, encoder);
+              if (ok2) return;
+            } catch {}
+          }
           controller.enqueue(
             encoder.encode(
-              JSON.stringify({ t: `Ready in ${city}, ${state} — ask me to schedule, navigate, or brief you!` }) + "\n"
+              JSON.stringify({ t: `Ready in ${city}, ${state} — ask me to schedule, navigate, or brief you! For medical emergencies dial 112.` }) + "\n"
             )
           );
         } finally {

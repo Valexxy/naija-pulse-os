@@ -41,10 +41,11 @@ export async function GET(req: NextRequest) {
   const overpassQ = `
     [out:json][timeout:6];
     (
-      node(around:12000,${lat},${lng})["amenity"~"clinic|hospital|doctors|marketplace|school|drinking_water|fuel"];
+      node(around:12000,${lat},${lng})["amenity"~"clinic|hospital|doctors|marketplace|school|drinking_water|fuel|bus_station|police|ferry_terminal"];
       node(around:12000,${lat},${lng})["man_made"="water_well"];
+      node(around:12000,${lat},${lng})["railway"="station"];
     );
-    out body 40;
+    out body 50;
   `;
 
   const [floodRes, agroRes, osmRes] = await Promise.allSettled([
@@ -104,7 +105,7 @@ export async function GET(req: NextRequest) {
       : "MODERATE FARMING CONDITIONS";
 
   // 3. Nearest Rural & Town Infrastructure within 12km
-  const counts = { health: 0, markets: 0, schools: 0, water: 0, fuel: 0 };
+  const counts = { health: 0, markets: 0, schools: 0, water: 0, fuel: 0, transit: 0, police: 0 };
   const nearestSpots: Array<{ name: string; kind: string; distKm: number }> = [];
 
   if (osmRes.status === "fulfilled" && Array.isArray(osmRes.value?.elements)) {
@@ -116,6 +117,7 @@ export async function GET(req: NextRequest) {
       if (!el.lat || !el.lon) continue;
       const am = el.tags?.amenity || "";
       const mm = el.tags?.man_made || "";
+      const rw = el.tags?.railway || "";
       let kind = "Infrastructure";
       if (/clinic|hospital|doctors/.test(am)) {
         counts.health++;
@@ -132,6 +134,12 @@ export async function GET(req: NextRequest) {
       } else if (am === "fuel") {
         counts.fuel++;
         kind = "Fuel";
+      } else if (am === "bus_station" || am === "ferry_terminal" || rw === "station") {
+        counts.transit++;
+        kind = "Park / Transit";
+      } else if (am === "police") {
+        counts.police++;
+        kind = "Police";
       }
       const name = el.tags?.name || `${kind} Point`;
       nearestSpots.push({
@@ -144,6 +152,13 @@ export async function GET(req: NextRequest) {
   }
 
   const localClaims = getClaims(town === "Nigeria" ? undefined : town).slice(0, 6);
+
+  const waterStress: "LOW" | "MODERATE" | "HIGH DRY-SPELL" =
+    rain3dMm === 0 && soilMoisture !== null && soilMoisture < 0.14
+      ? "HIGH DRY-SPELL"
+      : rain3dMm < 5 && soilMoisture !== null && soilMoisture < 0.2
+        ? "MODERATE"
+        : "LOW";
 
   return NextResponse.json({
     ok: true,
@@ -158,6 +173,7 @@ export async function GET(req: NextRequest) {
       soilMoisture,
       soilTempC,
       rain3dMm,
+      waterStress,
       advisory: agroStatus,
     },
     infrastructure12km: {

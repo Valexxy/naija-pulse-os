@@ -425,6 +425,17 @@ export async function GET(req: NextRequest) {
             if (!imgUrl || /\.(svg|pdf|ogg|webm)$/i.test(imgUrl)) continue;
             const cleanName = cp.title.replace(/^File:/i, "").replace(/\.[a-z0-9]+$/i, "").replace(/_/g, " ");
             const rawDesc = (info?.extmetadata?.ImageDescription?.value || "").replace(/<[^>]+>/g, "").trim();
+            // Reject iNaturalist/wildlife/specimen uploads, numeric camera IDs, and non-landmark files
+            const combinedText = `${cleanName} ${rawDesc}`;
+            if (
+              /\d{5,}/.test(cleanName) ||
+              /^(img|dsc|pxl|vid|screenshot|wa\d+|iss\d+)/i.test(cleanName.trim()) ||
+              /\b(inaturalist|specimen|lepidoptera|butterfly|moth|beetle|spider|arachnid|genus|species|graphium|papilio|nymphalidae|fungi|flora|fauna|herbarium|entomology|ornithology|insecta|coleoptera|diptera|hymenoptera|odonata|hemiptera|orthoptera|larva|pupa|holotype|taxonom|view of earth)\b/i.test(
+                combinedText
+              )
+            ) {
+              continue;
+            }
             livePlaces.push({
               id: `commons-${cp.pageid}`,
               name: cleanName.slice(0, 60),
@@ -657,16 +668,39 @@ function buildLocalTownPlaces(town: string, state: string, lat: number, lng: num
     places = [...places.slice(shift), ...places.slice(0, shift)];
   }
 
+  // Live Wikipedia GeoSearch + daily Google News RSS so Prominent Places always reflects today's local area
+  let liveNewsSnippet = "";
+  try {
+    const rssRes = await fetch(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(`${town} ${state} Nigeria`)}&hl=en-NG&gl=NG&ceid=NG:en`,
+      { signal: AbortSignal.timeout(2500), cache: "no-store" }
+    );
+    if (rssRes.ok) {
+      const xml = await rssRes.text();
+      const firstTitle = xml.match(/<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i)?.[1]
+        ?.replace(/<[^>]+>/g, "")
+        .trim();
+      if (firstTitle) liveNewsSnippet = firstTitle.slice(0, 90);
+    }
+  } catch {}
+
+  // Deterministic daily rotation BEFORE slicing so Prominent Places change every 24h instead of repeating the first 5
+  const daySeed = Math.floor((Date.now() + 3_600_000) / 86_400_000);
+  if (places.length > 1) {
+    const rotateOffset = (daySeed * 3) % places.length;
+    places = [...places.slice(rotateOffset), ...places.slice(0, rotateOffset)];
+  }
+
   // Enrich with AI trending context & longer narrative
   places = places.map((pl, idx) => ({
     ...pl,
     tagline:
-      idx === 0 && trendingBoostNames[0]
-        ? `🔥 Trending around ${town}: ${trendingBoostNames[0].slice(0, 75)}`
+      idx === 0 && (liveNewsSnippet || trendingBoostNames[0])
+        ? `🔥 Today in ${town}: ${(liveNewsSnippet || trendingBoostNames[0]).slice(0, 82)}`
         : pl.tagline,
     seasonalNote:
       pl.seasonalNote ||
-      `AI Pulse (${timeVibe}): Active spot around ${town}, ${state} right now — check live traffic & nearby businesses before heading out.`,
+      `Live (${new Date().toLocaleDateString("en-NG", { month: "short", day: "numeric" })} · ${timeVibe}): Active spot around ${town}, ${state} — check nearby businesses & road pulse before heading out.`,
   }));
 
   // Multi-source real image pipeline: Wikimedia Geo -> Wikipedia Search -> Commons Search -> Category Photo Pool (Never fails!)
@@ -731,17 +765,6 @@ function buildLocalTownPlaces(town: string, state: string, lat: number, lng: num
   if (tier !== "all") {
     places = places.filter((p) => p.sponsored?.tier === tier);
   }
-
-  // Deterministic daily rotation so Prominent Places refresh every 24h while keeping tier priority
-  const daySeed = Math.floor(Date.now() / 86_400_000);
-  const tierPriority: Record<string, number> = { government: 0, sponsor: 1, premium: 2, standard: 3, undefined: 4 };
-  const rotateOffset = places.length > 1 ? daySeed % places.length : 0;
-  const rotated = [...places.slice(rotateOffset), ...places.slice(0, rotateOffset)];
-  places = rotated.sort((a, b) => {
-    const aP = tierPriority[a.sponsored?.tier || "undefined"] ?? 4;
-    const bP = tierPriority[b.sponsored?.tier || "undefined"] ?? 4;
-    return aP - bP;
-  });
 
   return NextResponse.json({
     places: places.slice(0, limit),
