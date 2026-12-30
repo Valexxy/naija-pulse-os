@@ -6,8 +6,14 @@ import { motion } from "motion/react";
 import {
   ArrowUp,
   Check,
+  Compass,
   Copy,
+  MusicNotes,
+  Newspaper,
   ShieldCheck,
+  ShieldWarning,
+  Sparkle,
+  TrendUp,
   WhatsappLogo,
 } from "@phosphor-icons/react";
 import { PrivacyAndComplianceModal } from "./PrivacyAndComplianceModal";
@@ -26,28 +32,53 @@ export function Footer() {
       initial={{ opacity: 0, y: 8 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      className="bento-card mx-auto mt-6 max-w-7xl rounded-2xl px-4 py-3.5 shadow-xl"
+      className="bento-card mx-auto mt-4 mb-[max(4.5rem,calc(4.5rem+env(safe-area-inset-bottom)))] max-w-7xl rounded-2xl border border-emerald-400/25 bg-gradient-to-br from-[#07101f]/95 via-[#0a1b2a]/95 to-[#062920]/90 px-3.5 py-3.5 sm:px-5 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.78)]"
     >
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {/* Compact Brand + Core 7 & Portal Links */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex items-center gap-2">
-            <span className="font-sans text-xs font-bold text-white">Naija Pulse OS</span>
+            <img
+              src="/icon.svg"
+              alt="Naija Pulse OS"
+              className="h-6 w-6 rounded-lg shadow-[0_0_14px_rgba(16,185,129,0.45)]"
+            />
+            <span className="font-sans text-xs font-extrabold tracking-tight text-white">Naija Pulse OS</span>
             <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9px] font-semibold text-emerald-300">
               by Valexxy
             </span>
           </div>
 
-          <nav aria-label="Footer Navigation" className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] text-zinc-400">
-            <a href="#sec-pa" className="hover:text-cyan-300 transition">AI Twin</a>
-            <a href="#sec-news" className="hover:text-cyan-300 transition">News</a>
-            <a href="#sec-market" className="hover:text-cyan-300 transition">Market</a>
-            <a href="#sec-map" className="hover:text-cyan-300 transition">Map</a>
-            <a href="#sec-media" className="hover:text-cyan-300 transition">Media</a>
-            <a href="#sec-local" className="hover:text-cyan-300 transition">Local</a>
-            <a href="#sec-sos" className="hover:text-rose-300 transition">SOS</a>
-            <Link href="/partners" className="text-emerald-300 hover:text-emerald-200 transition">Grants &amp; Partners</Link>
-            <Link href="/labs" className="text-fuchsia-300 hover:text-fuchsia-200 transition">Labs</Link>
+          <nav aria-label="Footer Navigation" className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-zinc-300">
+            {([
+              { id: "#sec-pa", deck: "PA", label: "AI Twin", Icon: Sparkle, color: "text-emerald-400" },
+              { id: "#sec-news", deck: "NEWS", label: "News", Icon: Newspaper, color: "text-cyan-400" },
+              { id: "#sec-market", deck: "MARKET", label: "Market", Icon: TrendUp, color: "text-emerald-300" },
+              { id: "#sec-media", deck: "MEDIA", label: "Media", Icon: MusicNotes, color: "text-pink-400" },
+              { id: "#sec-local", deck: "LOCAL", label: "Local", Icon: Compass, color: "text-sky-400" },
+              { id: "#sec-sos", deck: "SOS", label: "SOS", Icon: ShieldWarning, color: "text-rose-400" },
+            ] as const).map((item) => {
+              const Icon = item.Icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(
+                      new CustomEvent("np:switch-pillar", {
+                        detail: { deck: item.deck, selector: item.id },
+                      })
+                    );
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 hover:border-cyan-400/40 hover:bg-white/10 transition"
+                >
+                  <Icon weight="duotone" className={`h-3 w-3 ${item.color}`} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+            <Link href="/partners" className="rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-1 text-emerald-300 hover:bg-emerald-500/20 transition">Grants</Link>
+            <Link href="/labs" className="rounded-full border border-fuchsia-400/25 bg-fuchsia-500/10 px-2.5 py-1 text-fuchsia-300 hover:bg-fuchsia-500/20 transition">Labs</Link>
           </nav>
         </div>
 
@@ -82,13 +113,19 @@ export function Footer() {
       </div>
 
       {/* Slim Compliance & Copyright Row */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5 font-mono text-[10px] text-zinc-500">
-        <span className="inline-flex items-center gap-1.5">
-          <ShieldCheck weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
-          © {new Date().getFullYear()} Naija Pulse OS · Next.js · MapLibre · Lenis · HLS.js
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-400/15 pt-2.5 font-mono text-[10px] text-slate-300">
+        <span className="inline-flex items-center gap-1.5" suppressHydrationWarning>
+          <ShieldCheck weight="duotone" className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+          <span>© 2026 Naija Pulse OS · Next.js · MapLibre · HLS.js</span>
         </span>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <Link href="/terms" className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-slate-200 hover:bg-white/10">
+            Terms
+          </Link>
+          <Link href="/privacy" className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-emerald-200 hover:bg-white/10">
+            Privacy
+          </Link>
           <button type="button" onClick={() => setLegalOpen("privacy")} className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-emerald-300 hover:bg-white/10">
             NDPA &amp; GDPR
           </button>

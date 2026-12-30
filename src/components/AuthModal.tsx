@@ -17,6 +17,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { playUiSuccess, playUiSwitch, playUiTap } from "@/lib/ui-sounds";
+import { authenticateLocalPasskey, hasLocalPasskey, registerLocalPasskey } from "@/lib/mobile-device-engine";
 
 export interface AuthUserInfo {
   username: string;
@@ -177,6 +178,22 @@ export function AuthModal({
             </div>
             <button
               type="button"
+              onClick={async () => {
+                const ok = await registerLocalPasskey(user.username);
+                if (ok) {
+                  playUiSuccess();
+                  setInfoMsg("Fingerprint / FaceID Passkey enabled on this device!");
+                } else {
+                  setError("Biometric passkey unavailable or cancelled on this device.");
+                }
+              }}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/15 py-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 transition"
+            >
+              <ShieldCheck weight="duotone" className="h-4 w-4" />
+              Enable Fingerprint / FaceID Passkey
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 playUiTap();
                 onLogout();
@@ -187,9 +204,56 @@ export function AuthModal({
               <SignOut weight="duotone" className="h-4 w-4" />
               Sign Out
             </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!window.confirm("Permanently delete your account & synced cloud XP?")) return;
+                setBusy(true);
+                try {
+                  const res = await fetch("/api/auth", { method: "DELETE" });
+                  if (res.ok) {
+                    try {
+                      localStorage.removeItem("np_last_user");
+                      localStorage.removeItem("naija_pulse_passkey_cred_v1");
+                    } catch {}
+                    onLogout();
+                    onClose();
+                  } else {
+                    setError("Could not delete account right now.");
+                  }
+                } catch {
+                  setError("Network error while deleting account.");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              disabled={busy}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/5 py-2 text-[11px] font-medium text-slate-400 hover:border-rose-500/40 hover:text-rose-300 transition disabled:opacity-50"
+            >
+              Delete Account Permanently
+            </button>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 font-sans">
+            {hasLocalPasskey() && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await authenticateLocalPasskey();
+                  if (res.ok && res.username) {
+                    playUiSuccess();
+                    onAuthSuccess({ username: res.username, xp: 0, streak: 1 });
+                    onClose();
+                  } else {
+                    setError("Passkey verification cancelled or unavailable.");
+                  }
+                }}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-400/45 bg-emerald-500/20 py-2.5 text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
+              >
+                <ShieldCheck weight="duotone" className="h-4 w-4 text-emerald-300" />
+                Sign In With Fingerprint / FaceID
+              </button>
+            )}
             <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-white/5 p-1 text-xs font-semibold">
               <button
                 type="button"

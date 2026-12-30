@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { motion } from "motion/react";
-import { Check, Copy, MapPin, PhoneCall, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
+import { Check, Compass, Copy, Flashlight, MapPin, PhoneCall, RefreshCw, ShieldAlert, Sparkles, UserCheck } from "lucide-react";
+import { headingToCompass, setMobileTorch, shareCheckInWithTrustedContact } from "@/lib/mobile-device-engine";
 import { useGeo, useUI } from "@/contexts";
 import { tStrings } from "@/lib/naija-i18n";
 import { SpeakButton } from "./SpeakButton";
@@ -51,6 +52,22 @@ export function EmergencyNumbersTopBar() {
   const [aiEngine, setAiEngine] = useState<string>("AI Emergency Radar");
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [torchOn, setTorchOn] = useState(false);
+  const [compassDeg, setCompassDeg] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onOrient = (e: DeviceOrientationEvent) => {
+      const webkitHeading = (e as unknown as { webkitCompassHeading?: number }).webkitCompassHeading;
+      const deg = typeof webkitHeading === "number" ? webkitHeading : typeof e.alpha === "number" ? 360 - e.alpha : null;
+      if (deg !== null && Number.isFinite(deg)) setCompassDeg(Math.round(deg));
+    };
+    window.addEventListener("deviceorientation", onOrient);
+    return () => {
+      window.removeEventListener("deviceorientation", onOrient);
+      void setMobileTorch(false);
+    };
+  }, []);
 
   const activeState = selectedState || detectedState;
 
@@ -136,6 +153,34 @@ export function EmergencyNumbersTopBar() {
             >
               <MapPin className="h-3 w-3" /> MY GPS
             </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void shareCheckInWithTrustedContact({ town: detectedCity, state: activeState, lat: locationIntel?.lat, lng: locationIntel?.lng })}
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 font-mono text-[9px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+            title="Pick trusted phone contact & send live location check-in"
+          >
+            <UserCheck className="h-3 w-3" /> CHECK-IN
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const next = await setMobileTorch(!torchOn);
+              setTorchOn(next);
+            }}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[9px] font-bold transition ${
+              torchOn
+                ? "border-amber-400 bg-amber-500/25 text-amber-100"
+                : "border-white/15 bg-slate-900 text-slate-200 hover:border-amber-400/50"
+            }`}
+            title="Toggle mobile camera flashlight"
+          >
+            <Flashlight className="h-3 w-3" /> {torchOn ? "TORCH ON" : "TORCH"}
+          </button>
+          {compassDeg !== null && (
+            <span className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 font-mono text-[9px] font-bold text-cyan-200">
+              <Compass className="h-3 w-3" /> {headingToCompass(compassDeg)} ({compassDeg}°)
+            </span>
           )}
           <button
             type="button"

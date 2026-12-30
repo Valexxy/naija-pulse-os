@@ -46,6 +46,15 @@ interface CommodityPriceTrackerProps {
   initialState?: string;
   initialTown?: string;
   locationLabel?: string;
+  fxRates?: {
+    usdNgn: number;
+    gbpNgn: number;
+    eurNgn: number;
+    cadNgn: number;
+    ghsNgn: number;
+    kesNgn: number;
+    cnyNgn?: number;
+  };
 }
 
 export function CommodityPriceTracker({
@@ -55,7 +64,10 @@ export function CommodityPriceTracker({
   initialState,
   initialTown,
   locationLabel,
+  fxRates,
 }: CommodityPriceTrackerProps) {
+  const [fxAmount, setFxAmount] = useState("100");
+  const [fxCurrency, setFxCurrency] = useState<"USD" | "GBP" | "EUR" | "CAD" | "GHS" | "KES">("USD");
   const [prices, setPrices] = useState<CommodityPrice[]>(initialPrices ?? []);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<{
@@ -350,6 +362,53 @@ export function CommodityPriceTracker({
           )}
         </div>
       </div>
+
+      {/* Live Naira FX Quick Converter */}
+      {fxRates && (
+        <div className="mt-3 rounded-xl border border-emerald-500/25 bg-slate-900/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase text-emerald-300">FX → ₦:</span>
+            <input
+              type="number"
+              min="0"
+              value={fxAmount}
+              onChange={(e) => setFxAmount(e.target.value)}
+              aria-label="FX amount"
+              className="w-20 rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-white focus:border-emerald-400 focus:outline-none"
+            />
+            <select
+              value={fxCurrency}
+              onChange={(e) => setFxCurrency(e.target.value as typeof fxCurrency)}
+              aria-label="FX currency"
+              className="rounded-md border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-cyan-200 focus:border-emerald-400 focus:outline-none"
+            >
+              <option value="USD">USD</option>
+              <option value="GBP">GBP</option>
+              <option value="EUR">EUR</option>
+              <option value="CAD">CAD</option>
+              <option value="GHS">GHS</option>
+              <option value="KES">KES</option>
+            </select>
+          </div>
+          <div className="font-bold text-emerald-200 tabular-nums">
+            = ₦
+            {Math.round(
+              (parseFloat(fxAmount) || 0) *
+                (fxCurrency === "USD"
+                  ? fxRates.usdNgn
+                  : fxCurrency === "GBP"
+                  ? fxRates.gbpNgn
+                  : fxCurrency === "EUR"
+                  ? fxRates.eurNgn
+                  : fxCurrency === "CAD"
+                  ? fxRates.cadNgn
+                  : fxCurrency === "GHS"
+                  ? fxRates.ghsNgn
+                  : fxRates.kesNgn)
+            ).toLocaleString()}
+          </div>
+        </div>
+      )}
 
       {/* Filter Controls */}
       <div className="mt-3 mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">

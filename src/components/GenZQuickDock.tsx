@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { Drawer } from "vaul";
+import { motion } from "motion/react";
 import {
   Compass,
   GameController,
@@ -14,84 +15,169 @@ import {
   TrendUp,
   Newspaper,
   MapPinLine,
+  Microphone,
 } from "@phosphor-icons/react";
 
-const DOCK_SECTIONS = [
-  { id: "#sec-pa", label: "AI Digital Twin", sub: "Voice PA & Smart Planner", Icon: Sparkle, color: "text-emerald-400" },
-  { id: "#sec-globe", label: "3D World & Routes", sub: "Live traffic, flights & bypasses", Icon: Compass, color: "text-sky-400" },
-  { id: "#sec-media", label: "Culture & Glow", sub: "Music, FM, TV, Gists & Cobalt", Icon: MusicNotes, color: "text-pink-400" },
-  { id: "#sec-arena", label: "XP Arena & Arcade", sub: "Coordinate trivia & leaderboard", Icon: GameController, color: "text-amber-400" },
-  { id: "#sec-news", label: "Online & News", sub: "Member device feeds & radar", Icon: Newspaper, color: "text-cyan-400" },
-  { id: "#sec-market-places", label: "Market & Places", sub: "Live prices & nearby hubs", Icon: TrendUp, color: "text-emerald-300" },
-  { id: "#sec-local", label: "Area Intel", sub: "Town, LGA & weather radar", Icon: MapPinLine, color: "text-violet-400" },
-  { id: "#sec-sos", label: "24/7 SOS", sub: "Verified emergency lines", Icon: ShieldWarning, color: "text-rose-400" },
+const DOCK_SECTIONS: Array<{
+  id: string;
+  deck?: "ALL" | "PA" | "NEWS" | "MARKET" | "MEDIA" | "LOCAL" | "SOS";
+  href?: string;
+  label: string;
+  sub: string;
+  Icon: typeof Sparkle;
+  color: string;
+}> = [
+  { id: "all-pillars", deck: "ALL", label: "All Pillars", sub: "Show every live section together", Icon: SquaresFour, color: "text-white" },
+  { id: "#sec-pa", deck: "PA", label: "AI Digital Twin", sub: "Voice PA & Smart Planner", Icon: Sparkle, color: "text-emerald-400" },
+  { id: "#sec-local", deck: "LOCAL", label: "Sentinel Radar & Area", sub: "Town, LGA & weather radar", Icon: MapPinLine, color: "text-violet-400" },
+  { id: "#sec-news", deck: "NEWS", label: "News Watch Radar", sub: "Verified local & national news", Icon: Newspaper, color: "text-cyan-400" },
+  { id: "#sec-market", deck: "MARKET", label: "Market & Places", sub: "Live prices, FX & nearby hubs", Icon: TrendUp, color: "text-emerald-300" },
+  { id: "#sec-media", deck: "MEDIA", label: "Music, TV & Sports", sub: "FM, Live TV, Sports & DVR", Icon: MusicNotes, color: "text-pink-400" },
+  { id: "#sec-sos", deck: "SOS", label: "24/7 SOS", sub: "Verified emergency lines", Icon: ShieldWarning, color: "text-rose-400" },
+  { id: "labs-globe", href: "/labs", label: "3D World & Routes", sub: "Live traffic, flights & bypasses", Icon: Compass, color: "text-sky-400" },
+  { id: "labs-arena", href: "/labs", label: "XP Arena & Labs", sub: "Coordinate trivia & studio tools", Icon: GameController, color: "text-amber-400" },
 ];
 
 export function GenZQuickDock() {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [listening, setListening] = useState(false);
 
-  const scrollTo = (selector: string) => {
+  const runVoiceCommand = () => {
+    if (typeof window === "undefined") return;
+    const SR =
+      (window as unknown as { SpeechRecognition?: new () => { lang: string; interimResults: boolean; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void; start: () => void } }).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; interimResults: boolean; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void; start: () => void } }).webkitSpeechRecognition;
+    if (!SR) return;
+    try {
+      const rec = new SR();
+      rec.lang = "en-NG";
+      rec.interimResults = false;
+      setListening(true);
+      rec.onresult = (e) => {
+        const cmd = (e.results?.[0]?.[0]?.transcript || "").toLowerCase();
+        if (/sos|emergency|police|hospital/.test(cmd)) scrollTo("#sec-sos", "SOS");
+        else if (/market|price|fuel|dollar|fx/.test(cmd)) scrollTo("#sec-market", "MARKET");
+        else if (/news|headline/.test(cmd)) scrollTo("#sec-news", "NEWS");
+        else if (/music|radio|tv|sport|vibe/.test(cmd)) scrollTo("#sec-media", "MEDIA");
+        else if (/local|weather|radar|place/.test(cmd)) scrollTo("#sec-local", "LOCAL");
+        else if (/ai|twin|planner|ask/.test(cmd)) scrollTo("#sec-pa", "PA");
+        else if (/all/.test(cmd)) scrollTo("all-pillars", "ALL");
+      };
+      rec.onend = () => setListening(false);
+      rec.onerror = () => setListening(false);
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const scrollTo = (selector: string, deck?: "ALL" | "PA" | "NEWS" | "MARKET" | "MEDIA" | "LOCAL" | "SOS") => {
     setDrawerOpen(false);
+    if (deck) {
+      window.dispatchEvent(
+        new CustomEvent("np:switch-pillar", { detail: { deck, selector } })
+      );
+    }
     setTimeout(() => {
+      if (selector === "all-pillars") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
       const el = document.querySelector(selector);
       if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 80);
+    }, 90);
   };
 
   return (
     <>
       <nav
         aria-label="Quick Gen-Z Access Dock"
-        className="np-floating-dock fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-2 mx-auto z-40 flex w-fit max-w-[calc(100vw-1rem)] flex-wrap justify-center items-center gap-1 rounded-2xl sm:rounded-full border border-white/15 bg-zinc-950/85 px-2 py-1.5 backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.75)] font-sans text-[11px] sm:text-xs font-medium"
+        className="np-floating-dock fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-2 mx-auto z-40 flex w-fit max-w-[calc(100vw-1rem)] flex-wrap justify-center items-center gap-1 rounded-2xl sm:rounded-full border border-white/20 bg-zinc-950/85 px-2 py-1.5 backdrop-blur-2xl shadow-[0_14px_44px_rgba(0,0,0,0.78)] font-sans text-[11px] sm:text-xs font-medium"
       >
-        <button
+        <motion.button
           type="button"
-          onClick={() => scrollTo("#sec-pa")}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-zinc-200 hover:bg-white/10 transition"
+          whileHover={{ y: -2, scale: 1.04 }}
+          whileTap={{ scale: 0.94 }}
+          onClick={() => scrollTo("#sec-pa", "PA")}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-zinc-100 hover:bg-emerald-500/15 transition"
         >
-          <Sparkle weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 border border-emerald-400/35">
+            <Sparkle weight="duotone" className="h-3 w-3 text-emerald-300" />
+          </span>
           <span>AI PA</span>
-        </button>
-        <button
+        </motion.button>
+        <motion.button
           type="button"
-          onClick={() => scrollTo("#sec-local")}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-zinc-200 hover:bg-white/10 transition"
+          whileHover={{ y: -2, scale: 1.04 }}
+          whileTap={{ scale: 0.94 }}
+          onClick={() => scrollTo("#sec-local", "LOCAL")}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-zinc-100 hover:bg-sky-500/15 transition"
         >
-          <Compass weight="duotone" className="h-3.5 w-3.5 text-sky-400" />
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500/20 border border-sky-400/35">
+            <Compass weight="duotone" className="h-3 w-3 text-sky-300" />
+          </span>
           <span>Local</span>
-        </button>
-        <button
+        </motion.button>
+        <motion.button
           type="button"
-          onClick={() => scrollTo("#sec-media")}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-zinc-200 hover:bg-white/10 transition"
+          whileHover={{ y: -2, scale: 1.04 }}
+          whileTap={{ scale: 0.94 }}
+          onClick={() => scrollTo("#sec-media", "MEDIA")}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-zinc-100 hover:bg-pink-500/15 transition"
         >
-          <MusicNotes weight="duotone" className="h-3.5 w-3.5 text-pink-400" />
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-pink-500/20 border border-pink-400/35">
+            <MusicNotes weight="duotone" className="h-3 w-3 text-pink-300" />
+          </span>
           <span>Vibe</span>
-        </button>
-        <button
+        </motion.button>
+        <motion.button
           type="button"
-          onClick={() => scrollTo("#sec-arena")}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-zinc-200 hover:bg-white/10 transition"
+          whileHover={{ y: -2, scale: 1.04 }}
+          whileTap={{ scale: 0.94 }}
+          onClick={() => scrollTo("#sec-market", "MARKET")}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-zinc-100 hover:bg-emerald-500/15 transition"
         >
-          <GameController weight="duotone" className="h-3.5 w-3.5 text-amber-400" />
-          <span>Arena</span>
-        </button>
-        <button
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 border border-emerald-400/35">
+            <TrendUp weight="duotone" className="h-3 w-3 text-emerald-300" />
+          </span>
+          <span>Market</span>
+        </motion.button>
+        <motion.button
           type="button"
-          onClick={() => scrollTo("#sec-sos")}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-rose-200 hover:bg-rose-500/20 transition"
+          whileHover={{ y: -2, scale: 1.04 }}
+          whileTap={{ scale: 0.94 }}
+          onClick={() => scrollTo("#sec-sos", "SOS")}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-rose-100 hover:bg-rose-500/20 transition"
         >
-          <ShieldWarning weight="duotone" className="h-3.5 w-3.5 text-rose-400" />
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-500/20 border border-rose-400/40">
+            <ShieldWarning weight="duotone" className="h-3 w-3 text-rose-300" />
+          </span>
           <span>SOS</span>
-        </button>
-        <button
+        </motion.button>
+        <motion.button
           type="button"
-          onClick={() => setDrawerOpen(true)}
-          className="np-dock-menu-btn inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white text-zinc-950 px-3 py-1 font-semibold hover:bg-zinc-200 transition"
+          whileHover={{ y: -2, scale: 1.04 }}
+          whileTap={{ scale: 0.94 }}
+          onClick={runVoiceCommand}
+          title="Voice Command (en-NG): Say News, Market, Local, Vibe, AI, or SOS"
+          className={`inline-flex shrink-0 items-center justify-center h-7 w-7 rounded-full border transition ${
+            listening
+              ? "border-rose-400 bg-rose-500/30 text-rose-200 animate-pulse"
+              : "border-cyan-400/35 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25"
+          }`}
         >
-          <List weight="bold" className="h-3.5 w-3.5" />
+          <Microphone weight="duotone" className="h-3.5 w-3.5" />
+        </motion.button>
+        <motion.button
+          type="button"
+          whileHover={{ y: -2, scale: 1.04 }}
+          whileTap={{ scale: 0.94 }}
+          onClick={() => setDrawerOpen(true)}
+          className="np-dock-menu-btn inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-white via-emerald-50 to-cyan-50 text-zinc-950 px-3 py-1 font-bold shadow-[0_0_16px_rgba(52,211,153,0.35)] hover:brightness-95 transition"
+        >
+          <img src="/icon.svg" alt="" className="h-4 w-4 rounded-md" />
           <span>Menu</span>
-        </button>
+        </motion.button>
       </nav>
 
       {/* Vaul Swipeable Bottom Sheet Menu */}
@@ -131,11 +217,29 @@ export function GenZQuickDock() {
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {DOCK_SECTIONS.map((item) => {
                 const Icon = item.Icon;
+                if (item.href) {
+                  return (
+                    <Link
+                      key={item.id}
+                      href={item.href}
+                      onClick={() => setDrawerOpen(false)}
+                      className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3 text-left hover:border-white/25 hover:bg-white/10 transition"
+                    >
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 border border-white/10">
+                        <Icon weight="duotone" className={`h-5 w-5 ${item.color}`} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate font-sans text-xs font-semibold text-white">{item.label}</div>
+                        <div className="truncate font-sans text-[11px] text-zinc-400">{item.sub}</div>
+                      </div>
+                    </Link>
+                  );
+                }
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => scrollTo(item.id)}
+                    onClick={() => scrollTo(item.id, item.deck)}
                     className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3 text-left hover:border-white/25 hover:bg-white/10 transition"
                   >
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 border border-white/10">
