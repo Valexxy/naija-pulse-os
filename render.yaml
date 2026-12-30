@@ -24,5 +24,15 @@ services:
         sync: false
       - key: AVIATIONSTACK_API_KEY
         sync: false
+      - key: EXCHANGERATE_API_KEY
+        sync: false
+      - key: GNEWS_API_KEY
+        sync: false
+      - key: THENEWSAPI_KEY
+        sync: false
+      - key: GUARDIAN_API_KEY
+        sync: false
+      - key: NEWSAPI_KEY
+        sync: false
       - key: NEXT_PUBLIC_VAPID_PUBLIC_KEY
         sync: false
