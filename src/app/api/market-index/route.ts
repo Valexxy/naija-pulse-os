@@ -53,16 +53,22 @@ export async function GET() {
   let eurNgn: number | null = null;
 
   try {
-    const res = await fetch("https://open.er-api.com/v6/latest/USD", {
+    const erKey = process.env.EXCHANGERATE_API_KEY;
+    const fxUrl = erKey
+      ? `https://v6.exchangerate-api.com/v6/${encodeURIComponent(erKey)}/latest/USD`
+      : "https://open.er-api.com/v6/latest/USD";
+    const res = await fetch(fxUrl, {
       signal: AbortSignal.timeout(4000),
     });
     if (res.ok) {
       const data = (await res.json()) as {
         rates?: { NGN?: number; GBP?: number; EUR?: number };
+        conversion_rates?: { NGN?: number; GBP?: number; EUR?: number };
       };
-      const ngn = data.rates?.NGN;
-      const gbp = data.rates?.GBP;
-      const eur = data.rates?.EUR;
+      const r = data.conversion_rates || data.rates;
+      const ngn = r?.NGN;
+      const gbp = r?.GBP;
+      const eur = r?.EUR;
       if (ngn) {
         usdNgn = Number(ngn.toFixed(2));
         if (gbp) gbpNgn = Number((ngn / gbp).toFixed(2));

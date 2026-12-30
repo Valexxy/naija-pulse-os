@@ -200,31 +200,52 @@ interface FreshDeezerTrack {
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
 
-  // Full-track YouTube ID resolver for complete song playback (bypasses 30s Deezer/iTunes previews)
+  // Full-track resolver: tries Audius full-length MP3 first, then YouTube official audio (no 30s cutoffs)
   if (searchParams.get("resolveFull") === "1") {
     const q = (searchParams.get("q") ?? "").trim();
-    if (!q) return NextResponse.json({ ok: false, youtubeId: null }, { status: 400 });
+    if (!q) return NextResponse.json({ ok: false, fullStreamUrl: null, youtubeId: null }, { status: 400 });
+    let fullStreamUrl: string | null = null;
     try {
-      const ytRes = await fetch(
-        `https://www.youtube.com/results?search_query=${encodeURIComponent(`${q} official audio`)}`,
-        {
-          headers: {
-            "User-Agent":
-              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-          },
-          signal: AbortSignal.timeout(4500),
-          cache: "no-store",
-        }
+      const audRes = await fetch(
+        `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(q)}&limit=3&app_name=NaijaPulseOS`,
+        { signal: AbortSignal.timeout(3000), cache: "no-store" }
       );
-      if (ytRes.ok) {
-        const html = await ytRes.text();
-        const match = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
-        if (match?.[1]) {
-          return NextResponse.json({ ok: true, youtubeId: match[1] });
+      if (audRes.ok) {
+        const aj = (await audRes.json()) as { data?: Array<{ id?: string; title?: string; user?: { name?: string }; duration?: number }> };
+        const qWords = q.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+        const hit = (aj.data ?? []).find((t) => {
+          const hay = `${t.title || ""} ${t.user?.name || ""}`.toLowerCase();
+          return (t.duration ?? 0) >= 60 && qWords.some((w) => hay.includes(w));
+        });
+        if (hit?.id) {
+          fullStreamUrl = `https://discoveryprovider.audius.co/v1/tracks/${hit.id}/stream?app_name=NaijaPulseOS`;
         }
       }
     } catch {}
-    return NextResponse.json({ ok: false, youtubeId: null });
+
+    let youtubeId: string | null = null;
+    if (!fullStreamUrl) {
+      try {
+        const ytRes = await fetch(
+          `https://www.youtube.com/results?search_query=${encodeURIComponent(`${q} official audio`)}`,
+          {
+            headers: {
+              "User-Agent":
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+            },
+            signal: AbortSignal.timeout(4500),
+            cache: "no-store",
+          }
+        );
+        if (ytRes.ok) {
+          const html = await ytRes.text();
+          const match = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
+          if (match?.[1]) youtubeId = match[1];
+        }
+      } catch {}
+    }
+
+    return NextResponse.json({ ok: Boolean(fullStreamUrl || youtubeId), fullStreamUrl, youtubeId });
   }
 
   const country = (searchParams.get("country") ?? "ng").toLowerCase();

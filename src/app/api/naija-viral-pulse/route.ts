@@ -304,7 +304,30 @@ export async function GET(req: NextRequest) {
     location: { lat, lng, town, lga: lga || town, state },
     nepaSolar: {
       solarWm2: solarNowWm2,
-      status: solarNowWm2 >= 450 ? "SOLAR PEAK" : solarNowWm2 >= 120 ? "DAYLIGHT / GRID" : "NIGHT GRID WATCH",
+      watHour,
+      rainProbNextHr,
+      status:
+        watHour >= 19 || watHour < 6
+          ? "NIGHT GRID WATCH"
+          : solarNowWm2 >= 450
+            ? "SOLAR PEAK"
+            : watHour < 11
+              ? rainProbNextHr >= 50
+                ? "CLOUDY MORNING GRID"
+                : "MORNING SOLAR RAMP"
+              : watHour <= 15
+                ? rainProbNextHr >= 50
+                  ? "CLOUDY DAYLIGHT GRID"
+                  : "DAYLIGHT / GRID"
+                : "EVENING TRANSITION",
+      advice:
+        watHour >= 19 || watHour < 6
+          ? "Night hours — rely on NEPA/inverter; charge backup before sleep."
+          : rainProbNextHr >= 50
+            ? `Rain clouds (${rainProbNextHr}% chance) may dip solar output — top up devices early.`
+            : solarNowWm2 >= 450
+              ? "Peak solar yield right now — ideal for inverters, POS & power banks."
+              : `Morning/daylight ramp (${solarNowWm2} W/m²) — solar charging builds toward ${bestSolarHour}.`,
       bestChargeWindow: bestSolarHour,
     },
     fareEstimator: {

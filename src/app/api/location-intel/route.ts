@@ -2,6 +2,46 @@ import { XMLParser } from "fast-xml-parser";
 import { NextRequest, NextResponse } from "next/server";
 import { NIGERIA_37_STATES } from "@/lib/nigeria-states";
 import { validatePremiumBatch } from "@/lib/validation-engine";
+import { evaluateBusinessOpenStatus, getNigeriaDayStatus } from "@/lib/nigeria-validation";
+import { buildPostHarvestAdvisory, lookupStateLocalDirectory } from "@/lib/nigeria-local-directory";
+
+const NIGERIA_AIRPORTS = [
+  { code: "LOS", name: "Murtala Muhammed Int'l (Lagos)", lat: 6.5774, lng: 3.3212 },
+  { code: "ABV", name: "Nnamdi Azikiwe Int'l (Abuja)", lat: 9.0068, lng: 7.2632 },
+  { code: "KAN", name: "Mallam Aminu Kano Int'l", lat: 12.0476, lng: 8.5246 },
+  { code: "PHC", name: "Port Harcourt Int'l", lat: 5.0155, lng: 6.9496 },
+  { code: "ENU", name: "Akanu Ibiam Int'l (Enugu)", lat: 6.4743, lng: 7.5619 },
+  { code: "QOW", name: "Sam Mbakwe Airport (Owerri)", lat: 5.4271, lng: 7.206 },
+  { code: "ABB", name: "Asaba Int'l Airport", lat: 6.2033, lng: 6.6589 },
+  { code: "BNI", name: "Benin Airport", lat: 6.3169, lng: 5.5995 },
+  { code: "KAD", name: "Kaduna Int'l Airport", lat: 10.696, lng: 7.3201 },
+  { code: "YOL", name: "Yola Airport", lat: 9.2575, lng: 12.4304 },
+  { code: "MIU", name: "Maiduguri Int'l Airport", lat: 11.8553, lng: 13.0809 },
+  { code: "CBQ", name: "Margaret Ekpo Int'l (Calabar)", lat: 4.976, lng: 8.3472 },
+  { code: "SKO", name: "Sadiq Abubakar III Int'l (Sokoto)", lat: 12.9163, lng: 5.2072 },
+  { code: "JOS", name: "Yakubu Gowon Airport (Jos)", lat: 9.6398, lng: 8.869 },
+  { code: "ILR", name: "Ilorin Int'l Airport", lat: 8.4402, lng: 4.4939 },
+  { code: "AKR", name: "Akure Airport", lat: 7.2467, lng: 5.301 },
+];
+
+function findNearestAirport(lat: number, lng: number) {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  let best = NIGERIA_AIRPORTS[0];
+  let bestKm = Infinity;
+  for (const ap of NIGERIA_AIRPORTS) {
+    const dLat = toRad(ap.lat - lat);
+    const dLng = toRad(ap.lng - lng);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat)) * Math.cos(toRad(ap.lat)) * Math.sin(dLng / 2) ** 2;
+    const km = 2 * 6371 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    if (km < bestKm) {
+      bestKm = km;
+      best = ap;
+    }
+  }
+  return { ...best, distKm: Math.round(bestKm * 10) / 10 };
+}
 
 export const dynamic = "force-dynamic";
 
@@ -158,7 +198,7 @@ export async function GET(req: NextRequest) {
       { signal: AbortSignal.timeout(4500) }
     ),
     fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,shortwave_radiation,uv_index&hourly=precipitation_probability,precipitation&daily=sunrise,sunset&timezone=auto&forecast_days=1`,
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,shortwave_radiation,uv_index,visibility&hourly=precipitation_probability,precipitation&daily=sunrise,sunset&timezone=auto&forecast_days=1`,
       { signal: AbortSignal.timeout(4500) }
     ),
     fetch(
@@ -182,7 +222,7 @@ export async function GET(req: NextRequest) {
   let neighbourhood = "";
   let town = "";
   let lga = "";
-  let city = matchedState?.capital ?? "Nigeria";
+  let city = matchedState?.capital ?? "";
   let state = matchedState?.name ?? "";
   let country = "Nigeria";
   let pinpoint = "";
@@ -322,24 +362,30 @@ export async function GET(req: NextRequest) {
         a.municipality ??
         a.city_district ??
         "";
-      if (!town) {
+      state = matchedState?.name ?? a.state ?? "";
+      const resolvedStateMeta =
+        matchedState ??
+        NIGERIA_37_STATES.find((s) =>
+          state.toLowerCase().includes(s.name.toLowerCase())
+        );
+      if (!town || town.toLowerCase() === "nigeria") {
         town =
           a.town ??
           a.village ??
           a.city ??
           a.suburb ??
           a.neighbourhood ??
-          matchedState?.capital ??
+          lga ??
+          resolvedStateMeta?.capital ??
+          state ??
           "";
       }
       city =
-        matchedState?.capital ??
+        resolvedStateMeta?.capital ??
         a.city ??
         a.town ??
         a.village ??
-        a.state ??
-        "Nigeria";
-      state = matchedState?.name ?? a.state ?? "";
+        (state && state.toLowerCase() !== "nigeria" ? state : "");
       country = a.country ?? "Nigeria";
       if (!pinpoint) {
         pinpoint =
@@ -423,10 +469,12 @@ export async function GET(req: NextRequest) {
   }
 
   let temperatureC: number | null = null;
+  let apparentTemperatureC: number | null = null;
   let humidity: number | null = null;
   let windKmh: number | null = null;
   let solarWm2: number | null = null;
   let uvIndex: number | null = null;
+  let visibilityKm: number | null = null;
   let sunrise = "";
   let sunset = "";
   const rainRadar: Array<{ time: string; prob: number; mm: number }> = [];
@@ -436,10 +484,12 @@ export async function GET(req: NextRequest) {
       const wJson = (await weatherRes.value.json()) as {
         current?: {
           temperature_2m?: number;
+          apparent_temperature?: number;
           relative_humidity_2m?: number;
           wind_speed_10m?: number;
           shortwave_radiation?: number;
           uv_index?: number;
+          visibility?: number;
         };
         hourly?: {
           time?: string[];
@@ -452,10 +502,15 @@ export async function GET(req: NextRequest) {
         };
       };
       temperatureC = wJson.current?.temperature_2m ?? null;
+      apparentTemperatureC = wJson.current?.apparent_temperature ?? null;
       humidity = wJson.current?.relative_humidity_2m ?? null;
       windKmh = wJson.current?.wind_speed_10m ?? null;
       solarWm2 = wJson.current?.shortwave_radiation ?? null;
       uvIndex = wJson.current?.uv_index ?? null;
+      visibilityKm =
+        typeof wJson.current?.visibility === "number"
+          ? Math.round((wJson.current.visibility / 1000) * 10) / 10
+          : null;
       sunrise = wJson.daily?.sunrise?.[0]?.slice(11, 16) ?? "";
       sunset = wJson.daily?.sunset?.[0]?.slice(11, 16) ?? "";
       const times = wJson.hourly?.time ?? [];
@@ -746,6 +801,32 @@ export async function GET(req: NextRequest) {
       : "No heavy rain for the next 6 hours."
   }`;
 
+  const nearestAirport = findNearestAirport(lat, lng);
+  const flightVisibilityRisk: "CLEAR" | "HAZY" | "LOW VISIBILITY" =
+    (visibilityKm !== null && visibilityKm < 3) || (usAqi !== null && usAqi >= 200)
+      ? "LOW VISIBILITY"
+      : (visibilityKm !== null && visibilityKm < 8) || (usAqi !== null && usAqi >= 120)
+        ? "HAZY"
+        : "CLEAR";
+
+  const dayStatus = getNigeriaDayStatus();
+  const bankGovStatus = evaluateBusinessOpenStatus({
+    openingHours: "8:00 AM",
+    closingHours: "4:00 PM",
+    type: "bank",
+    name: "Commercial Bank & State Secretariat",
+  });
+  const outdoorSafety =
+    (apparentTemperatureC ?? temperatureC ?? 0) >= 37 || (uvIndex ?? 0) >= 8
+      ? "HIGH UV / HEAT STRESS — hydrate & wear shade"
+      : (uvIndex ?? 0) >= 5
+        ? "MODERATE UV — sun protection advised"
+        : "SAFE OUTDOOR CONDITIONS";
+
+  const stateDirectory = lookupStateLocalDirectory(stateDef?.name || state);
+  const peakRainProb = rainRadar.reduce((m, r) => Math.max(m, r.prob), 0);
+  const postHarvestAdvisory = buildPostHarvestAdvisory(humidity, temperatureC, peakRainProb);
+
   return NextResponse.json({
     lat,
     lng,
@@ -760,13 +841,36 @@ export async function GET(req: NextRequest) {
     country,
     weather: {
       temperatureC,
+      apparentTemperatureC,
       humidity,
       windKmh,
       solarWm2,
       uvIndex,
+      visibilityKm,
       sunrise,
       sunset,
       rainRadar,
+    },
+    nationwideIntel: {
+      nearestAirport: {
+        ...nearestAirport,
+        visibilityKm,
+        flightRisk: flightVisibilityRisk,
+      },
+      outdoorSafety,
+      postHarvestAdvisory,
+      disco: stateDirectory.disco,
+      energy: stateDirectory.energy,
+      stateClub: stateDirectory.club,
+      legalAidPhone: stateDirectory.legalAidPhone,
+      civicSchedule: {
+        isHoliday: dayStatus.isHoliday,
+        holidayName: dayStatus.holidayName,
+        isWeekend: dayStatus.isWeekend,
+        bankGovOpen: bankGovStatus.open,
+        bankGovLabel: bankGovStatus.label,
+        bankGovHours: bankGovStatus.displayHours || "8:00 AM – 4:00 PM",
+      },
     },
     weatherAdvisory: {
       headline,
