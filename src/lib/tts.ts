@@ -111,7 +111,7 @@ export function speakAloud(
   activeAudio = audio;
   void audio.play().catch(() => {});
 
-  const url = `/api/tts?voice=${voice}&text=${encodeURIComponent(trimmed.slice(0, 650))}`;
+  const url = `/api/tts?voice=${voice}&lang=${lang}&text=${encodeURIComponent(trimmed.slice(0, 650))}`;
   fetch(url)
     .then(async (res) => {
       if (!res.ok) throw new Error("TTS HTTP error");
@@ -120,6 +120,28 @@ export function speakAloud(
       const objUrl = URL.createObjectURL(blob);
       activeObjectUrl = objUrl;
       audio.src = objUrl;
+      if ("mediaSession" in navigator) {
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: trimmed.slice(0, 80),
+            artist: "Naija Pulse OS · Nigerian Voice",
+            album: "Live Audio Briefing",
+          });
+          navigator.mediaSession.playbackState = "playing";
+          navigator.mediaSession.setActionHandler("play", () => {
+            void activeAudio?.play().catch(() => {});
+            navigator.mediaSession.playbackState = "playing";
+          });
+          navigator.mediaSession.setActionHandler("pause", () => {
+            activeAudio?.pause();
+            navigator.mediaSession.playbackState = "paused";
+          });
+          navigator.mediaSession.setActionHandler("stop", () => {
+            stopSpeaking();
+            onEnd?.();
+          });
+        } catch {}
+      }
       audio.onended = () => {
         if (myGen === ttsGeneration) stopSpeaking();
         onEnd?.();

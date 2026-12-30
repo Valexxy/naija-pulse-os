@@ -75,7 +75,7 @@ export async function fetchNigeriaFxRates(): Promise<FxRates> {
     try {
       const res = await fetch("https://open.er-api.com/v6/latest/USD", {
         signal: AbortSignal.timeout(4500),
-        next: { revalidate: 90 },
+        cache: "no-store",
       });
       if (!res.ok) throw new Error(`FX HTTP ${res.status}`);
       const json = (await res.json()) as {
@@ -1218,7 +1218,13 @@ export async function fetchNigeriaSocialTrends(): Promise<{
   });
 }
 
+let snapshotCache: { data: PulseSnapshot; ts: number } | null = null;
+
 export async function buildPulseSnapshot(): Promise<PulseSnapshot> {
+  if (snapshotCache && Date.now() - snapshotCache.ts < 60_000) {
+    return snapshotCache.data;
+  }
+
   const [fx, weatherRes, airRes, newsRes, socialRes, hustlesRes] =
     await Promise.all([
       fetchNigeriaFxRates(),
@@ -1300,7 +1306,7 @@ export async function buildPulseSnapshot(): Promise<PulseSnapshot> {
     },
   ];
 
-  return {
+  const snapshot: PulseSnapshot = {
     fetchedAt: now,
     fx,
     cities: weatherRes.cities,
@@ -1321,4 +1327,6 @@ export async function buildPulseSnapshot(): Promise<PulseSnapshot> {
       hustles: hustlesRes.isLive ? "LIVE" : "CACHED",
     },
   };
+  snapshotCache = { data: snapshot, ts: Date.now() };
+  return snapshot;
 }

@@ -222,6 +222,12 @@ export function getIntelDb(): SqlDatabase {
             const uname = String(params[0] ?? "");
             store.pin_recovery_codes = store.pin_recovery_codes.filter((r) => r.username !== uname);
             saveStore(store);
+          } else if (norm.startsWith("delete from users")) {
+            const uname = String(params[0] ?? "").toLowerCase();
+            store.users = store.users.filter(
+              (u) => String(u.username ?? "").toLowerCase() !== uname
+            );
+            saveStore(store);
           }
           return { changes: 1 };
         },

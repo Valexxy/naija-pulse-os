@@ -81,7 +81,7 @@ export function getRankInfo(xp: number): RankInfo {
   if (safeXp >= 250) {
     return {
       level,
-      title: "GOD'S EYE BOSS",
+      title: "SENTINEL RADAR BOSS",
       badge: "COMMANDER",
       nextXp: 500,
       progressPct: Math.round(((safeXp - 250) / 250) * 100),
