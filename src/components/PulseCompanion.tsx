@@ -1,5 +1,7 @@
 "use client";
 
+import { speakAloud } from "@/lib/tts";
+
 import { Bot, Mic, Send, Sparkles, Volume2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BrainMemoryEvent, getBrainMemories, recordBrainMemory } from "@/lib/memory-brain";
@@ -64,11 +66,7 @@ export function PulseCompanion({
   }, [city, state, tempC, usAqi]);
 
   const speak = (text: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.rate = 1.02;
-    window.speechSynthesis.speak(u);
+    speakAloud(text, "EN");
   };
 
   const listenMic = () => {

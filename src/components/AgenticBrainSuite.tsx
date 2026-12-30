@@ -1,5 +1,7 @@
 "use client";
 
+import { speakAloud, stopSpeaking } from "@/lib/tts";
+
 import { useEffect, useRef, useState } from "react";
 
 const TRIVIA_POOL = [
@@ -94,19 +96,17 @@ export function AgenticBrainSuite({
   }, [city]);
 
   const speakBriefing = () => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
     if (speaking) {
+      stopSpeaking();
       setSpeaking(false);
       return;
     }
-    const msg = new SpeechSynthesisUtterance(
-      `Naija Pulse Brain active in ${city}, ${state}. Local radar, nearby pharmacies, fun spots, power grid alerts, and fresh 2026 Nollywood trailers are synced.`
+    const ok = speakAloud(
+      `Naija Pulse Brain active in ${city}, ${state}. Local radar, nearby pharmacies, fun spots, power grid alerts, and fresh 2026 Nollywood trailers are synced.`,
+      "EN",
+      () => setSpeaking(false)
     );
-    msg.rate = 1.02;
-    msg.onend = () => setSpeaking(false);
-    setSpeaking(true);
-    window.speechSynthesis.speak(msg);
+    if (ok) setSpeaking(true);
   };
 
   const filteredCmds = COMMANDS.filter(

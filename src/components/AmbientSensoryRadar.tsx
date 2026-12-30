@@ -1,5 +1,7 @@
 "use client";
 
+import { speakAloud, stopSpeaking } from "@/lib/tts";
+
 import {
   AudioLines,
   Loader2,
@@ -177,18 +179,14 @@ export function AmbientSensoryRadar({
   };
 
   const speakBriefing = () => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window) || !scanResult) return;
+    if (!scanResult) return;
     if (speaking) {
-      window.speechSynthesis.cancel();
+      stopSpeaking();
       setSpeaking(false);
       return;
     }
-    const u = new SpeechSynthesisUtterance(scanResult.vibeSummary);
-    u.lang = "en-NG";
-    u.onend = () => setSpeaking(false);
-    u.onerror = () => setSpeaking(false);
-    setSpeaking(true);
-    window.speechSynthesis.speak(u);
+    const ok = speakAloud(scanResult.vibeSummary, "EN", () => setSpeaking(false));
+    if (ok) setSpeaking(true);
   };
 
   return (

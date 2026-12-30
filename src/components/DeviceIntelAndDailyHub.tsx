@@ -97,7 +97,7 @@ const DAILY_QUESTIONS = [
 
 function getRank(xp: number): { title: string; color: string; nextXp: number } {
   if (xp >= 500) return { title: "NAIJA PULSE LEGEND", color: "text-amber-300", nextXp: 1000 };
-  if (xp >= 250) return { title: "GOD'S EYE BOSS", color: "text-cyan-300", nextXp: 500 };
+  if (xp >= 250) return { title: "SENTINEL RADAR BOSS", color: "text-cyan-300", nextXp: 500 };
   if (xp >= 120) return { title: "AREA COMMANDER", color: "text-emerald-300", nextXp: 250 };
   if (xp >= 40) return { title: "STREET SCOUT", color: "text-violet-300", nextXp: 120 };
   return { title: "JJC ROOKIE", color: "text-slate-300", nextXp: 40 };

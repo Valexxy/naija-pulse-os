@@ -1,5 +1,7 @@
 "use client";
 
+import { speakAloud, stopSpeaking } from "@/lib/tts";
+
 import {
   Bell,
   BellRing,
@@ -203,16 +205,10 @@ export function GenZSportsSection({
   };
 
   const speakCommentary = (turns: Array<{ agent: string; text: string }>) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    turns.forEach((turn, idx) => {
-      const utter = new SpeechSynthesisUtterance(
-        `${turn.agent === "COACH TACTICO" ? "Coach Tactico says: " : "Street Banter: "}${turn.text}`
-      );
-      utter.rate = idx % 2 === 0 ? 1.02 : 1.08;
-      utter.pitch = idx % 2 === 0 ? 0.95 : 1.1;
-      window.speechSynthesis.speak(utter);
-    });
+    const combined = turns
+      .map((turn) => `${turn.agent === "COACH TACTICO" ? "Coach Tactico says: " : "Street Banter: "}${turn.text}`)
+      .join(". ");
+    if (combined) speakAloud(combined, "EN");
   };
 
   const loadWatchParty = async (m: MatchItem, userQuestion?: string) => {
@@ -743,8 +739,8 @@ export function GenZSportsSection({
                             onClick={() => {
                               const next = !voiceBanter;
                               setVoiceBanter(next);
-                              if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
-                                window.speechSynthesis.cancel();
+                              if (!next) {
+                                stopSpeaking();
                               } else if (next && commentary.length > 0) {
                                 speakCommentary(commentary);
                               }
