@@ -55,7 +55,7 @@ export function GodsEyeGlobalHub({
           <div className="flex flex-wrap items-center gap-1.5">
             <Orbit className="h-4 w-4 animate-spin text-cyan-400" style={{ animationDuration: "9s" }} />
             <span className="font-mono text-xs font-bold tracking-wider text-cyan-300 uppercase">
-              GOD&apos;S EYE // GLOBAL PLANETARY & INFRASTRUCTURE RADAR
+              SENTINEL RADAR // GLOBAL PLANETARY &amp; INFRASTRUCTURE INTEL
             </span>
             <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[8px] text-cyan-200">
               ENGINE: GLOBAL CLIMATE + SEISMIC + LIVE KNOWLEDGE + MARITIME

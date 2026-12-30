@@ -195,7 +195,7 @@ export function GenZVideoSection({
   const [localStateTvs, setLocalStateTvs] = useState<TvChannelItem[]>([]);
   const [localVideos, setLocalVideos] = useState<TvChannelItem[]>([]);
   const [tvSearch, setTvSearch] = useState("");
-  const [tvLimit, setTvLimit] = useState(20);
+  const [tvLimit, setTvLimit] = useState(6);
   const [activeTv, setActiveTv] = useState<TvChannelItem | null>(null);
   const [tvState, setTvState] = useState<"IDLE" | "BUFFERING" | "LIVE" | "ERROR">(
     "IDLE"
@@ -698,17 +698,17 @@ export function GenZVideoSection({
               value={tvSearch}
               onChange={(e) => {
                 setTvSearch(e.target.value);
-                setTvLimit(20);
+                setTvLimit(6);
               }}
               placeholder={`Search ${effectiveTv.length} TV channels...`}
-              className="w-40 rounded-lg border border-slate-700 bg-slate-950 py-1 pl-7 pr-2 font-mono text-[10px] text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+              className="w-52 sm:w-60 rounded-lg border border-slate-700 bg-slate-950 py-1 pl-7 pr-2 font-mono text-[10px] text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
             />
           </div>
           <select
             value={countryFilter}
             onChange={(e) => {
               setCountryFilter(e.target.value);
-              setTvLimit(20);
+              setTvLimit(6);
             }}
             aria-label="Filter TV by Country"
             className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[10px] text-cyan-200 focus:border-cyan-400 focus:outline-none"
@@ -761,7 +761,7 @@ export function GenZVideoSection({
                 onClick={() => {
                   setScope(s);
                   setSubScope("ALL");
-                  setTvLimit(20);
+                  setTvLimit(6);
                 }}
                 className={`rounded-md px-2 py-0.5 font-semibold ${
                   scope === s
@@ -785,7 +785,7 @@ export function GenZVideoSection({
                   type="button"
                   onClick={() => {
                     setSubScope(sub.id);
-                    setTvLimit(20);
+                    setTvLimit(6);
                   }}
                   className={`rounded-md px-2 py-0.5 font-mono text-[9px] font-bold transition ${
                     subScope === sub.id
@@ -1279,14 +1279,27 @@ export function GenZVideoSection({
         ))}
 
       </div>
-      {filteredTv.length > tvLimit && (
-        <button
-          type="button"
-          onClick={() => setTvLimit((l) => l + 40)}
-          className="mt-2 w-full rounded-xl border border-slate-800 bg-slate-950/90 py-1.5 font-mono text-[10px] font-bold text-cyan-300 transition hover:border-cyan-400/50"
-        >
-          LOAD MORE CHANNELS ({tvLimit} / {filteredTv.length}) ▼
-        </button>
+      {(filteredTv.length > tvLimit || tvLimit > 6) && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {filteredTv.length > tvLimit && (
+            <button
+              type="button"
+              onClick={() => setTvLimit((l) => l + 20)}
+              className="flex-1 rounded-xl border border-slate-800 bg-slate-950/90 py-1.5 font-mono text-[10px] font-bold text-cyan-300 transition hover:border-cyan-400/50"
+            >
+              LOAD MORE CHANNELS ({Math.min(tvLimit, filteredTv.length)} / {filteredTv.length}) ▼
+            </button>
+          )}
+          {tvLimit > 6 && (
+            <button
+              type="button"
+              onClick={() => setTvLimit(6)}
+              className="rounded-xl border border-slate-700 bg-slate-900/90 px-3 py-1.5 font-mono text-[10px] font-bold text-slate-300 transition hover:border-cyan-400/50 hover:text-white"
+            >
+              COLLAPSE TO 6 ▲
+            </button>
+          )}
+        </div>
       )}
       <LiveMirrorModal
         open={mirrorOpen}

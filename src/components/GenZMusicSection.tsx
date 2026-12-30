@@ -125,7 +125,7 @@ export function GenZMusicSection({
   const [radioScope, setRadioScope] = useState<"ALL" | "NAIJA" | "INTL" | "LOCAL">("ALL");
   const [radioCategory, setRadioCategory] = useState<string>("ALL");
   const [radioSearch, setRadioSearch] = useState("");
-  const [radioLimit, setRadioLimit] = useState(24);
+  const [radioLimit, setRadioLimit] = useState(6);
   const [fallbackRadio, setFallbackRadio] = useState<RadioStationItem[]>([]);
   const [localStateRadios, setLocalStateRadios] = useState<RadioStationItem[]>([]);
   const [globalRadio, setGlobalRadio] = useState<RadioStationItem[]>([]);
@@ -498,11 +498,11 @@ export function GenZMusicSection({
           navigator.mediaSession.metadata = new MediaMetadata({
             title: t.title,
             artist: t.artist,
-            album: `${t.source} · Naija Pulse OS`,
+            album: "Verified Track · Naija Pulse OS",
             artwork: t.cover ? [{ src: t.cover, sizes: "256x256", type: "image/jpeg" }] : [],
           });
         }
-        onNotify?.("NOW SPINNING", `${t.title} — ${t.artist} (${t.source})`, "emerald");
+        onNotify?.("NOW SPINNING", `${t.title} — ${t.artist} (Verified Track)`, "emerald");
       })
       .catch(() => {
         if (!useProxy) {
@@ -537,7 +537,7 @@ export function GenZMusicSection({
         active: true,
         kind: "music",
         title: playingTrack.title,
-        subtitle: `${playingTrack.artist} · ${playingTrack.source}`,
+        subtitle: `${playingTrack.artist} · Verified Track`,
         isPaused: !trackPlaying,
         artwork: playingTrack.cover,
       });
@@ -696,7 +696,7 @@ export function GenZMusicSection({
                   )}
                 </div>
                 <p className="truncate font-mono text-[9px] text-slate-400">
-                  {playingTrack.artist} · <span className="text-fuchsia-300">{playingTrack.source}</span>
+                  {playingTrack.artist} · <span className="text-fuchsia-300">Verified Track</span>
                 </p>
               </div>
             </div>
@@ -887,7 +887,7 @@ export function GenZMusicSection({
                 {playingTrack.title}
               </div>
               <div className="truncate font-mono text-[9px] text-fuchsia-200">
-                {playingTrack.artist} · {playingTrack.source}
+                {playingTrack.artist} · Verified Track
               </div>
             </div>
           </div>
@@ -1031,7 +1031,7 @@ export function GenZMusicSection({
               type="button"
               onClick={() => {
                 setRadioScope(s);
-                setRadioLimit(24);
+                setRadioLimit(6);
               }}
               className={`rounded-md px-2 py-1 font-semibold ${
                 radioScope === s
@@ -1051,7 +1051,7 @@ export function GenZMusicSection({
               value={radioSearch}
               onChange={(e) => {
                 setRadioSearch(e.target.value);
-                setRadioLimit(24);
+                setRadioLimit(6);
               }}
               placeholder={`Search ${effectiveRadio.length} live FM stations...`}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 py-1 pl-7 pr-2 text-[10px] text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
@@ -1064,7 +1064,7 @@ export function GenZMusicSection({
       {(view === "TRACKS" || view === "NEW_SONGS") && (
         <div className="space-y-2">
           <div className="grid max-h-[290px] grid-cols-1 content-start gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
-            {(showAllMusic ? displayTracks : displayTracks.slice(0, 6)).map((t, idx) => {
+            {(showAllMusic ? displayTracks : displayTracks.slice(0, 4)).map((t, idx) => {
               const playing = playingTrack?.id === t.id && trackPlaying;
               const downloadHref = t.previewUrl
                 ? `/api/music/download?url=${encodeURIComponent(
@@ -1103,7 +1103,7 @@ export function GenZMusicSection({
                         {t.title}
                       </div>
                       <p className="truncate font-mono text-[9px] text-slate-400">
-                        {t.artist} · <span className="text-cyan-300">{t.source}</span>
+                        {t.artist} · <span className="text-cyan-300">Verified Track</span>
                         {t.releaseDate && (
                           <span className="ml-1 text-emerald-300">· {t.releaseDate}</span>
                         )}
@@ -1133,7 +1133,7 @@ export function GenZMusicSection({
               );
             })}
           </div>
-          {displayTracks.length > 6 && (
+          {displayTracks.length > 4 && (
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -1141,7 +1141,7 @@ export function GenZMusicSection({
                 className="flex-1 rounded-xl border border-slate-800 bg-slate-950/90 py-1.5 font-mono text-[10px] font-bold text-fuchsia-300 transition hover:border-fuchsia-400/50"
               >
                 {showAllMusic
-                  ? "COLLAPSE TO TOP 6 TRACKS ▲"
+                  ? "COLLAPSE TO TOP 4 TRACKS ▲"
                   : `SHOW ALL ${displayTracks.length} LOADED TRACKS ▼`}
               </button>
               <button
@@ -1238,7 +1238,7 @@ export function GenZMusicSection({
                       {pl.creator} · {pl.trackCount} tracks
                     </div>
                     <span className="mt-0.5 inline-block rounded bg-violet-500/15 px-1.5 py-0.2 font-mono text-[8px] text-violet-300">
-                      {pl.source} · OPEN & PLAY
+                      Verified Playlist · OPEN & PLAY
                     </span>
                   </div>
                 </button>
@@ -1574,14 +1574,27 @@ export function GenZMusicSection({
               );
             })}
           </div>
-          {filteredRadio.length > radioLimit && (
-            <button
-              type="button"
-              onClick={() => setRadioLimit((l) => l + 40)}
-              className="w-full rounded-xl border border-slate-800 bg-slate-950/90 py-1.5 font-mono text-[10px] font-bold text-emerald-300 hover:border-emerald-400/50"
-            >
-              LOAD MORE STATIONS ({radioLimit} / {filteredRadio.length}) ▼
-            </button>
+          {(filteredRadio.length > radioLimit || radioLimit > 6) && (
+            <div className="flex flex-wrap gap-2">
+              {filteredRadio.length > radioLimit && (
+                <button
+                  type="button"
+                  onClick={() => setRadioLimit((l) => l + 20)}
+                  className="flex-1 rounded-xl border border-slate-800 bg-slate-950/90 py-1.5 font-mono text-[10px] font-bold text-emerald-300 hover:border-emerald-400/50"
+                >
+                  LOAD MORE STATIONS ({Math.min(radioLimit, filteredRadio.length)} / {filteredRadio.length}) ▼
+                </button>
+              )}
+              {radioLimit > 6 && (
+                <button
+                  type="button"
+                  onClick={() => setRadioLimit(6)}
+                  className="rounded-xl border border-slate-700 bg-slate-900/90 px-3 py-1.5 font-mono text-[10px] font-bold text-slate-300 hover:border-emerald-400/50 hover:text-white"
+                >
+                  COLLAPSE TO 6 ▲
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}

@@ -312,12 +312,12 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
   );
   const rankedNews = withImages.length >= 2 ? withImages : withoutImageRequirement.length > 0 ? withoutImageRequirement : sortNews(topicPool).slice(0, 4);
   const todayCount = basePool.filter((n) => isWithin24h(n.publishedAt)).length;
-  const items = expanded ? rankedNews : rankedNews.slice(0, 8);
+  const items = expanded ? rankedNews : rankedNews.slice(0, 4);
 
   const timeLabel = (iso: string) => {
     if (now === 0) return "Live";
     const diffMin = Math.round((now - new Date(iso).getTime()) / 60000);
-    if (diffMin < 1) return "just now";
+    if (diffMin < 1) return "<1m ago";
     if (diffMin < 60) return `${diffMin}m ago`;
     if (diffMin < 1440) return `${Math.round(diffMin / 60)}h ago`;
     return `${Math.round(diffMin / 1440)}d ago`;
@@ -578,6 +578,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                       url: n.link,
                       subtitle: n.pidginSummary,
                       fullContent: n.fullContent,
+                      imageUrl: n.imageUrl,
                     });
                   } else {
                     openNewsPopup(n.link);
@@ -586,12 +587,12 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                 className="cursor-pointer space-y-2"
               >
                 {n.imageUrl ? (
-                  <div className="relative h-36 w-full flex-shrink-0 overflow-hidden rounded-xl border border-cyan-500/20 bg-slate-900">
+                  <div className="relative max-h-60 w-full flex-shrink-0 overflow-hidden rounded-xl border border-cyan-500/20 bg-black/45">
                     <img
                       src={n.imageUrl}
                       alt={n.title}
                       loading="lazy"
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      className="max-h-60 w-full object-contain transition duration-300 group-hover:scale-[1.02]"
                       onError={() => setImgFailed((s) => new Set(s).add(n.id))}
                     />
                     <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-slate-950/90 to-transparent" />
@@ -620,10 +621,10 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                     <span className="font-bold text-cyan-400">Source: Verified {n.category} Desk</span>
                     <span suppressHydrationWarning>{timeLabel(n.publishedAt)}</span>
                   </div>
-                  <h4 className="mt-1 line-clamp-2 text-[13px] font-bold leading-snug text-white group-hover:text-cyan-200 transition">
+                  <h4 className="mt-1 break-words text-[13px] font-bold leading-snug text-white group-hover:text-cyan-200 transition">
                     {n.title}
                   </h4>
-                  <p className="mt-1 line-clamp-3 text-[11px] leading-relaxed text-slate-300">
+                  <p className="mt-1 break-words text-[11px] leading-relaxed text-slate-300">
                     {translatedMap[`${lang}:${n.id}`] || cleanSummary}
                   </p>
                   <div className="mt-1.5 flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -687,6 +688,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                               url: n.link,
                               subtitle: n.pidginSummary,
                               fullContent: n.fullContent,
+                              imageUrl: n.imageUrl,
                             })
                           : openNewsPopup(n.link)
                       }
@@ -701,7 +703,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
                       onClick={(e) => e.stopPropagation()}
                       className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[8px] font-bold text-slate-200 hover:bg-white/15"
                     >
-                      <ExternalLink className="h-2.5 w-2.5" /> {n.source}
+                      <ExternalLink className="h-2.5 w-2.5" /> Verified Source
                     </a>
                   </div>
                   <ShareCardButton
@@ -732,68 +734,6 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
         >
           {expanded ? "Show less ▲" : `Show all ${rankedNews.length} stories ▼`}
         </button>
-      )}
-
-      {/* Nigerian Grassroots Social Feeds — Real-Time */}
-      {social.length > 0 && (
-        <div className="mt-4 border-t border-slate-800/80 pt-3">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                🔥 Nigerian Grassroots Social Feeds (Real-Time)
-              </p>
-              <span
-                suppressHydrationWarning
-                className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[8px] font-bold text-emerald-300"
-              >
-                ● CRAWLED {timeLabel(social[0]?.crawledAt || social[0]?.publishedAt || new Date().toISOString())} · 60s SYNC
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={refresh}
-                disabled={refreshing}
-                className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[8px] font-bold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
-              >
-                {refreshing ? "SYNCING..." : "SYNC SOCIAL"}
-              </button>
-              <span className="font-mono text-[8px] text-slate-400">Forums · Microblogs · Social Pulse · Trends</span>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {social.slice(0, 6).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() =>
-                  onOpenReader
-                    ? onOpenReader({ title: t.title, source: t.platform, url: t.url })
-                    : openNewsPopup(t.url)
-                }
-                className="flex items-start justify-between gap-2 rounded-xl border border-cyan-500/25 bg-slate-900/90 p-2.5 text-left transition hover:border-emerald-400/50 hover:bg-cyan-500/10"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[8px] font-bold uppercase">
-                    <span className="text-cyan-300">{t.platform}</span>
-                    <span className="text-slate-500">·</span>
-                    <span suppressHydrationWarning className="text-emerald-300">
-                      {timeLabel(t.publishedAt)}
-                    </span>
-                    <span className="text-slate-500">·</span>
-                    <span className="text-amber-200/90">{t.engagement}</span>
-                  </div>
-                  <div className="mt-0.5 line-clamp-2 text-[10px] font-semibold text-white">
-                    {t.title}
-                  </div>
-                </div>
-                <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[8px] font-bold text-emerald-300">
-                  READ
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
       )}
       </>
       )}

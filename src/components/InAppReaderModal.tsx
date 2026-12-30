@@ -12,12 +12,15 @@ export interface ReaderTarget {
   url: string;
   subtitle?: string;
   fullContent?: string;
+  imageUrl?: string;
+  images?: string[];
 }
 
 interface ReaderPayload {
   title: string;
   source: string;
   paragraphs: string[];
+  images?: string[];
   comments: Array<{ author: string; score: number; body: string }>;
   mode: string;
 }
@@ -38,15 +41,23 @@ export function InAppReaderModal({
       setData(null);
       return;
     }
-    if (target.fullContent && target.fullContent.trim().length >= 180) {
-      const paras = target.fullContent
+    const rawContent = target.fullContent?.trim() || "";
+    const looksTruncated =
+      rawContent.length < 550 ||
+      /\[\.\.\.\]|appeared first on|\.\.\.$|read more/i.test(rawContent);
+    const hasImage = Boolean(target.imageUrl || (target.images && target.images.length > 0));
+    const isWebUrl = /^https?:\/\//i.test(target.url || "");
+
+    if (rawContent.length >= 180 && !looksTruncated && (hasImage || !isWebUrl)) {
+      const paras = rawContent
         .split(/\n+/)
         .map((p) => p.trim())
         .filter((p) => p.length > 20);
       setData({
         title: target.title,
         source: target.source,
-        paragraphs: paras.length > 0 ? paras : [target.fullContent],
+        paragraphs: paras.length > 0 ? paras : [rawContent],
+        images: target.images ?? (target.imageUrl ? [target.imageUrl] : []),
         comments: [],
         mode: "VERIFIED FULL ARTICLE",
       });
@@ -61,7 +72,23 @@ export function InAppReaderModal({
     });
     fetch(`/api/read?${qs.toString()}`)
       .then((r) => r.json())
-      .then((d: ReaderPayload) => setData(d))
+      .then((d: ReaderPayload) => {
+        const cleanFallback = rawContent
+          .replace(/\s*The post .* appeared first on .*\.?$/i, "")
+          .trim();
+        const useFetchedParas =
+          Array.isArray(d.paragraphs) &&
+          d.paragraphs.length > 0 &&
+          d.mode !== "SYNTHESIS";
+        setData({
+          ...d,
+          paragraphs: useFetchedParas
+            ? d.paragraphs
+            : cleanFallback
+            ? [cleanFallback]
+            : d.paragraphs,
+        });
+      })
       .catch(() => {
         setData({
           title: target.title,
@@ -132,6 +159,37 @@ export function InAppReaderModal({
               </div>
 
               <div className="mt-4 flex-1 space-y-3 overflow-y-auto pr-1">
+                {(() => {
+                  const gallery = Array.from(
+                    new Set(
+                      [
+                        ...(target.images ?? []),
+                        ...(target.imageUrl ? [target.imageUrl] : []),
+                        ...(data?.images ?? []),
+                      ].filter((u) => typeof u === "string" && u.startsWith("http"))
+                    )
+                  );
+                  if (gallery.length === 0) return null;
+                  return (
+                    <div
+                      className={`grid gap-2 ${
+                        gallery.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"
+                      }`}
+                    >
+                      {gallery.slice(0, 4).map((src, idx) => (
+                        <img
+                          key={`${src}-${idx}`}
+                          src={src}
+                          alt={`${target.title} visual ${idx + 1}`}
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                          className="max-h-[65vh] w-full rounded-xl border border-white/10 bg-black/50 object-contain"
+                        />
+                      ))}
+                    </div>
+                  );
+                })()}
                 {target?.url && /(\.(mp3|aac|ogg|wav|m3u8)(\?|$)|zeno\.fm|radiobrowser|live tv|live radio)/i.test(`${target.source} ${target.url}`) && (
                   <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
