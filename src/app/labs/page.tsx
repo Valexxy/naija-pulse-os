@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowLeft, Cpu, Gamepad2, Radio, Sparkles, Users } from "lucide-react";
 import { useGeo, useSwarm } from "@/contexts";
+import { ProvidersWrapper } from "@/contexts/ProvidersWrapper";
 import { useBinanceStream } from "@/hooks/useBinanceStream";
 import { TownGistAndGlowHub } from "@/components/TownGistAndGlowHub";
 import { PresencePulse } from "@/components/PresencePulse";
@@ -45,6 +46,14 @@ const DeepResearchSwarm = dynamic(
 );
 
 export default function LabsStudioPage() {
+  return (
+    <ProvidersWrapper>
+      <LabsStudioInner />
+    </ProvidersWrapper>
+  );
+}
+
+function LabsStudioInner() {
   const { geoLabel, locationIntel } = useGeo();
   const { snapshot, activeAgent, activeEdgeId, eventCount, heatmap } = useSwarm();
   const { history, status: wssStatus } = useBinanceStream();
