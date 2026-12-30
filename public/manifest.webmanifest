@@ -1,18 +1,45 @@
 {
+  "id": "/",
   "name": "NAIJA PULSE OS — Live Nigerian Gen Z Agent Swarm",
   "short_name": "Naija Pulse",
   "description": "Real-time location-aware Nigerian Gen Z swarm, hyper-local news, live TV/Radio, sports, music, and street telemetry.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "background_color": "#020617",
   "theme_color": "#020617",
   "orientation": "any",
+  "categories": ["news", "utilities", "navigation"],
   "icons": [
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Offline Vault & SOS 112",
+      "short_name": "Offline Vault",
+      "description": "Open emergency 112/122 numbers, offline DVR clips, and saved jobs",
+      "url": "/offline",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "AI Digital Twin & Research",
+      "short_name": "AI Twin",
+      "description": "Ask Naija Pulse AI about your state, markets, or breaking news",
+      "url": "/#ai-twin",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Nearby Businesses & Truth",
+      "short_name": "Local Intel",
+      "description": "Check hyper-local weather, markets, fuel & street truth",
+      "url": "/#local-intel",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
     }
   ]
 }

@@ -33,49 +33,25 @@ export async function GET(req: Request) {
           return cTown.includes(town.toLowerCase()) || (state && cTown.includes(state.toLowerCase()));
         });
 
-  const [newsRes, nairalandRes, xSocialRes, ytNgRes, redditRes, bskyRes, mastodonRes, lemmyRes, osrmNearestRes] = await Promise.allSettled([
+  const [newsRes, nairalandRes, osrmNearestRes, wxRes] = await Promise.allSettled([
     fetch(
-      `https://news.google.com/rss/search?q=${encodeURIComponent(queryArea + " Nigeria")}+when:2d&hl=en-NG&gl=NG&ceid=NG:en`,
+      `https://news.google.com/rss/search?q=${encodeURIComponent(`"${town}" OR "${state || town}"`)}+when:3d&hl=en-NG&gl=NG&ceid=NG:en`,
       { signal: AbortSignal.timeout(4000) }
     ).then((r) => (r.ok ? r.text() : "")),
-    // 1. Nairaland (Nigeria's #1 daily grassroots forum for fuel, market prices, roads & state gist)
     fetch(
-      `https://news.google.com/rss/search?q=${encodeURIComponent(`site:nairaland.com (${state || town || "Nigeria"} OR petrol OR rice OR traffic OR NEPA)`) }+when:3d&hl=en-NG&gl=NG&ceid=NG:en`,
-      { signal: AbortSignal.timeout(4000) }
-    ).then((r) => (r.ok ? r.text() : "")),
-    // 2. X (Twitter) + TikTok + Instagram + Facebook public Nigerian indexed posts
-    fetch(
-      `https://news.google.com/rss/search?q=${encodeURIComponent(`(site:x.com OR site:twitter.com OR site:tiktok.com OR site:instagram.com) (${state || town || "Nigeria"} OR Lagos OR Abuja OR fuel OR rice OR traffic)`) }+when:3d&hl=en-NG&gl=NG&ceid=NG:en`,
-      { signal: AbortSignal.timeout(4000) }
-    ).then((r) => (r.ok ? r.text() : "")),
-    // 3. YouTube Nigeria (Channels TV / Nigerian street & news official XML feed)
-    fetch(
-      `https://www.youtube.com/feeds/videos.xml?channel_id=UCEXGDNclvmg6RW0vipJYsTQ`,
+      `https://news.google.com/rss/search?q=${encodeURIComponent(`site:nairaland.com "${town}" OR "${state || town}"`) }+when:5d&hl=en-NG&gl=NG&ceid=NG:en`,
       { signal: AbortSignal.timeout(3500) }
     ).then((r) => (r.ok ? r.text() : "")),
-    fetch(
-      `https://www.reddit.com/r/Nigeria/search.json?q=${encodeURIComponent(state || town || "Nigeria")}&restrict_sr=1&sort=new&limit=4`,
-      {
-        headers: { "User-Agent": "NaijaPulseOS/1.0" },
-        signal: AbortSignal.timeout(3500),
-      }
-    ).then((r) => (r.ok ? r.json() : null)),
-    fetch(
-      `https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(`${state || "Nigeria"} Nigeria`)}&limit=4`,
-      { signal: AbortSignal.timeout(3500) }
-    ).then((r) => (r.ok ? r.json() : null)),
-    fetch(
-      `https://mastodon.social/api/v1/timelines/tag/nigeria?limit=3`,
-      { signal: AbortSignal.timeout(3500) }
-    ).then((r) => (r.ok ? r.json() : null)),
-    fetch(
-      `https://lemmy.world/api/v3/search?q=${encodeURIComponent(`${state || "Nigeria"} Nigeria`)}&type_=Posts&limit=3`,
-      { signal: AbortSignal.timeout(3500) }
-    ).then((r) => (r.ok ? r.json() : null)),
     hasCoords
       ? fetch(`https://router.project-osrm.org/nearest/v1/driving/${lng},${lat}`, {
           signal: AbortSignal.timeout(2500),
         }).then((r) => (r.ok ? r.json() : null))
+      : Promise.resolve(null),
+    hasCoords
+      ? fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,rain,wind_speed_10m&hourly=precipitation_probability&timezone=Africa%2FLagos&forecast_days=1`,
+          { signal: AbortSignal.timeout(3000) }
+        ).then((r) => (r.ok ? r.json() : null))
       : Promise.resolve(null),
   ]);
 
@@ -101,7 +77,29 @@ export async function GET(req: Request) {
     sourcePlatform?: string;
     sourceUrl?: string;
   }> = [...baseClaims];
-  const activeSources = ["Field Telemetry", "H3-js Spatial", "Turf.js", "OSRM"];
+  const activeSources = ["Coordinate Field Telemetry", "H3 Spatial Grid", "Road Sensor"];
+
+  // Add live coordinate-locked Weather & Road Sensor truth for the exact GPS point
+  if (wxRes.status === "fulfilled" && wxRes.value?.current) {
+    const temp = Math.round(Number(wxRes.value.current.temperature_2m ?? 26));
+    const rainNow = Number(wxRes.value.current.rain ?? 0);
+    const wind = Math.round(Number(wxRes.value.current.wind_speed_10m ?? 6));
+    const roadLabel = snappedRoad ? `${snappedRoad}, ${town}` : `${town}${state ? `, ${state}` : ""}`;
+    multiSourceClaims.push({
+      id: `coord-wx-${town.toLowerCase().replace(/\W/g, "")}`,
+      town,
+      text: `📍 Coordinate Sensor (${roadLabel}): ${temp}°C, ${rainNow > 0 ? `Rain ${rainNow}mm` : "Dry surface"}, Wind ${wind} km/h.`,
+      category: rainNow > 0 ? "safety" : "road",
+      firstSeenMinsAgo: 1,
+      confirmations: 5,
+      denials: 0,
+      confidence: 0.96,
+      status: "verified",
+      h3Cell: userH3 ?? undefined,
+      distanceKm: 0,
+      spatialMatch: "SAME_HEX",
+    });
+  }
 
   const classifySocialCategory = (txt: string): "shop-status" | "road" | "price" | "event" | "safety" => {
     if (/\b(traffic|road|bridge|express|hold-?up|gridlock|highway)\b/i.test(txt)) return "road";
@@ -158,8 +156,18 @@ export async function GET(req: Request) {
     }
   } catch {}
 
+  const isStrictlyLocalText = (txt: string) => {
+    const lower = txt.toLowerCase();
+    const townLow = town.toLowerCase();
+    const stateLow = state.toLowerCase();
+    const mentionsTown = townLow.length > 2 && townLow !== "nigeria" && lower.includes(townLow);
+    const mentionsState = stateLow.length > 2 && stateLow !== "nigeria" && lower.includes(stateLow);
+    const isNoise = /\b(npfl|dubai|champions league|premier league|arsenal|chelsea|manchester|real madrid|bbnaija|crypto signal)\b/i.test(lower);
+    return (mentionsTown || mentionsState) && !isNoise;
+  };
+
   if (newsRes.status === "fulfilled" && newsRes.value) {
-    activeSources.push("Local Daily News");
+    activeSources.push("Local Area Press");
     const items = [...newsRes.value.matchAll(/<item>([\s\S]*?)<\/item>/g)];
     const titles = items
       .map((m) => {
@@ -170,7 +178,7 @@ export async function GET(req: Request) {
           "";
         return raw.replace(/\s+-\s+[^-]+$/, "").trim();
       })
-      .filter((t) => t.length > 10 && !/google news/i.test(t))
+      .filter((t) => t.length > 10 && isStrictlyLocalText(t))
       .slice(0, 4);
     titles.forEach((t, idx) => {
       multiSourceClaims.push({
@@ -193,10 +201,9 @@ export async function GET(req: Request) {
     });
   }
 
-  // Parse Nairaland, X/TikTok/IG, and YouTube Nigeria real-time grassroots posts FIRST
+  // Parse hyper-local grassroots signals strictly matching the user's town or state
   const parseRssSocial = (xml: string, platformLabel: string, idPrefix: string, maxItems: number) => {
-    const matches = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, maxItems);
-    if (matches.length > 0) activeSources.push(platformLabel);
+    const matches = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, maxItems * 2);
     for (let i = 0; i < matches.length; i++) {
       const block = matches[i][1];
       const rawTitle = (block.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/)?.[1] ||
@@ -205,7 +212,7 @@ export async function GET(req: Request) {
         .trim();
       const link = block.match(/<link>(.*?)<\/link>/)?.[1]?.trim();
       const pubDate = block.match(/<pubDate>(.*?)<\/pubDate>/)?.[1]?.trim();
-      if (!rawTitle || rawTitle.length < 6) continue;
+      if (!rawTitle || rawTitle.length < 6 || !isStrictlyLocalText(rawTitle)) continue;
       const pubMs = pubDate ? Date.parse(pubDate) : NaN;
       const minsAgo = Number.isNaN(pubMs) ? 18 : Math.max(1, Math.round((Date.now() - pubMs) / 60_000));
       const ngnMatch = rawTitle.match(/₦\s?([\d,]+)/);
@@ -213,7 +220,7 @@ export async function GET(req: Request) {
       multiSourceClaims.push({
         id: `${idPrefix}-${i}-${rawTitle.slice(0, 12).replace(/\W/g, "")}`,
         town,
-        text: `[${platformLabel.toUpperCase()}] ${rawTitle}`,
+        text: `[LOCAL SIGNAL] ${rawTitle}`,
         category: classifySocialCategory(rawTitle),
         priceNgn,
         firstSeenMinsAgo: minsAgo,
@@ -228,137 +235,25 @@ export async function GET(req: Request) {
   };
 
   if (nairalandRes.status === "fulfilled" && nairalandRes.value) {
-    parseRssSocial(nairalandRes.value, "Nairaland", "nl", 3);
-  }
-  if (xSocialRes.status === "fulfilled" && xSocialRes.value) {
-    parseRssSocial(xSocialRes.value, "X / TikTok / IG", "xsoc", 3);
-  }
-  if (ytNgRes.status === "fulfilled" && ytNgRes.value) {
-    const entries = [...ytNgRes.value.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].slice(0, 2);
-    if (entries.length > 0) activeSources.push("YouTube NG");
-    entries.forEach((m, i) => {
-      const b = m[1];
-      const title = b.match(/<title>(.*?)<\/title>/)?.[1]?.trim();
-      const link = b.match(/<link[^>]+href="([^"]+)"/)?.[1]?.trim();
-      const pub = b.match(/<published>(.*?)<\/published>/)?.[1]?.trim();
-      if (!title) return;
-      const pubMs = pub ? Date.parse(pub) : NaN;
-      multiSourceClaims.push({
-        id: `ytng-${i}-${title.slice(0, 10).replace(/\W/g, "")}`,
-        town,
-        text: `[YOUTUBE NG] ${title}`,
-        category: classifySocialCategory(title),
-        firstSeenMinsAgo: Number.isNaN(pubMs) ? 20 : Math.max(1, Math.round((Date.now() - pubMs) / 60_000)),
-        confirmations: 4,
-        denials: 0,
-        confidence: 0.85,
-        status: "likely",
-        sourcePlatform: "YouTube NG",
-        sourceUrl: link,
-      });
-    });
+    parseRssSocial(nairalandRes.value, "Local Community", "nl", 3);
   }
 
-  if (redditRes.status === "fulfilled" && redditRes.value?.data?.children?.length) {
-    activeSources.push("Reddit r/Nigeria");
-    for (const child of redditRes.value.data.children.slice(0, 3)) {
-      const title = child?.data?.title;
-      if (title) {
-        const createdMs = child.data.created_utc ? child.data.created_utc * 1000 : Date.now() - 12 * 60_000;
-        multiSourceClaims.push({
-          id: `reddit-${child.data.id}`,
-          town,
-          text: `[REDDIT] ${title}`,
-          category: classifySocialCategory(title),
-          firstSeenMinsAgo: Math.max(1, Math.round((Date.now() - createdMs) / 60_000)),
-          confirmations: Math.max(1, child.data.ups || 2),
-          denials: 0,
-          confidence: 0.78,
-          status: "likely",
-          sourcePlatform: "Reddit",
-          sourceUrl: child.data.permalink ? `https://www.reddit.com${child.data.permalink}` : undefined,
-        });
-      }
-    }
-  }
-
-  if (bskyRes.status === "fulfilled" && bskyRes.value?.posts?.length) {
-    activeSources.push("Bluesky ATProto");
-    for (const post of bskyRes.value.posts.slice(0, 3)) {
-      const text = post?.record?.text;
-      if (text) {
-        const createdMs = post?.record?.createdAt ? Date.parse(post.record.createdAt) : Date.now() - 8 * 60_000;
-        const rkey = typeof post.uri === "string" ? post.uri.split("/").pop() : "";
-        const handle = post?.author?.handle;
-        multiSourceClaims.push({
-          id: `bsky-${post.cid || Math.random()}`,
-          town,
-          text: `[BLUESKY] ${String(text).replace(/\s+/g, " ").slice(0, 150)}`,
-          category: classifySocialCategory(String(text)),
-          firstSeenMinsAgo: Number.isNaN(createdMs) ? 8 : Math.max(1, Math.round((Date.now() - createdMs) / 60_000)),
-          confirmations: Math.max(1, post.likeCount || 1),
-          denials: 0,
-          confidence: 0.79,
-          status: "likely",
-          sourcePlatform: "Bluesky",
-          sourceUrl: handle && rkey ? `https://bsky.app/profile/${handle}/post/${rkey}` : undefined,
-        });
-      }
-    }
-  }
-
-  if (mastodonRes.status === "fulfilled" && Array.isArray(mastodonRes.value)) {
-    activeSources.push("Mastodon Fediverse");
-    for (const st of (mastodonRes.value as Array<{ id?: string; content?: string; created_at?: string; url?: string; favourites_count?: number }>).slice(0, 3)) {
-      const clean = (st.content || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-      if (!clean) continue;
-      const createdMs = st.created_at ? Date.parse(st.created_at) : Date.now() - 15 * 60_000;
-      multiSourceClaims.push({
-        id: `masto-${st.id || Math.random()}`,
-        town,
-        text: `[MASTODON] ${clean.slice(0, 150)}`,
-        category: classifySocialCategory(clean),
-        firstSeenMinsAgo: Number.isNaN(createdMs) ? 15 : Math.max(1, Math.round((Date.now() - createdMs) / 60_000)),
-        confirmations: Math.max(1, st.favourites_count || 1),
-        denials: 0,
-        confidence: 0.76,
-        status: "likely",
-        sourcePlatform: "Mastodon",
-        sourceUrl: st.url,
-      });
-    }
-  }
-
-  if (lemmyRes.status === "fulfilled" && lemmyRes.value?.posts?.length) {
-    activeSources.push("Lemmy OpenWeb");
-    for (const item of (lemmyRes.value.posts as Array<{ post?: { id?: number; name?: string; published?: string; ap_id?: string }; counts?: { upvotes?: number } }>).slice(0, 2)) {
-      const title = item.post?.name;
-      if (!title) continue;
-      const createdMs = item.post?.published ? Date.parse(item.post.published) : Date.now() - 25 * 60_000;
-      multiSourceClaims.push({
-        id: `lemmy-${item.post?.id || Math.random()}`,
-        town,
-        text: `[LEMMY] ${title}`,
-        category: classifySocialCategory(title),
-        firstSeenMinsAgo: Number.isNaN(createdMs) ? 25 : Math.max(1, Math.round((Date.now() - createdMs) / 60_000)),
-        confirmations: Math.max(1, item.counts?.upvotes || 1),
-        denials: 0,
-        confidence: 0.75,
-        status: "likely",
-        sourcePlatform: "Lemmy",
-        sourceUrl: item.post?.ap_id,
-      });
-    }
-  }
+  const seenClaims = new Set<string>();
+  const dedupedClaims = multiSourceClaims.filter((c) => {
+    const key = c.text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (!key || seenClaims.has(key)) return false;
+    seenClaims.add(key);
+    return true;
+  });
 
   return NextResponse.json({
     ok: true,
     town,
     h3Cell: userH3,
     snappedRoad: snappedRoad || null,
-    sources: activeSources,
-    claims: multiSourceClaims.slice(0, 12),
-    note: `Cross-referenced across ${activeSources.join(" · ")}`,
+    sources: Array.from(new Set(activeSources)),
+    claims: dedupedClaims.slice(0, 12),
+    note: `Coordinate-locked across ${Array.from(new Set(activeSources)).join(" · ")}`,
   });
 }
 
@@ -394,6 +289,29 @@ export async function POST(req: Request) {
               : "GROUND_TRUTH";
 
     const db = getIntelDb();
+    const recentCutoff = Date.now() - 30 * 60_000;
+    const existing = db
+      .prepare("SELECT id, ts FROM ground_truth_intel WHERE kind = ? AND lower(message) = lower(?) AND town = ? AND ts >= ? LIMIT 1")
+      .get(kind, text, town, recentCutoff) as { id: string; ts: number } | undefined;
+
+    if (existing) {
+      return NextResponse.json({
+        ok: true,
+        deduplicated: true,
+        claim: {
+          id: existing.id,
+          town,
+          text: `[${kind}] ${text}`,
+          category,
+          firstSeenMinsAgo: Math.max(1, Math.round((Date.now() - existing.ts) / 60_000)),
+          confirmations: 2,
+          denials: 0,
+          confidence: 0.9,
+          status: "likely" as const,
+        },
+      });
+    }
+
     db.prepare(
       "INSERT INTO ground_truth_intel (id, kind, message, town, lga, state, lat, lng, reporter_handle, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ).run(id, kind, text, town, "", state, lat, lng, "@Scout", Date.now());

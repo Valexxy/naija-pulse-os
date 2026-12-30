@@ -392,10 +392,149 @@ export async function GET(req: NextRequest) {
     source: "community" as const,
   }));
 
-  // 1. Real-time OpenStreetMap Overpass API (all shops, offices, crafts, amenities & tourism within 25km)
+  // 1. Google Places Nearby (when GOOGLE_PLACES_API_KEY is set) + Tight 6km Overpass + Photon Geo-Biased Search
   let liveBusinesses: BusinessDirectoryEntry[] = [];
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const distKm = (aLat: number, aLng: number, bLat: number, bLng: number) => {
+    const dLat = toRad(bLat - aLat);
+    const dLng = toRad(bLng - aLng);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  };
+
   if (hasCoords && scope !== "worldwide") {
-    const overpassQuery = `[out:json][timeout:9];(nwr["shop"](around:25000,${lat},${lng});nwr["office"](around:25000,${lat},${lng});nwr["craft"](around:25000,${lat},${lng});nwr["amenity"~"hospital|clinic|pharmacy|police|fire_station|bank|atm|fuel|marketplace|restaurant|cafe|fast_food|school|university|post_office"](around:25000,${lat},${lng});nwr["tourism"~"hotel|guest_house"](around:25000,${lat},${lng}););out center 200;`;
+    const geoapifyKey = process.env.GEOAPIFY_API_KEY || process.env.NEXT_PUBLIC_GEOAPIFY_API_KEY;
+    if (geoapifyKey) {
+      try {
+        const gaRes = await fetch(
+          `https://api.geoapify.com/v2/places?categories=commercial,catering,healthcare,service.financial,accommodation,service.vehicle.fuel&filter=circle:${lng},${lat},8000&bias=proximity:${lng},${lat}&limit=40&apiKey=${encodeURIComponent(geoapifyKey)}`,
+          { signal: AbortSignal.timeout(4500) }
+        );
+        if (gaRes.ok) {
+          const gaj = (await gaRes.json()) as {
+            features?: Array<{
+              properties?: {
+                place_id?: string;
+                name?: string;
+                formatted?: string;
+                address_line1?: string;
+                address_line2?: string;
+                lat?: number;
+                lon?: number;
+                distance?: number;
+                categories?: string[];
+                datasource?: { raw?: { phone?: string; opening_hours?: string } };
+              };
+            }>;
+          };
+          for (const feat of gaj.features ?? []) {
+            const p = feat.properties;
+            if (!p?.name || p.lat == null || p.lon == null) continue;
+            const cats = p.categories ?? [];
+            const catStr = cats.join(" ");
+            const mappedType: BusinessDirectoryEntry["type"] = catStr.includes("hospital")
+              ? "hospital"
+              : catStr.includes("pharmacy")
+                ? "pharmacy"
+                : catStr.includes("financial") || catStr.includes("bank")
+                  ? "bank"
+                  : catStr.includes("fuel")
+                    ? "fuel_station"
+                    : catStr.includes("accommodation") || catStr.includes("hotel")
+                      ? "hotel"
+                      : catStr.includes("catering") || catStr.includes("restaurant")
+                        ? "restaurant"
+                        : "other";
+            liveBusinesses.push({
+              id: `geoapify-${p.place_id || Math.random().toString(36).slice(2, 9)}`,
+              name: p.name,
+              type: mappedType,
+              category: (cats[cats.length - 1] || "business").split(".").pop()?.replace(/_/g, " ") || "business",
+              address: p.formatted || [p.address_line1, p.address_line2].filter(Boolean).join(", ") || `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`,
+              lat: p.lat,
+              lng: p.lon,
+              phone: p.datasource?.raw?.phone || "Directory",
+              openingHours: p.datasource?.raw?.opening_hours || "8:00 AM - 6:00 PM",
+              closingHours: "",
+              state: state || "Nigeria",
+              lga: lga || "",
+              distanceKm: p.distance != null ? p.distance / 1000 : distKm(lat, lng, p.lat, p.lon),
+              emergencyBadge: mappedType === "hospital",
+              legalBadge: "✓ Geoapify Live",
+              source: "verified_seed",
+              lastVerified: new Date().toISOString(),
+            });
+          }
+        }
+      } catch {}
+    }
+
+    const googleKey = process.env.GOOGLE_PLACES_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+    if (googleKey) {
+      try {
+        const gRes = await fetch(
+          `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lng}&radius=5000&key=${googleKey}`,
+          { signal: AbortSignal.timeout(4500) }
+        );
+        if (gRes.ok) {
+          const gj = (await gRes.json()) as {
+            results?: Array<{
+              place_id: string;
+              name: string;
+              vicinity?: string;
+              rating?: number;
+              types?: string[];
+              opening_hours?: { open_now?: boolean };
+              geometry?: { location?: { lat: number; lng: number } };
+            }>;
+          };
+          for (const gp of gj.results ?? []) {
+            const gLat = gp.geometry?.location?.lat;
+            const gLng = gp.geometry?.location?.lng;
+            if (!gp.name || gLat == null || gLng == null) continue;
+            const tList = gp.types ?? [];
+            const mappedType: BusinessDirectoryEntry["type"] = tList.includes("hospital")
+              ? "hospital"
+              : tList.includes("pharmacy")
+                ? "pharmacy"
+                : tList.includes("bank") || tList.includes("atm")
+                  ? "bank"
+                  : tList.includes("gas_station")
+                    ? "fuel_station"
+                    : tList.includes("lodging")
+                      ? "hotel"
+                      : tList.includes("restaurant") || tList.includes("food")
+                        ? "restaurant"
+                        : "other";
+            liveBusinesses.push({
+              id: `gplace-${gp.place_id}`,
+              name: gp.name,
+              type: mappedType,
+              category: (tList[0] || "business").replace(/_/g, " "),
+              address: gp.vicinity || `${gLat.toFixed(4)}, ${gLng.toFixed(4)}`,
+              lat: gLat,
+              lng: gLng,
+              phone: "Google Directory",
+              openingHours: gp.opening_hours?.open_now ? "Open Now" : "Check Google Maps",
+              closingHours: "",
+              state: state || "Nigeria",
+              lga: lga || "",
+              distanceKm: distKm(lat, lng, gLat, gLng),
+              rating: gp.rating,
+              emergencyBadge: mappedType === "hospital",
+              legalBadge: "✓ Google Live",
+              source: "verified_seed",
+              lastVerified: new Date().toISOString(),
+            });
+          }
+        }
+      } catch {}
+    }
+
+    // Tight 6km Overpass query so businesses right around the user's street are prioritized
+    const overpassQuery = `[out:json][timeout:9];(nwr["shop"](around:6000,${lat},${lng});nwr["office"](around:6000,${lat},${lng});nwr["craft"](around:6000,${lat},${lng});nwr["amenity"~"hospital|clinic|pharmacy|police|fire_station|bank|atm|fuel|marketplace|restaurant|cafe|fast_food|school|university|post_office"](around:6000,${lat},${lng});nwr["tourism"~"hotel|guest_house"](around:6000,${lat},${lng}););out center 200;`;
     for (const host of [
       "https://overpass-api.de/api/interpreter",
       "https://overpass.kumi.systems/api/interpreter",
@@ -418,8 +557,8 @@ export async function GET(req: NextRequest) {
               tags?: Record<string, string>;
             }>;
           };
-          const toRad = (deg: number) => (deg * Math.PI) / 180;
-          liveBusinesses = (osmData.elements ?? [])
+          const seenOsm = new Set(liveBusinesses.map((b) => b.name.toLowerCase()));
+          const osmMapped = (osmData.elements ?? [])
             .filter((el) => el.tags?.name && (el.lat != null || el.center?.lat != null))
             .map((el) => {
               const tags = el.tags ?? {};
@@ -442,12 +581,7 @@ export async function GET(req: NextRequest) {
                             : (["hospital", "pharmacy", "police", "bank", "hotel", "restaurant"].includes(rawCat)
                                 ? (rawCat as BusinessDirectoryEntry["type"])
                                 : "other");
-              const dLat = toRad(elLat - lat);
-              const dLng = toRad(elLng - lng);
-              const a =
-                Math.sin(dLat / 2) ** 2 +
-                Math.cos(toRad(lat)) * Math.cos(toRad(elLat)) * Math.sin(dLng / 2) ** 2;
-              const distanceKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+              const distanceKm = distKm(lat, lng, elLat, elLng);
               const fullAddr = [tags["addr:housenumber"], tags["addr:street"], tags["addr:suburb"], tags["addr:city"]]
                 .filter(Boolean)
                 .join(", ");
@@ -470,8 +604,81 @@ export async function GET(req: NextRequest) {
                 source: "osm" as const,
                 lastVerified: new Date().toISOString(),
               };
+            })
+            .filter((b) => {
+              const k = b.name.toLowerCase();
+              if (seenOsm.has(k)) return false;
+              seenOsm.add(k);
+              return true;
             });
-          if (liveBusinesses.length > 0) break;
+          liveBusinesses = [...liveBusinesses, ...osmMapped];
+          if (osmMapped.length > 0) break;
+        }
+      } catch {}
+    }
+
+    // 1b. Coordinate-biased Photon (OpenStreetMap) discovery within ~10km for dense nearby shops/banks/food
+    if (liveBusinesses.length < 12) {
+      try {
+        const photonQueries = ["bank", "pharmacy", "supermarket", "restaurant", "hotel", "hospital", "fuel", "market"];
+        const pResults = await Promise.allSettled(
+          photonQueries.map((pq) =>
+            fetch(
+              `https://photon.komoot.io/api/?q=${encodeURIComponent(pq)}&lat=${lat}&lon=${lng}&limit=6`,
+              { signal: AbortSignal.timeout(3500) }
+            ).then((r) => (r.ok ? r.json() : null))
+          )
+        );
+        const seenP = new Set(liveBusinesses.map((b) => b.name.toLowerCase()));
+        for (const pr of pResults) {
+          if (pr.status !== "fulfilled" || !pr.value?.features) continue;
+          for (const feat of pr.value.features as Array<{
+            geometry?: { coordinates?: [number, number] };
+            properties?: { osm_id?: number; name?: string; osm_value?: string; street?: string; city?: string; state?: string };
+          }>) {
+            const pName = feat.properties?.name?.trim();
+            const coords = feat.geometry?.coordinates;
+            if (!pName || !coords || seenP.has(pName.toLowerCase())) continue;
+            const bLng = coords[0];
+            const bLat = coords[1];
+            const dKm = distKm(lat, lng, bLat, bLng);
+            if (dKm > 15) continue;
+            seenP.add(pName.toLowerCase());
+            const val = feat.properties?.osm_value || "business";
+            const mappedType: BusinessDirectoryEntry["type"] =
+              val === "pharmacy"
+                ? "pharmacy"
+                : val === "bank"
+                  ? "bank"
+                  : val === "hotel"
+                    ? "hotel"
+                    : val === "hospital" || val === "clinic"
+                      ? "hospital"
+                      : val === "fuel"
+                        ? "fuel_station"
+                        : val === "restaurant" || val === "fast_food"
+                          ? "restaurant"
+                          : "other";
+            liveBusinesses.push({
+              id: `photon-${feat.properties?.osm_id ?? Math.random().toString(36).slice(2, 8)}`,
+              name: pName,
+              type: mappedType,
+              category: val.replace(/_/g, " "),
+              address: [feat.properties?.street, feat.properties?.city, feat.properties?.state].filter(Boolean).join(", ") || `${bLat.toFixed(4)}, ${bLng.toFixed(4)}`,
+              lat: bLat,
+              lng: bLng,
+              phone: "Directory",
+              openingHours: "8:00 AM - 6:00 PM",
+              closingHours: "",
+              state: feat.properties?.state?.replace(/\s+state$/i, "") || state || "Nigeria",
+              lga: feat.properties?.city || "",
+              distanceKm: dKm,
+              emergencyBadge: mappedType === "hospital",
+              legalBadge: "✓ Nearby Live",
+              source: "nominatim",
+              lastVerified: new Date().toISOString(),
+            });
+          }
         }
       } catch {}
     }
