@@ -76,7 +76,65 @@ function extractCoreKeywords(query: string): string[] {
     .filter((w) => w.length > 2 && !stop.has(w));
 }
 
+const FEDERAL_LEADERSHIP_PROFILES: Array<{ title: string; role: string }> = [
+  { title: "Bola Tinubu", role: "President Bola Ahmed Tinubu (Commander-in-Chief)" },
+  { title: "Kashim Shettima", role: "Vice President Kashim Shettima" },
+  { title: "Wale Edun", role: "Wale Edun (Minister of Finance & Coordinating Minister of the Economy)" },
+  { title: "Nyesom Wike", role: "Nyesom Wike (Minister of the Federal Capital Territory)" },
+  { title: "Bosun Tijani", role: "Dr. Bosun Tijani (Minister of Communications, Innovation & Digital Economy)" },
+  { title: "Festus Keyamo", role: "Festus Keyamo (Minister of Aviation & Aerospace Development)" },
+];
+
+function isFederalLeadershipQuery(query: string, state: string): boolean {
+  const q = query.toLowerCase();
+  const isNigeriaLevel =
+    state.toLowerCase() === "nigeria" || /\bnigeria\b|\bfederal\b|\bfgn\b|\babuja\b/i.test(q);
+  const asksLeader =
+    /\b(president|presidency|minister|ministers|cabinet|vice president|tinubu|shettima)\b/i.test(q) ||
+    (isNigeriaLevel && /\b(governor|leader|leadership|government|administration)\b/i.test(q));
+  return isNigeriaLevel && asksLeader;
+}
+
+async function fetchFederalLeadershipPhotos(): Promise<MediaPhoto[]> {
+  const titles = FEDERAL_LEADERSHIP_PROFILES.map((p) => p.title).join("|");
+  try {
+    const raw = await resilientFetchText(
+      `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(titles)}&prop=pageimages&pithumbsize=600&redirects=1&format=json`,
+      undefined,
+      3500,
+      0
+    );
+    const j = JSON.parse(raw) as {
+      query?: {
+        pages?: Record<string, { title?: string; thumbnail?: { source?: string } }>;
+      };
+    };
+    const byTitle = new Map<string, string>();
+    for (const p of Object.values(j.query?.pages ?? {})) {
+      const src = p.thumbnail?.source;
+      if (p.title && src && !/flag|coat_of_arms|locator|\.svg$/i.test(src)) {
+        byTitle.set(p.title.toLowerCase(), src);
+      }
+    }
+    const out: MediaPhoto[] = [];
+    for (const profile of FEDERAL_LEADERSHIP_PROFILES) {
+      const src = byTitle.get(profile.title.toLowerCase());
+      if (src) {
+        out.push({ url: src, caption: profile.role });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 async function fetchSubjectPhotos(query: string, state: string): Promise<MediaPhoto[]> {
+  if (isFederalLeadershipQuery(query, state)) {
+    const federalPhotos = await fetchFederalLeadershipPhotos();
+    if (federalPhotos.length > 0) return federalPhotos;
+  }
+
   const stateLower = state.toLowerCase();
   const allKeywords = extractCoreKeywords(query);
   const specificKeywords = allKeywords.filter((k) => k !== stateLower);
@@ -594,6 +652,7 @@ Tool selection & accuracy rules:
   2. If \`find_place_nigeria\` returns \`found: true\`, call \`calculate_route_from_user\` with those exact coordinates to get real km & travel time.
   3. If \`find_place_nigeria\` returns \`found: false\` (cannot verify the exact street/parish pin) OR the question is ambiguous across multiple LGAs/towns (for example, Mbaise has Aboh Mbaise, Ahiazu Mbaise, and Ezinihitte Mbaise LGAs), DO NOT GUESS! Immediately call \`ask_clarification\` with a polite question and 2-4 specific 1-tap options (e.g., exact LGAs or nearby landmarks) so the user can confirm before you route.
 - If the user asks about a governor, capital, or state portal, call \`lookup_state_leadership\`.
+- If the user asks about the President of Nigeria, Federal Government, or Federal Ministers, ALWAYS feature BOTH President Bola Ahmed Tinubu (plus Vice President Kashim Shettima) AND key Federal Ministers (e.g. Wale Edun, Nyesom Wike, Dr. Bosun Tijani, Festus Keyamo, Yusuf Tuggar) grounded in verified Wikipedia/news context — never invent titles or projects.
 - If the user asks about current news, grants, or headlines, call \`search_verified_news\`.
 - If the user asks about weather or Naira/FX rates, call \`get_live_fx_weather\`.
 - Call at most 1-2 relevant tools per step. Be direct, factual, and concise. ${langHint}`;
@@ -679,6 +738,20 @@ Tool selection & accuracy rules:
           });
           answer = syn.text.trim();
         } catch {}
+      }
+      if (!answer && isFederalLeadershipQuery(question, state)) {
+        const lines: string[] = [
+          "Nigeria operates a federal presidential system — there is no single 'Governor of Nigeria' (each of the 36 states has its own Governor, while the Federal Government is led by the President and Federal Executive Council Ministers):",
+          "• **President:** Bola Ahmed Tinubu (Commander-in-Chief, assumed office May 29, 2023)",
+          "• **Vice President:** Kashim Shettima",
+          "• **Key Federal Ministers:** Wale Edun (Finance & Coordinating Minister of the Economy), Nyesom Wike (FCT Abuja), Dr. Bosun Tijani (Communications, Innovation & Digital Economy), Festus Keyamo (Aviation & Aerospace Development), Yusuf Tuggar (Foreign Affairs).",
+        ];
+        if (collectedHighlights.length > 0) {
+          lines.push(`• **Live Federal Updates:** ${collectedHighlights.slice(0, 3).join(" | ")}`);
+        } else if (wikiExtracts.length > 0) {
+          lines.push(`• **Verified Context:** ${wikiExtracts[0].slice(0, 260)}`);
+        }
+        answer = lines.join("\n");
       }
       if (!answer && wikiExtracts.length > 0) {
         const qWords = extractCoreKeywords(question);

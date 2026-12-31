@@ -105,15 +105,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "itemId and emoji required" }, { status: 400 });
     }
 
-    let userId = (body.deviceId || "guest").trim().slice(0, 64);
     const token = req.cookies.get(SESSION_COOKIE)?.value;
-    if (token) {
-      const session = await verifySessionToken(token);
-      if (session) {
-        const u = findUserByUsername(session.username);
-        if (u) userId = `@${String(u.username)}`;
-      }
+    const session = token ? await verifySessionToken(token) : null;
+    if (!session?.username) {
+      return NextResponse.json(
+        { ok: false, error: "Account required to react." },
+        { status: 401 }
+      );
     }
+    const u = findUserByUsername(session.username);
+    const userId = `@${String(u?.username || session.username)}`;
 
     const db = loadDb();
     if (!db[itemId]) db[itemId] = {};

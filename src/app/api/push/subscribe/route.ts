@@ -1,17 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateVAPIDKeys, setVapidDetails, sendNotification } from "web-push";
+import { getVapidKeys } from "@/lib/vapid";
 
 // In-memory subscription store (use Redis/DB in production)
 const subscriptions = new Map<string, { subscription: any; lat: number; lng: number; radiusKm: number }>();
 
-// VAPID setup
-const vapidKeys = process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY
-  ? { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY }
-  : generateVAPIDKeys();
-
-setVapidDetails("mailto:admin@naijapulse.os", vapidKeys.publicKey, vapidKeys.privateKey);
-
 export async function POST(request: NextRequest) {
+  getVapidKeys();
   try {
     const body = await request.json();
     const { subscription, userLat, userLng, radiusKm = 25 } = body;
@@ -42,6 +36,4 @@ export function getSubscriptions() {
   return subscriptions;
 }
 
-export function getVapidKeys() {
-  return vapidKeys;
-}
+export { getVapidKeys };
