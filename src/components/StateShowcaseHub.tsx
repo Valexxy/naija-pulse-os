@@ -7,7 +7,10 @@ import { useInView } from "react-intersection-observer";
 import NumberFlow from "@number-flow/react";
 import { motion } from "motion/react";
 import {
+  BadgeCheck,
+  Building2,
   Compass,
+  ExternalLink,
   FileText,
   Flame,
   Landmark,
@@ -25,6 +28,8 @@ import { useGeo } from "@/contexts";
 import { lookupStateHeritage } from "@/lib/nigeria-heritage-guide";
 import { ShareCardButton } from "./SocialShareCard";
 import { SpeakButton } from "./SpeakButton";
+import { SmartTooltip } from "./ui/SmartTooltip";
+import { MotionScrollRail } from "./ui/GenZMotionPrimitives";
 import type { ReaderTarget } from "./InAppReaderModal";
 
 interface ShowcasePayload {
@@ -60,6 +65,35 @@ interface FestivalPayload {
   ruralCivicChannels: Array<{ title: string; note: string }>;
 }
 
+interface EncyclopediaPayload {
+  state: string;
+  capital: string;
+  region: string;
+  officialUrl: string;
+  govUnits: Array<{
+    id: string;
+    name: string;
+    role: string;
+    head: string;
+    office: string;
+    summary: string;
+    portalUrl: string;
+    photoUrl?: string;
+    verified: boolean;
+    claimable: boolean;
+  }>;
+  companies: Array<{
+    id: string;
+    name: string;
+    sector: string;
+    hq: string;
+    description: string;
+    website?: string;
+    verified: boolean;
+    claimable: boolean;
+  }>;
+}
+
 export function StateShowcaseHub({
   onOpenReader,
 }: {
@@ -74,6 +108,7 @@ export function StateShowcaseHub({
 
   const [data, setData] = useState<ShowcasePayload | null>(null);
   const [festData, setFestData] = useState<FestivalPayload | null>(null);
+  const [encyclopedia, setEncyclopedia] = useState<EncyclopediaPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [showcaseExpanded, setShowcaseExpanded] = useState(false);
   const [activeVideo, setActiveVideo] = useState<{ videoId: string; title: string } | null>(null);
@@ -93,12 +128,15 @@ export function StateShowcaseHub({
     if (!stateName) return;
     setLoading(true);
     try {
-      const [res, festRes] = await Promise.all([
+      const [res, festRes, encRes] = await Promise.all([
         fetch(
           `/api/state-showcase?state=${encodeURIComponent(stateName)}&town=${encodeURIComponent(townName)}&lga=${encodeURIComponent(lgaName)}&lat=${lat}&lng=${lng}`
         ),
         fetch(
           `/api/festivals?state=${encodeURIComponent(stateName)}&lga=${encodeURIComponent(lgaName)}`
+        ),
+        fetch(
+          `/api/state-encyclopedia?state=${encodeURIComponent(stateName)}&lat=${lat}&lng=${lng}`
         ),
       ]);
       if (res.ok) {
@@ -108,6 +146,10 @@ export function StateShowcaseHub({
       if (festRes.ok) {
         const fJson = (await festRes.json()) as FestivalPayload;
         setFestData(fJson);
+      }
+      if (encRes.ok) {
+        const eJson = (await encRes.json()) as EncyclopediaPayload;
+        setEncyclopedia(eJson);
       }
     } catch {
       // Keep last known showcase on transient drop
@@ -126,18 +168,18 @@ export function StateShowcaseHub({
       initial={{ opacity: 0, y: 12 }}
       animate={inView ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
       transition={{ duration: 0.35 }}
-      className="bento-card liquid-shimmer rounded-3xl border border-emerald-500/30 bg-gradient-to-br from-slate-950/90 via-[#071a26]/90 to-emerald-950/25 p-4 sm:p-5 space-y-4"
+      className="bento-card liquid-shimmer min-w-0 overflow-hidden rounded-3xl border border-emerald-500/30 bg-gradient-to-br from-slate-950/90 via-[#071a26]/90 to-emerald-950/25 p-3.5 sm:p-5 space-y-4"
     >
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-2.5">
-        <div>
+      <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 min-w-0">
+        <div className="min-w-0 w-full lg:flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-4 w-4 text-emerald-400" />
-            <h2 className="font-sans text-base sm:text-lg font-extrabold tracking-tight text-white">
-              {(stateName || "DETECTING LOCATION").toUpperCase()} STATE &amp; {lgaName.toUpperCase()} LGA SHOWCASE
+            <Sparkles className="h-4 w-4 shrink-0 text-emerald-400" />
+            <h2 className="font-sans text-sm sm:text-lg font-extrabold tracking-tight text-white">
+              {(stateName || "DETECTING LOCATION").toUpperCase()} CITY ENCYCLOPEDIA &amp; {lgaName.toUpperCase()}
             </h2>
-            <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-200">
-              OFFICIAL PORTAL + PRESS + MEDIA
+            <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] sm:text-xs font-bold text-emerald-200">
+              GOV · COMPANIES · HERITAGE
             </span>
           </div>
           <p className="mt-1 font-sans text-sm text-slate-200">
@@ -171,33 +213,35 @@ export function StateShowcaseHub({
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setShowcaseExpanded((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-mono text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
-          >
-            <span>{showcaseExpanded ? "Collapse ▲" : "Explore Full State & LGA ▼"}</span>
-          </button>
+          <SmartTooltip content="Contains: Capital, Governor, Commissioners, Companies, Hidden Gems, Spots & Festivals">
+            <button
+              type="button"
+              onClick={() => setShowcaseExpanded((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-mono text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
+            >
+              <span>{showcaseExpanded ? "Collapse ▲" : "Explore Full State & LGA ▼"}</span>
+            </button>
+          </SmartTooltip>
         </div>
       </div>
 
       {/* Compact Always-Visible Summary Strip (Capital · Governor · Population) */}
-      <div className="grid grid-cols-3 gap-2">
-        <div className="ios-squircle border border-white/10 bg-black/35 px-3 py-2">
-          <div className="font-mono text-[10px] uppercase text-slate-400">Capital</div>
+      <div className="grid grid-cols-1 xs:grid-cols-3 sm:grid-cols-3 gap-2">
+        <div className="ios-squircle min-w-0 overflow-hidden border border-white/10 bg-black/35 px-2.5 sm:px-3 py-2">
+          <div className="font-mono text-[10px] uppercase text-slate-400 truncate">Capital</div>
           <div className="font-sans text-xs sm:text-sm font-extrabold text-emerald-300 truncate">
             {data?.facts.capital || (loading ? "..." : stateName)}
           </div>
         </div>
-        <div className="ios-squircle border border-white/10 bg-black/35 px-3 py-2">
-          <div className="font-mono text-[10px] uppercase text-slate-400">Governor</div>
+        <div className="ios-squircle min-w-0 overflow-hidden border border-white/10 bg-black/35 px-2.5 sm:px-3 py-2">
+          <div className="font-mono text-[10px] uppercase text-slate-400 truncate">Governor</div>
           <div className="font-sans text-xs sm:text-sm font-extrabold text-cyan-300 truncate">
             {data?.facts.governor || (loading ? "..." : "—")}
           </div>
         </div>
-        <div className="ios-squircle border border-white/10 bg-black/35 px-3 py-2">
-          <div className="font-mono text-[10px] uppercase text-slate-400">Population</div>
-          <div className="flex items-center gap-1 font-mono text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums">
+        <div className="ios-squircle min-w-0 overflow-hidden border border-white/10 bg-black/35 px-2.5 sm:px-3 py-2">
+          <div className="font-mono text-[10px] uppercase text-slate-400 truncate">Population</div>
+          <div className="flex items-center gap-1 font-mono text-xs sm:text-sm font-extrabold text-amber-300 tabular-nums truncate">
             <Users className="h-3.5 w-3.5 shrink-0" />
             {data?.facts.population ? <NumberFlow value={data.facts.population} /> : <span>{loading ? "..." : "6M+"}</span>}
           </div>
@@ -207,7 +251,7 @@ export function StateShowcaseHub({
       {/* Radix Tabs (Collapsible) */}
       {showcaseExpanded && (
       <Tabs.Root defaultValue="facts" className="space-y-3.5 pt-1">
-        <Tabs.List className="flex flex-wrap gap-2 border-b border-white/10 pb-2.5 font-mono text-xs">
+        <Tabs.List className="np-hscroll-animated flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap sm:overflow-visible gap-1.5 border-b border-white/10 pb-2.5 font-mono text-xs">
           <Tabs.Trigger
             value="facts"
             className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 font-bold text-slate-200 data-[state=active]:border-emerald-400/50 data-[state=active]:bg-emerald-500/20 data-[state=active]:text-emerald-200 transition"
@@ -234,13 +278,27 @@ export function StateShowcaseHub({
             className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 font-bold text-slate-200 data-[state=active]:border-fuchsia-400/50 data-[state=active]:bg-fuchsia-500/20 data-[state=active]:text-fuchsia-200 transition"
           >
             <Flame className="h-3.5 w-3.5" />
-            <span>Spots &amp; Videos ({(data?.hottestSpots.length ?? 0) + (data?.videos.length ?? 0)})</span>
+            <span>Videos ({data?.videos.length ?? 0})</span>
           </Tabs.Trigger>
           <Tabs.Trigger
             value="festivals"
             className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 font-bold text-slate-200 data-[state=active]:border-rose-400/50 data-[state=active]:bg-rose-500/20 data-[state=active]:text-rose-200 transition"
           >
             <span>🎭 Festivals &amp; Gatherings ({festData?.festivals.length ?? 0})</span>
+          </Tabs.Trigger>
+          <Tabs.Trigger
+            value="govUnits"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 font-bold text-slate-200 data-[state=active]:border-emerald-400/50 data-[state=active]:bg-emerald-500/20 data-[state=active]:text-emerald-200 transition"
+          >
+            <Landmark className="h-3.5 w-3.5" />
+            <span>Gov &amp; Commissioners ({encyclopedia?.govUnits.length ?? 0})</span>
+          </Tabs.Trigger>
+          <Tabs.Trigger
+            value="companies"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 font-bold text-slate-200 data-[state=active]:border-amber-400/50 data-[state=active]:bg-amber-500/20 data-[state=active]:text-amber-200 transition"
+          >
+            <Building2 className="h-3.5 w-3.5" />
+            <span>Companies &amp; Industry ({encyclopedia?.companies.length ?? 0})</span>
           </Tabs.Trigger>
         </Tabs.List>
 
@@ -318,11 +376,11 @@ export function StateShowcaseHub({
           </div>
         </Tabs.Content>
 
-        {/* TAB 2: Leadership & Official State Development (In-App Popup Reader) */}
-        <Tabs.Content value="leadership" className="space-y-2.5 focus:outline-none">
+        {/* TAB 2: Leadership & Official State Development (Portraits Carousel + Scrollable Updates) */}
+        <Tabs.Content value="leadership" className="space-y-3 focus:outline-none">
           <div className="rounded-xl border border-cyan-500/25 bg-cyan-950/20 px-3.5 py-2.5 font-mono text-xs text-cyan-100 flex flex-wrap items-center justify-between gap-2">
             <span>
-              Governor: <span className="font-bold text-white">{data?.facts.governor || stateName}</span> · Official Portal &amp; Press Updates
+              Governor: <span className="font-bold text-white">{data?.facts.governor || stateName}</span> · Executive Council &amp; Portal
             </span>
             {data?.facts.officialUrl && (
               <button
@@ -334,7 +392,49 @@ export function StateShowcaseHub({
               </button>
             )}
           </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+
+          {(encyclopedia?.govUnits?.length ?? 0) > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between font-mono text-[10px] text-emerald-300 font-bold uppercase">
+                <span>👤 State Leadership &amp; Cabinet Portraits</span>
+                <span className="np-swipe-cue text-cyan-300">Swipe ›</span>
+              </div>
+              <MotionScrollRail className="gap-2.5 pb-1">
+                {(encyclopedia?.govUnits ?? []).map((u) => (
+                  <motion.div
+                    key={`portrait-${u.id}`}
+                    whileHover={{ y: -3, scale: 1.02 }}
+                    whileTap={{ scale: 0.97 }}
+                    className="w-40 shrink-0 rounded-2xl border border-white/15 bg-black/45 p-2.5 space-y-2 hover:border-cyan-400/45 transition"
+                  >
+                    <div className="flex items-center gap-2">
+                      {u.photoUrl && (
+                        <img
+                          src={u.photoUrl}
+                          alt={u.head}
+                          referrerPolicy="no-referrer"
+                          className="h-11 w-11 shrink-0 rounded-xl object-cover border border-emerald-400/40 bg-slate-900 cursor-zoom-in"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-mono text-[9px] font-bold uppercase text-emerald-300 truncate">
+                          {u.role}
+                        </div>
+                        <div className="font-sans text-xs font-extrabold text-white leading-tight line-clamp-2">
+                          {u.head}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="font-sans text-[10px] text-slate-300 line-clamp-2">
+                      {u.name}
+                    </div>
+                  </motion.div>
+                ))}
+              </MotionScrollRail>
+            </div>
+          )}
+
+          <div className="max-h-72 overflow-y-auto pr-1 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {(data?.leadershipUpdates ?? []).map((item, i) => (
               <button
                 key={`${item.title}-${i}`}
@@ -434,54 +534,6 @@ export function StateShowcaseHub({
             </div>
           )}
 
-          <div ref={emblaRef} className="overflow-hidden">
-            <div className="flex gap-2.5">
-              {(data?.hottestSpots ?? []).map((spot, idx) => (
-                <button
-                  key={`${spot.name}-${idx}`}
-                  type="button"
-                  onClick={() =>
-                    openInApp(
-                      spot.name,
-                      spot.category,
-                      spot.mapUrl,
-                      `${spot.name} (${spot.category}) located at ${spot.address}. Coordinates: ${spot.lat.toFixed(4)}, ${spot.lng.toFixed(4)}.`
-                    )
-                  }
-                  className="min-w-[240px] sm:min-w-[270px] flex-none ios-squircle border border-fuchsia-500/25 bg-black/40 p-3.5 hover:border-fuchsia-400/60 transition space-y-1.5 text-left"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-md bg-fuchsia-500/15 px-2 py-0.5 font-mono text-xs font-bold uppercase text-fuchsia-300">
-                      {spot.category}
-                    </span>
-                    <MapPin className="h-4 w-4 text-fuchsia-300" />
-                  </div>
-                  <div className="font-sans text-sm font-bold leading-snug text-white">{spot.name}</div>
-                  <div className="font-mono text-xs leading-snug text-slate-300">{spot.address}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {(data?.trendingOpenings?.length ?? 0) > 0 && (
-            <div className="space-y-1.5 pt-1">
-              <div className="font-mono text-xs font-bold uppercase text-fuchsia-300">
-                Latest {stateName} Openings, Festivals &amp; Culture Buzz
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {data!.trendingOpenings.slice(0, 4).map((t, idx) => (
-                  <button
-                    key={`${t.title}-${idx}`}
-                    type="button"
-                    onClick={() => openInApp(t.title, t.source, t.link)}
-                    className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 font-sans text-xs sm:text-sm leading-snug text-slate-100 hover:border-fuchsia-400/40 block text-left"
-                  >
-                    🔥 {t.title}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </Tabs.Content>
 
         {/* TAB 5: Festivals, Palaces & Rural Gatherings */}
@@ -533,6 +585,133 @@ export function StateShowcaseHub({
             </div>
           )}
         </Tabs.Content>
+
+        {/* TAB 6: State Government Units, Ministries & Commissioners */}
+        <Tabs.Content value="govUnits" className="space-y-3 focus:outline-none">
+          <div className="max-h-[420px] overflow-y-auto pr-1 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {(encyclopedia?.govUnits ?? []).map((u) => (
+              <div
+                key={u.id}
+                className="ios-squircle border border-emerald-500/25 bg-black/35 p-3.5 space-y-2"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[10px] font-bold uppercase text-emerald-300">
+                        {u.role}
+                      </span>
+                      {u.verified && (
+                        <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      )}
+                    </div>
+                    <h4 className="font-sans text-sm font-extrabold text-white mt-0.5">
+                      {u.name}
+                    </h4>
+                  </div>
+                  <a
+                    href={u.portalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 font-mono text-[10px] text-cyan-200 hover:bg-white/10"
+                  >
+                    Portal <ExternalLink className="h-2.5 w-2.5" />
+                  </a>
+                </div>
+                <div className="flex items-center gap-2.5 rounded-lg border border-white/10 bg-slate-900/70 px-2.5 py-1.5 text-xs">
+                  {u.photoUrl && (
+                    <img
+                      src={u.photoUrl}
+                      alt={u.head}
+                      className="h-10 w-10 shrink-0 rounded-lg object-cover border border-emerald-400/35 bg-slate-950"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <span className="font-mono text-[10px] text-slate-400">HEAD / COMMISSIONER: </span>
+                    <span className="font-bold text-cyan-200">{u.head}</span>
+                    <div className="font-mono text-[10px] text-slate-400 mt-0.5 truncate">📍 {u.office}</div>
+                  </div>
+                </div>
+                <p className="font-sans text-xs leading-relaxed text-slate-300">{u.summary}</p>
+              </div>
+            ))}
+          </div>
+          <div className="rounded-2xl border border-emerald-400/30 bg-emerald-950/25 p-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="font-mono text-[11px] font-bold text-emerald-300">
+                🏛️ Official Ministry or Agency Desk?
+              </div>
+              <p className="font-sans text-xs text-slate-300">
+                Claim &amp; verify your {stateName} government unit profile to publish official contacts, tenders &amp; citizen updates.
+              </p>
+            </div>
+            <a
+              href={`https://wa.me/2347061114753?text=${encodeURIComponent(`Hello Naija Pulse OS, we want to claim/update an official Government Unit profile in ${stateName} State.`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="shrink-0 rounded-xl bg-emerald-400 px-3 py-1.5 font-mono text-[10px] font-bold text-slate-950 hover:bg-emerald-300 transition"
+            >
+              Claim / Update Profile ↗
+            </a>
+          </div>
+        </Tabs.Content>
+
+        {/* TAB 7: Major Companies & Employers in the State */}
+        <Tabs.Content value="companies" className="space-y-3 focus:outline-none">
+          <div className="max-h-[420px] overflow-y-auto pr-1 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {(encyclopedia?.companies ?? []).map((c) => (
+              <div
+                key={c.id}
+                className="ios-squircle border border-amber-500/25 bg-black/35 p-3.5 space-y-2"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[10px] font-bold uppercase text-amber-300">
+                        {c.sector}
+                      </span>
+                      {c.verified && (
+                        <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                      )}
+                    </div>
+                    <h4 className="font-sans text-sm font-extrabold text-white mt-0.5">
+                      {c.name}
+                    </h4>
+                  </div>
+                  {c.website && (
+                    <a
+                      href={c.website}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 font-mono text-[10px] text-amber-200 hover:bg-white/10"
+                    >
+                      Site <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
+                  )}
+                </div>
+                <div className="font-mono text-[10px] text-slate-400">📍 {c.hq}</div>
+                <p className="font-sans text-xs leading-relaxed text-slate-300">{c.description}</p>
+              </div>
+            ))}
+          </div>
+          <div className="rounded-2xl border border-amber-400/35 bg-amber-950/20 p-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="font-mono text-[11px] font-bold text-amber-300">
+                🏢 Own or Manage a Company in {stateName}?
+              </div>
+              <p className="font-sans text-xs text-slate-300">
+                Upgrade your City Encyclopedia listing with verified photos, branches, hiring links &amp; featured placement.
+              </p>
+            </div>
+            <a
+              href={`https://wa.me/2347061114753?text=${encodeURIComponent(`Hello Naija Pulse OS, I want to claim and upgrade our Company Encyclopedia profile in ${stateName} State.`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="shrink-0 rounded-xl bg-amber-400 px-3 py-1.5 font-mono text-[10px] font-bold text-slate-950 hover:bg-amber-300 transition"
+            >
+              Upgrade Company Profile ↗
+            </a>
+          </div>
+        </Tabs.Content>
       </Tabs.Root>
       )}
 
@@ -560,12 +739,12 @@ export function StateShowcaseHub({
           .filter(Boolean)
           .join("\n");
         return (
-          <div className="ios-squircle border border-emerald-500/25 bg-emerald-950/20 px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="ios-squircle border border-emerald-500/25 bg-emerald-950/20 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="font-mono text-xs font-bold uppercase text-emerald-300">
                 📲 Today&apos;s {stateName} Viral Status Digest
               </div>
-              <p className="font-sans text-sm leading-snug text-slate-100">
+              <p className="font-sans text-xs sm:text-sm leading-snug text-slate-100 break-words">
                 Gov. {data.facts.governor} · {hiddenGem} · {hotSpot}
               </p>
             </div>
@@ -573,7 +752,7 @@ export function StateShowcaseHub({
               href={`https://wa.me/?text=${encodeURIComponent(digestText)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="shrink-0 rounded-xl border border-emerald-400/45 bg-emerald-500/20 px-3.5 py-2 font-mono text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
+              className="w-full sm:w-auto text-center shrink-0 rounded-xl border border-emerald-400/45 bg-emerald-500/20 px-3.5 py-2 font-mono text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
             >
               Share WhatsApp Digest ↗
             </a>

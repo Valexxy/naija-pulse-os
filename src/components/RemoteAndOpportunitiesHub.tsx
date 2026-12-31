@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import NumberFlow from "@number-flow/react";
+import { motion } from "motion/react";
 import { RemoteHustleItem } from "@/lib/types";
 import { addScheduledItem } from "@/lib/scheduler-engine";
 import { ReaderTarget } from "./InAppReaderModal";
@@ -307,10 +309,28 @@ export function RemoteAndOpportunitiesHub({
     return q ? opps.filter((o) => `${o.title} ${o.source}`.toLowerCase().includes(q)) : opps;
   }, [opps, query]);
 
+  const [nowMs, setNowMs] = useState<number>(0);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
   const timeZones = useMemo(() => {
-    const now = new Date();
+    const now = nowMs > 0 ? new Date(nowMs) : new Date("2026-12-31T12:00:00Z");
     const fmt = (tz: string) =>
-      now.toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" });
+      now.toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    const parts = (tz: string) => {
+      const [h = 0, m = 0, s = 0] = fmt(tz).split(":").map((n) => parseInt(n, 10) || 0);
+      return { h, m, s };
+    };
+    const dateLabel = now.toLocaleDateString("en-NG", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      timeZone: "Africa/Lagos",
+    });
     const watHour = Number(
       now.toLocaleString("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", hour12: false })
     );
@@ -320,9 +340,14 @@ export function RemoteAndOpportunitiesHub({
       gmt: fmt("Europe/London"),
       est: fmt("America/New_York"),
       cet: fmt("Europe/Berlin"),
+      watParts: parts("Africa/Lagos"),
+      gmtParts: parts("Europe/London"),
+      estParts: parts("America/New_York"),
+      cetParts: parts("Europe/Berlin"),
+      dateLabel,
       overlap,
     };
-  }, []);
+  }, [nowMs]);
 
   const trackerEntries = Object.entries(tracker);
 
@@ -416,7 +441,7 @@ export function RemoteAndOpportunitiesHub({
               </select>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 font-mono text-[9px]">
+            <div className="np-hscroll-animated flex flex-nowrap overflow-x-auto no-scrollbar items-center gap-1.5 font-mono text-[9px] pb-0.5">
               {([
                 { id: "ALL", label: "All Scopes" },
                 { id: "NEAREST", label: `📍 ${jobLga || "Nearest"}` },
@@ -427,7 +452,7 @@ export function RemoteAndOpportunitiesHub({
                   key={sc.id}
                   type="button"
                   onClick={() => setJobScope(sc.id)}
-                  className={`rounded-full border px-2 py-0.5 font-bold transition ${
+                  className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-bold transition ${
                     jobScope === sc.id
                       ? "border-cyan-400 bg-cyan-500/25 text-cyan-100"
                       : "border-white/10 bg-white/5 text-slate-400 hover:text-white"
@@ -439,8 +464,8 @@ export function RemoteAndOpportunitiesHub({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 font-mono text-[9px]">
-            <span className="mr-1 text-slate-400">TYPE:</span>
+          <div className="flex flex-nowrap overflow-x-auto no-scrollbar items-center gap-1.5 font-mono text-[9px] pb-0.5">
+            <span className="mr-1 shrink-0 text-slate-400">TYPE:</span>
             {([
               { id: "ALL", label: "All Types" },
               { id: "TECH", label: "💻 Tech" },
@@ -454,7 +479,7 @@ export function RemoteAndOpportunitiesHub({
                 key={jt.id}
                 type="button"
                 onClick={() => setJobTypeFilter(jt.id)}
-                className={`rounded-md border px-2 py-0.5 font-bold transition ${
+                className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 font-bold transition ${
                   jobTypeFilter === jt.id
                     ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
                     : "border-white/10 bg-white/5 text-slate-400 hover:text-white"
@@ -467,26 +492,52 @@ export function RemoteAndOpportunitiesHub({
         </div>
       )}
 
-      {/* Live Timezone Overlap + Filters + Search */}
+      {/* Live Moving Timezone Overlap (Only shown for Global Remote Jobs) + Filters + Search */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-slate-950/75 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[9px] text-slate-300 tabular-nums">
-          <span className="inline-flex items-center gap-1 font-bold text-cyan-300">
-            <Clock className="h-3 w-3" /> OVERLAP:
-          </span>
-          <span>LAGOS {timeZones.wat}</span>
-          <span>· LDN {timeZones.gmt}</span>
-          <span>· NYC {timeZones.est}</span>
-          <span>· BER {timeZones.cet}</span>
-          <span
-            className={`rounded px-1.5 py-0.2 font-bold ${
-              timeZones.overlap
-                ? "bg-emerald-500/20 text-emerald-300"
-                : "bg-slate-800 text-slate-400"
-            }`}
-          >
-            {timeZones.overlap ? "PRIME INTERVIEW WINDOW" : "ASYNC WINDOW"}
-          </span>
-        </div>
+        {tab === "remote" ? (
+          <div className="np-hscroll-animated flex flex-nowrap overflow-x-auto no-scrollbar items-center gap-2 font-mono text-[10px] text-slate-300 tabular-nums w-full">
+            <span className="inline-flex shrink-0 items-center gap-1.5 font-bold text-cyan-300">
+              <motion.span
+                animate={{ scale: [1, 1.35, 1], opacity: [0.7, 1, 0.7] }}
+                transition={{ duration: 1.6, repeat: Infinity }}
+                className="h-1.5 w-1.5 rounded-full bg-cyan-400"
+              />
+              <Clock className="h-3 w-3" />
+              <span>REMOTE OVERLAP</span>
+            </span>
+            <span suppressHydrationWarning className="shrink-0 rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-slate-200">
+              {timeZones.dateLabel}
+            </span>
+            {[
+              { code: "LAGOS", p: timeZones.watParts, cls: "text-emerald-300" },
+              { code: "LDN", p: timeZones.gmtParts, cls: "text-cyan-200" },
+              { code: "NYC", p: timeZones.estParts, cls: "text-amber-200" },
+              { code: "BER", p: timeZones.cetParts, cls: "text-violet-200" },
+            ].map((tz) => (
+              <span key={tz.code} suppressHydrationWarning className={`inline-flex shrink-0 items-center gap-1 font-bold ${tz.cls}`}>
+                <span>{tz.code}</span>
+                <span className="inline-flex items-center">
+                  <NumberFlow value={tz.p.h} format={{ minimumIntegerDigits: 2 }} />:
+                  <NumberFlow value={tz.p.m} format={{ minimumIntegerDigits: 2 }} />:
+                  <NumberFlow value={tz.p.s} format={{ minimumIntegerDigits: 2 }} />
+                </span>
+              </span>
+            ))}
+            <span
+              className={`shrink-0 rounded px-1.5 py-0.5 font-bold ${
+                timeZones.overlap
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "bg-slate-800 text-slate-400"
+              }`}
+            >
+              {timeZones.overlap ? "PRIME INTERVIEW WINDOW" : "ASYNC WINDOW"}
+            </span>
+          </div>
+        ) : (
+          <div className="font-mono text-[10px] font-bold text-emerald-300">
+            📍 Showing {tab === "nigeria" ? "Nigerian Local & State Jobs" : "Saved Application Tracker"}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-1.5">
           {tab === "remote" &&

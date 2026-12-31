@@ -3,10 +3,23 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
+const SPLASH_SUBTITLE: Record<string, string> = {
+  EN: "37 States · Live Coordinate Intel",
+  PIDGIN: "37 States · Live Area Intel",
+  HAUSA: "Jihohi 37 · Bayanan Wuri Kai Tsaye",
+  YORUBA: "Ìpínlẹ̀ 37 · Ìròyìn Agbègbè Lọ́wọ́lọ́wọ́",
+  IGBO: "Steeti 37 · Ozi Mpaghara Ndụ",
+};
+
 export function PwaAnimatedSplash() {
   const [visible, setVisible] = useState(false);
+  const [subtitle, setSubtitle] = useState(SPLASH_SUBTITLE.EN);
 
   useEffect(() => {
+    try {
+      const saved = localStorage.getItem("np_lang_v1");
+      if (saved && SPLASH_SUBTITLE[saved]) setSubtitle(SPLASH_SUBTITLE[saved]);
+    } catch {}
     const isStandalone =
       window.matchMedia?.("(display-mode: standalone)")?.matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
@@ -76,7 +89,7 @@ export function PwaAnimatedSplash() {
               Naija Pulse OS
             </span>
             <span className="font-mono text-[10px] tracking-widest text-slate-400 uppercase">
-              37 States · Live Coordinate Intel
+              {subtitle}
             </span>
             <div className="mt-1 h-1 w-36 overflow-hidden rounded-full bg-white/10">
               <motion.div

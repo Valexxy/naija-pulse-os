@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAuth, useGeo, useUI } from "@/contexts";
+import { tStrings } from "@/lib/naija-i18n";
 import { recordInteraction } from "@/lib/intelligence-bank";
 import { pulseBus } from "@/lib/pulse-event-bus";
 import { speakAloud } from "@/lib/tts";
@@ -94,11 +95,16 @@ export function StateAskEngine({
   const { user } = useAuth();
   const { locationIntel } = useGeo();
   const { lang } = useUI();
+  const strings = tStrings(lang);
   const stateName = (locationIntel?.state || "Nigeria").replace(/\s+state$/i, "").trim();
   const townName = locationIntel?.town || locationIntel?.city || stateName;
 
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
+  const [guestAsks, setGuestAsks] = useState(0);
+  const [askNotice, setAskNotice] = useState<string | null>(null);
+  const [ideasExpanded, setIdeasExpanded] = useState(false);
+  const [replyExpanded, setReplyExpanded] = useState(false);
   const [listening, setListening] = useState(false);
   const [entries, setEntries] = useState<TwinEntry[]>([]);
   const [memories, setMemories] = useState<string[]>([]);
@@ -252,6 +258,12 @@ export function StateAskEngine({
   const runAsk = async (qText: string, autoSpeak = false) => {
     const clean = qText.trim();
     if (clean.length < 3) return;
+    setAskNotice(null);
+    if (!user) {
+      setAskNotice("🔒 Ask AI is an exclusive feature for logged-in members. Sign in free in 10s to ask questions & save your research.");
+      pulseBus.emit("auth:open", {});
+      return;
+    }
     setQuestion(clean);
     setLoading(true);
     setActiveVideo(null);
@@ -312,6 +324,9 @@ export function StateAskEngine({
         if (autoSpeak && d.answer) {
           speakAloud(d.answer, lang);
         }
+      } else {
+        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+        setAskNotice(errPayload.error || `Ask AI returned status ${res.status}. Please try again.`);
       }
     } catch {
       const errItem: TwinEntry = {
@@ -345,14 +360,25 @@ export function StateAskEngine({
     <section id="sec-pa" className="bento-card rounded-3xl border border-cyan-500/30 bg-slate-950/85 p-4 sm:p-5 space-y-3.5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <TwoNeuralOrb size={32} busy={loading || listening} />
-          <div>
-            <h2 className="font-sans text-sm sm:text-base font-extrabold text-white">
-              AI DIGITAL TWIN &amp; {stateName.toUpperCase()} RESEARCH HUB
-            </h2>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-sans text-sm sm:text-base font-extrabold text-white">
+                {strings.askAiTitle} · {stateName.toUpperCase()}
+              </h2>
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => pulseBus.emit("auth:open", {})}
+                  className="rounded-full border border-amber-400/45 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-200 hover:bg-amber-500/25 transition"
+                >
+                  🔒 Members Exclusive · Sign In Free
+                </button>
+              )}
+            </div>
             <p className="font-mono text-[11px] text-cyan-300">
-              Ask anything about {townName}, {stateName} or Nigeria — AI + Photos + Videos + Memory &amp; Planner
+              {strings.askAiSubtitle} ({townName}, {stateName})
             </p>
           </div>
         </div>
@@ -432,19 +458,43 @@ export function StateAskEngine({
         </button>
       </form>
 
-      {/* 1-Tap Quick Action Chips (Dynamically Rotating by Location, Time, Telemetry & Headlines) */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between font-mono text-[9px] text-slate-400">
-          <span>SUGGESTED FOR {townName.toUpperCase()}, {stateName.toUpperCase()}</span>
-          <button
-            type="button"
-            onClick={() => setChipOffset((o) => o + 1)}
-            className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-cyan-300 hover:border-cyan-400/50 hover:text-white transition"
-          >
-            ↻ Rotate Ideas
-          </button>
+      {askNotice && (
+        <div className="rounded-xl border border-amber-400/45 bg-amber-500/15 px-3 py-2 text-xs text-amber-100 flex items-center justify-between gap-2">
+          <span>{askNotice}</span>
+          {!user && (
+            <button
+              type="button"
+              onClick={() => pulseBus.emit("auth:open", {})}
+              className="shrink-0 rounded-lg bg-amber-400 px-2.5 py-1 font-mono text-[10px] font-bold text-slate-950 hover:bg-amber-300 transition"
+            >
+              Sign In Free
+            </button>
+          )}
         </div>
-        <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
+      )}
+
+      {/* 1-Tap Quick Action Chips (Collapsed to 1 by default, scrollable when expanded) */}
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[9px] text-slate-400">
+          <span>SUGGESTED FOR {townName.toUpperCase()}, {stateName.toUpperCase()}</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIdeasExpanded((v) => !v)}
+              className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-emerald-300 hover:border-emerald-400/50 hover:text-white transition"
+            >
+              {ideasExpanded ? "Show 1 ▲" : "All Ideas ▼"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setChipOffset((o) => o + 1)}
+              className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-cyan-300 hover:border-cyan-400/50 hover:text-white transition"
+            >
+              ↻ Rotate
+            </button>
+          </div>
+        </div>
+        <div className={`flex flex-wrap gap-1.5 font-mono text-[11px] ${ideasExpanded ? "max-h-40 overflow-y-auto pr-1" : ""}`}>
           {(() => {
             const hour = new Date().getHours();
             const timePrompt =
@@ -471,17 +521,17 @@ export function StateAskEngine({
                 `Latest youth & business grants in ${stateName}`,
               ])
             );
-            const count = Math.min(4, pool.length);
+            const count = ideasExpanded ? Math.min(6, pool.length) : 1;
             const rotated: string[] = [];
             for (let i = 0; i < count; i++) {
-              rotated.push(pool[(chipOffset * 2 + i) % pool.length]);
+              rotated.push(pool[(chipOffset + i) % pool.length]);
             }
             return rotated.map((chip) => (
               <button
                 key={chip}
                 type="button"
                 onClick={() => void runAsk(chip)}
-                className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 text-left text-slate-200 hover:border-cyan-400/50 hover:bg-cyan-500/15 transition"
+                className="w-full sm:w-auto rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 text-left text-slate-200 hover:border-cyan-400/50 hover:bg-cyan-500/15 transition"
               >
                 {chip}
               </button>
@@ -670,16 +720,23 @@ export function StateAskEngine({
         </div>
       )}
 
-      {/* LATEST STRUCTURED REPLY (WITH PHOTOS, VIDEOS, SOURCES + CONTINUE & DELETE) */}
+      {/* LATEST STRUCTURED REPLY (WITH PHOTOS, VIDEOS, SOURCES + SCROLLABLE / COLLAPSIBLE VIEW) */}
       {latest && (
         <div className="ios-squircle border border-cyan-500/25 bg-black/45 p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <div className="lg:col-span-7 space-y-3">
+          <div className={`lg:col-span-7 space-y-3 ${replyExpanded ? "" : "max-h-56 overflow-y-auto pr-1"}`}>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
               <span className="font-mono text-xs font-bold text-cyan-300">
                 Q: {latest.question}
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <SpeakButton text={latest.answer} compact />
+                <button
+                  type="button"
+                  onClick={() => setReplyExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1 font-mono text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  {replyExpanded ? "Compact ▲" : "Expand ▼"}
+                </button>
                 <button
                   type="button"
                   onClick={() => continueFromEntry(latest)}
