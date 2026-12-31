@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE, verifySessionToken } from "@/lib/auth-store";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { currentHourBucket, makePseudonym } from "@/lib/geohash";
 import { ensurePresence, voteClaim } from "@/lib/presence-store";
@@ -19,6 +21,15 @@ export async function POST(req: Request) {
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
   }
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
+  const session = token ? await verifySessionToken(token) : null;
+  if (!session?.username) {
+    return NextResponse.json(
+      { ok: false, error: "Account required to vote on Ground Truth." },
+      { status: 401 }
+    );
+  }
   try {
     const body = (await req.json()) as {
       claimId?: string;
@@ -35,8 +46,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "claimId and vote(confirm|deny) required" }, { status: 400 });
     }
 
-    const deviceId = body.deviceId || "np-anon-voter";
-    const alias = makePseudonym(deviceId, currentHourBucket());
+    const alias = `@${session.username}`;
     ensurePresence(alias, body.townLabel || "Unknown", 6.52, 3.38); // default Lagos center; coords only used server-side
     const result = voteClaim(body.claimId, alias, body.vote, {
       town: body.townLabel,

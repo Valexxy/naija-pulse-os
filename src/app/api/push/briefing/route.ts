@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { sendNotification, setVapidDetails } from "web-push";
-import { getSubscriptions, getVapidKeys } from "../subscribe/route";
-
-setVapidDetails("mailto:admin@naijapulse.os", getVapidKeys().publicKey, getVapidKeys().privateKey);
+import { sendNotification } from "web-push";
+import { getSubscriptions } from "../subscribe/route";
+import { getVapidKeys } from "@/lib/vapid";
 
 async function fetchLiveBreakingHeadline(): Promise<{ title: string; source: string } | null> {
   try {
@@ -86,6 +85,7 @@ async function buildCuriosityBriefing(hourWat: number, customTitle?: string, cus
 }
 
 async function dispatchBriefing(customTitle?: string, customBody?: string) {
+  getVapidKeys();
   const watHour = new Date(Date.now() + 3_600_000).getUTCHours();
   const brief = await buildCuriosityBriefing(watHour, customTitle, customBody);
   const subscriptions = getSubscriptions();

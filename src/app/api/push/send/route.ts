@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { sendNotification, setVapidDetails } from "web-push";
-import { getSubscriptions, getVapidKeys } from "../subscribe/route";
-
-// Re-setup VAPID
-setVapidDetails("mailto:admin@naijapulse.os", getVapidKeys().publicKey, getVapidKeys().privateKey);
+import { sendNotification } from "web-push";
+import { getSubscriptions } from "../subscribe/route";
+import { getVapidKeys } from "@/lib/vapid";
 
 function haversineDistance(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371; // Earth radius in km
@@ -21,6 +19,7 @@ function haversineDistance(lat1: number, lng1: number, lat2: number, lng2: numbe
 
 export async function POST(request: NextRequest) {
   try {
+    getVapidKeys();
     const body = await request.json();
     const { title, body: message, newsLat, newsLng, url, tag, icon, badge } = body;
 

@@ -658,46 +658,21 @@ function buildLocalTownPlaces(town: string, state: string, lat: number, lng: num
       Number.isNaN(lat) ? 6.5 : lat,
       Number.isNaN(lng) ? 7.5 : lng
     );
-    places = [...livePlaces, ...osmPlaces, ...(curatedMatch || synthesized)];
+    const liveAndOsm = [...livePlaces, ...osmPlaces];
+    const basePlaces = curatedMatch || synthesized;
+    places = [...liveAndOsm, ...basePlaces];
   }
 
   // Rotate order by daily cycle + 30-minute time slot so new places surface daily and cycle afresh
-  const dayOfYear = Math.floor(Date.now() / 86_400_000);
-  if (places.length > 1) {
-    const shift = (dayOfYear + watSlot) % places.length;
-    places = [...places.slice(shift), ...places.slice(0, shift)];
-  }
-
-  // Live Wikipedia GeoSearch + daily Google News RSS so Prominent Places always reflects today's local area
-  let liveNewsSnippet = "";
-  try {
-    const rssRes = await fetch(
-      `https://news.google.com/rss/search?q=${encodeURIComponent(`${town} ${state} Nigeria`)}&hl=en-NG&gl=NG&ceid=NG:en`,
-      { signal: AbortSignal.timeout(2500), cache: "no-store" }
-    );
-    if (rssRes.ok) {
-      const xml = await rssRes.text();
-      const firstTitle = xml.match(/<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i)?.[1]
-        ?.replace(/<[^>]+>/g, "")
-        .trim();
-      if (firstTitle) liveNewsSnippet = firstTitle.slice(0, 90);
-    }
-  } catch {}
-
-  // Deterministic daily rotation BEFORE slicing so Prominent Places change every 24h instead of repeating the first 5
   const daySeed = Math.floor((Date.now() + 3_600_000) / 86_400_000);
   if (places.length > 1) {
-    const rotateOffset = (daySeed * 3) % places.length;
+    const rotateOffset = (daySeed * 3 + watSlot) % places.length;
     places = [...places.slice(rotateOffset), ...places.slice(0, rotateOffset)];
   }
 
-  // Enrich with AI trending context & longer narrative
-  places = places.map((pl, idx) => ({
+  // Enrich with local time-of-day & seasonal context (strictly places — zero news headlines)
+  places = places.map((pl) => ({
     ...pl,
-    tagline:
-      idx === 0 && (liveNewsSnippet || trendingBoostNames[0])
-        ? `🔥 Today in ${town}: ${(liveNewsSnippet || trendingBoostNames[0]).slice(0, 82)}`
-        : pl.tagline,
     seasonalNote:
       pl.seasonalNote ||
       `Live (${new Date().toLocaleDateString("en-NG", { month: "short", day: "numeric" })} · ${timeVibe}): Active spot around ${town}, ${state} — check nearby businesses & road pulse before heading out.`,

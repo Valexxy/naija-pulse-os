@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import * as turf from "@turf/turf";
 import { latLngToCell, gridDisk } from "h3-js";
+import { SESSION_COOKIE, verifySessionToken } from "@/lib/auth-store";
 import { getIntelDb } from "@/lib/intel-db";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getClaims } from "@/lib/presence-store";
@@ -194,77 +196,10 @@ export async function GET(req: Request) {
     return (mentionsTown || mentionsState) && !isNoise;
   };
 
-  if (newsRes.status === "fulfilled" && newsRes.value) {
-    activeSources.push("Local Area Press");
-    const items = [...newsRes.value.matchAll(/<item>([\s\S]*?)<\/item>/g)];
-    const titles = items
-      .map((m) => {
-        const block = m[1];
-        const raw =
-          block.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>/)?.[1] ||
-          block.match(/<title>(.*?)<\/title>/)?.[1] ||
-          "";
-        return raw.replace(/\s+-\s+[^-]+$/, "").trim();
-      })
-      .filter((t) => t.length > 10 && isStrictlyLocalText(t))
-      .slice(0, 4);
-    titles.forEach((t, idx) => {
-      multiSourceClaims.push({
-        id: `news-${idx}-${Date.now()}`,
-        town,
-        text: `📰 ${t}`,
-        category: /road|traffic|bridge|highway|gridlock/i.test(t)
-          ? "road"
-          : /price|fuel|petrol|market|naira|rice/i.test(t)
-          ? "price"
-          : /police|security|fire|flood|alert/i.test(t)
-          ? "safety"
-          : "event",
-        firstSeenMinsAgo: 5 + idx * 7,
-        confirmations: 4,
-        denials: 0,
-        confidence: 0.9,
-        status: "verified",
-      });
-    });
-  }
-
-  // Parse hyper-local grassroots signals strictly matching the user's town or state
-  const parseRssSocial = (xml: string, platformLabel: string, idPrefix: string, maxItems: number) => {
-    const matches = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, maxItems * 2);
-    for (let i = 0; i < matches.length; i++) {
-      const block = matches[i][1];
-      const rawTitle = (block.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/)?.[1] ||
-        block.match(/<title>(.*?)<\/title>/)?.[1] || "")
-        .replace(/\s+-\s+[^-]+$/, "")
-        .trim();
-      const link = block.match(/<link>(.*?)<\/link>/)?.[1]?.trim();
-      const pubDate = block.match(/<pubDate>(.*?)<\/pubDate>/)?.[1]?.trim();
-      if (!rawTitle || rawTitle.length < 6 || !isStrictlyLocalText(rawTitle)) continue;
-      const pubMs = pubDate ? Date.parse(pubDate) : NaN;
-      const minsAgo = Number.isNaN(pubMs) ? 18 : Math.max(1, Math.round((Date.now() - pubMs) / 60_000));
-      const ngnMatch = rawTitle.match(/₦\s?([\d,]+)/);
-      const priceNgn = ngnMatch ? Number(ngnMatch[1].replace(/,/g, "")) : undefined;
-      multiSourceClaims.push({
-        id: `${idPrefix}-${i}-${rawTitle.slice(0, 12).replace(/\W/g, "")}`,
-        town,
-        text: `[LOCAL SIGNAL] ${rawTitle}`,
-        category: classifySocialCategory(rawTitle),
-        priceNgn,
-        firstSeenMinsAgo: minsAgo,
-        confirmations: 3,
-        denials: 0,
-        confidence: 0.84,
-        status: "likely",
-        sourcePlatform: platformLabel,
-        sourceUrl: link,
-      });
-    }
-  };
-
-  if (nairalandRes.status === "fulfilled" && nairalandRes.value) {
-    parseRssSocial(nairalandRes.value, "Local Community", "nl", 3);
-  }
+  // Keep Ground Truth Board strictly coordinate/sensor/civic telemetry — never mix news headlines here.
+  void newsRes;
+  void nairalandRes;
+  void isStrictlyLocalText;
 
   const seenClaims = new Set<string>();
   const dedupedClaims = multiSourceClaims.filter((c) => {
@@ -293,6 +228,16 @@ export async function POST(req: Request) {
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
     );
   }
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
+  const session = token ? await verifySessionToken(token) : null;
+  if (!session?.username) {
+    return NextResponse.json(
+      { ok: false, error: "Account required to submit Ground Truth reports." },
+      { status: 401 }
+    );
+  }
+  const reporterHandle = `@${session.username}`;
   try {
     const body = (await req.json()) as {
       text?: string;
@@ -349,7 +294,7 @@ export async function POST(req: Request) {
 
     db.prepare(
       "INSERT INTO ground_truth_intel (id, kind, message, town, lga, state, lat, lng, reporter_handle, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    ).run(id, kind, text, town, "", state, lat, lng, "@Scout", Date.now());
+    ).run(id, kind, text, town, "", state, lat, lng, reporterHandle, Date.now());
 
     return NextResponse.json({
       ok: true,
