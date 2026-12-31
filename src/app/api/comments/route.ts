@@ -14,6 +14,9 @@ export interface SectionComment {
   isRealUser: boolean;
   text: string;
   likes: string[];
+  replyToId?: string;
+  replyToHandle?: string;
+  editedAt?: number;
   ts: number;
 }
 
@@ -76,24 +79,24 @@ export async function POST(req: NextRequest) {
       itemId?: string;
       commentId?: string;
       text?: string;
+      replyToId?: string;
+      replyToHandle?: string;
       deviceId?: string;
     };
     const itemId = (body.itemId || "").trim().slice(0, 120);
     if (!itemId) return NextResponse.json({ ok: false, error: "itemId required" }, { status: 400 });
 
-    let handle = (body.deviceId || "scout").trim().slice(0, 32);
-    let isRealUser = false;
     const token = req.cookies.get(SESSION_COOKIE)?.value;
-    if (token) {
-      const session = await verifySessionToken(token);
-      if (session) {
-        const u = findUserByUsername(session.username);
-        if (u) {
-          handle = `@${String(u.username)}`;
-          isRealUser = true;
-        }
-      }
+    const session = token ? await verifySessionToken(token) : null;
+    if (!session?.username) {
+      return NextResponse.json(
+        { ok: false, error: "Account required to comment or like." },
+        { status: 401 }
+      );
     }
+    const u = findUserByUsername(session.username);
+    const handle = `@${String(u?.username || session.username)}`;
+    const isRealUser = true;
 
     const db = loadDb();
     if (!db[itemId]) db[itemId] = [];
@@ -126,12 +129,78 @@ export async function POST(req: NextRequest) {
       isRealUser,
       text,
       likes: [],
+      replyToId: body.replyToId ? String(body.replyToId).slice(0, 80) : undefined,
+      replyToHandle: body.replyToHandle ? String(body.replyToHandle).slice(0, 40) : undefined,
       ts: Date.now(),
     };
     db[itemId] = [comment, ...db[itemId]].slice(0, 80);
     saveDb(db);
 
     return NextResponse.json({ ok: true, comment, comments: db[itemId].slice(0, 50), count: db[itemId].length });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid request" }, { status: 400 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const token = req.cookies.get(SESSION_COOKIE)?.value;
+    const session = token ? await verifySessionToken(token) : null;
+    if (!session?.username) {
+      return NextResponse.json({ ok: false, error: "Sign in required" }, { status: 401 });
+    }
+    const handle = `@${String(findUserByUsername(session.username)?.username || session.username)}`;
+    const body = (await req.json()) as { itemId?: string; commentId?: string; text?: string };
+    const itemId = (body.itemId || "").trim();
+    const commentId = (body.commentId || "").trim();
+    const text = sanitizeText(body.text || "", 280);
+    if (!itemId || !commentId || !text) {
+      return NextResponse.json({ ok: false, error: "itemId, commentId and text required" }, { status: 400 });
+    }
+    const screen = screenPublicContent(text);
+    if (!screen.allowed) {
+      return NextResponse.json({ ok: false, error: screen.reason }, { status: 403 });
+    }
+    const db = loadDb();
+    const list = db[itemId] || [];
+    const target = list.find((c) => c.id === commentId);
+    if (!target) return NextResponse.json({ ok: false, error: "Comment not found" }, { status: 404 });
+    if (target.handle.toLowerCase() !== handle.toLowerCase()) {
+      return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+    }
+    target.text = text;
+    target.editedAt = Date.now();
+    saveDb(db);
+    return NextResponse.json({ ok: true, comments: list.slice(0, 50), count: list.length });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid request" }, { status: 400 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const token = req.cookies.get(SESSION_COOKIE)?.value;
+    const session = token ? await verifySessionToken(token) : null;
+    if (!session?.username) {
+      return NextResponse.json({ ok: false, error: "Sign in required" }, { status: 401 });
+    }
+    const handle = `@${String(findUserByUsername(session.username)?.username || session.username)}`;
+    const url = new URL(req.url);
+    const itemId = (url.searchParams.get("itemId") || "").trim();
+    const commentId = (url.searchParams.get("commentId") || "").trim();
+    if (!itemId || !commentId) {
+      return NextResponse.json({ ok: false, error: "itemId and commentId required" }, { status: 400 });
+    }
+    const db = loadDb();
+    const list = db[itemId] || [];
+    const target = list.find((c) => c.id === commentId);
+    if (!target) return NextResponse.json({ ok: false, error: "Comment not found" }, { status: 404 });
+    if (target.handle.toLowerCase() !== handle.toLowerCase()) {
+      return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+    }
+    db[itemId] = list.filter((c) => c.id !== commentId);
+    saveDb(db);
+    return NextResponse.json({ ok: true, comments: db[itemId].slice(0, 50), count: db[itemId].length });
   } catch {
     return NextResponse.json({ ok: false, error: "Invalid request" }, { status: 400 });
   }

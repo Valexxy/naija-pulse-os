@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { SESSION_COOKIE, verifySessionToken } from "@/lib/auth-store";
+import { checkRateLimit } from "@/lib/rate-limit";
 import fs from "node:fs";
 import path from "node:path";
 import * as cheerio from "cheerio";
@@ -400,6 +402,21 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const rl = checkRateLimit(req, "commodity-price", 15, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Rate limit exceeded. Try again in ${rl.retryAfterSec}s.` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  const session = token ? await verifySessionToken(token) : null;
+  if (!session?.username) {
+    return NextResponse.json(
+      { error: "Account required to submit market prices." },
+      { status: 401 }
+    );
+  }
   try {
     const body = (await req.json()) as {
       commodity?: string;
@@ -425,7 +442,7 @@ export async function POST(req: NextRequest) {
       priceNgn: check.validPriceNgn,
       unit: "₦",
       date: check.validDate,
-      source: "Crowdsourced Live",
+      source: `@${session.username} · Crowdsourced Live`,
       lastSeen: nowIso,
       coordinates: body.lat != null && body.lng != null ? { lat: body.lat, lng: body.lng } : undefined,
     };
