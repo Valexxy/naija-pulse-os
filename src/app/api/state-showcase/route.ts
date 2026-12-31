@@ -218,13 +218,24 @@ export async function GET(req: NextRequest) {
       portal?.officialUrl ? scrapeStatePortalHeadlines(portal.officialUrl, rawState) : Promise.resolve([]),
       fetchGoogleNewsRss(`${rawState} ${lga} new OR festival OR hub OR tourism OR investment Nigeria`, 5),
       hasCoords
-        ? Promise.allSettled(
-            ["restaurant", "hotel", "park", "museum", "mall", "market"].map((q) =>
-              fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${lat}&lon=${lng}&limit=3`, {
-                signal: AbortSignal.timeout(3000),
-              }).then((r) => (r.ok ? r.json() : null))
-            )
-          )
+        ? Promise.allSettled([
+            ...["restaurant", "hotel", "eatery", "hospital", "club", "market"].map((q) =>
+              fetch(
+                `https://photon.komoot.io/api/?q=${encodeURIComponent(`${q} ${town} ${rawState} Nigeria`)}&lat=${lat}&lon=${lng}&bbox=${(lng - 0.18).toFixed(4)},${(lat - 0.18).toFixed(4)},${(lng + 0.18).toFixed(4)},${(lat + 0.18).toFixed(4)}&limit=5`,
+                { signal: AbortSignal.timeout(3500) }
+              ).then((r) => (r.ok ? r.json() : null))
+            ),
+            fetch("https://overpass-api.de/api/interpreter", {
+              method: "POST",
+              signal: AbortSignal.timeout(4500),
+              headers: { "Content-Type": "application/x-www-form-urlencoded" },
+              body: `data=${encodeURIComponent(
+                `[out:json][timeout:4];(nwr(around:12000,${lat},${lng})["amenity"~"restaurant|fast_food|cafe|hospital|clinic|marketplace|community_centre"];nwr(around:12000,${lat},${lng})["tourism"~"hotel|guest_house|attraction"];nwr(around:12000,${lat},${lng})["club"];);out center 40;`
+              )}`,
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((j) => ({ _overpass: true, elements: j?.elements || [] })),
+          ])
         : Promise.resolve([]),
       fetchStateVideos(`${rawState} State ${lga} Nigeria`),
     ]);
@@ -273,25 +284,72 @@ export async function GET(req: NextRequest) {
     )
   ).filter((x) => x.summary.length > 20);
 
+  const isInNigeriaAndNear = (sLat: number, sLng: number, country?: string) => {
+    if (country && !/nigeria/i.test(country)) return false;
+    if (sLat < 4.0 || sLat > 14.0 || sLng < 2.5 || sLng > 15.0) return false;
+    if (hasCoords) {
+      const dLat = ((sLat - lat) * Math.PI) / 180;
+      const dLng = ((sLng - lng) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos((lat * Math.PI) / 180) * Math.cos((sLat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+      const distKm = 2 * 6371 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      if (distKm > 35) return false;
+    }
+    return true;
+  };
+
   const seenSpot = new Set<string>();
   const hottestSpots: HotSpot[] = [];
   if (Array.isArray(photonSpots)) {
     for (const res of photonSpots) {
-      if (res.status !== "fulfilled" || !res.value?.features) continue;
-      for (const f of res.value.features as Array<{
-        geometry?: { coordinates?: [number, number] };
-        properties?: { name?: string; osm_value?: string; street?: string; city?: string };
-      }>) {
+      if (res.status !== "fulfilled" || !res.value) continue;
+      const val = res.value as {
+        _overpass?: boolean;
+        elements?: Array<{
+          lat?: number;
+          lon?: number;
+          center?: { lat: number; lon: number };
+          tags?: Record<string, string>;
+        }>;
+        features?: Array<{
+          geometry?: { coordinates?: [number, number] };
+          properties?: { name?: string; osm_value?: string; street?: string; city?: string; country?: string };
+        }>;
+      };
+      if (val._overpass && Array.isArray(val.elements)) {
+        for (const el of val.elements) {
+          const sName = el.tags?.name?.trim();
+          const sLat = el.lat ?? el.center?.lat;
+          const sLng = el.lon ?? el.center?.lon;
+          if (!sName || sLat == null || sLng == null || seenSpot.has(sName.toLowerCase())) continue;
+          if (!isInNigeriaAndNear(sLat, sLng)) continue;
+          seenSpot.add(sName.toLowerCase());
+          const cat = el.tags?.amenity || el.tags?.tourism || el.tags?.club || "hotspot";
+          hottestSpots.push({
+            name: sName,
+            category: cat.replace(/_/g, " "),
+            address: [el.tags?.["addr:street"], el.tags?.["addr:city"] || town, rawState].filter(Boolean).join(", "),
+            lat: sLat,
+            lng: sLng,
+            mapUrl: `https://www.google.com/maps?q=${sLat},${sLng}`,
+          });
+        }
+        continue;
+      }
+      if (!val.features) continue;
+      for (const f of val.features) {
         const sName = f.properties?.name?.trim();
         const coords = f.geometry?.coordinates;
         if (!sName || !coords || seenSpot.has(sName.toLowerCase())) continue;
-        seenSpot.add(sName.toLowerCase());
         const sLng = coords[0];
         const sLat = coords[1];
+        if (!isInNigeriaAndNear(sLat, sLng, f.properties?.country)) continue;
+        seenSpot.add(sName.toLowerCase());
         hottestSpots.push({
           name: sName,
           category: (f.properties?.osm_value || "hotspot").replace(/_/g, " "),
-          address: [f.properties?.street, f.properties?.city].filter(Boolean).join(", ") || `${town}, ${rawState}`,
+          address: [f.properties?.street, f.properties?.city || town, rawState].filter(Boolean).join(", "),
           lat: sLat,
           lng: sLng,
           mapUrl: `https://www.google.com/maps?q=${sLat},${sLng}`,

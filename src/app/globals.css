@@ -7,13 +7,20 @@
   --panel: rgba(12, 17, 30, 0.72);
   --panel-border: rgba(255, 255, 255, 0.09);
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  interpolate-size: allow-keywords;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
+  letter-spacing: -0.02em;
 }
 
 * {
@@ -431,20 +438,51 @@ a.ios-squircle:active {
   scrollbar-width: none;
 }
 
-/* Custom slim scrollbar */
+@keyframes npScrollbarFlow {
+  0% {
+    background-position: 0% 0%;
+  }
+  50% {
+    background-position: 0% 100%;
+  }
+  100% {
+    background-position: 0% 0%;
+  }
+}
+
+/* Global Vibrant Animated Scrollbar (Desktop + Mobile + All OS) */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--np-scroll-accent, #22d3ee) rgba(2, 6, 23, 0.35);
+  }
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: rgba(2, 6, 23, 0.55);
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    var(--np-scroll-from, #10b981) 0%,
+    var(--np-scroll-mid, #22d3ee) 35%,
+    var(--np-scroll-to, #e879f9) 70%,
+    var(--np-scroll-from, #10b981) 100%
+  );
+  background-size: 100% 240%;
+  animation: npScrollbarFlow 3.2s ease-in-out infinite;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 12px var(--np-scroll-glow, rgba(34, 211, 238, 0.65));
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  filter: brightness(1.25);
+  box-shadow: 0 0 18px var(--np-scroll-glow, rgba(52, 211, 153, 0.9));
 }
 
 /* Instant SSR Gen-Z Loader Keyframes */
@@ -487,5 +525,438 @@ a.ios-squircle:active {
 [data-theme="light"] .np-floating-dock .text-emerald-400 { color: #059669 !important; }
 [data-theme="light"] .np-floating-dock .text-sky-400 { color: #0284c7 !important; }
 [data-theme="light"] .np-floating-dock .text-pink-400 { color: #db2777 !important; }
+
+/* System-Wide Attractive Icon Micro-Animations */
+@keyframes npIconBreathe {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    filter: drop-shadow(0 0 0px rgba(52, 211, 153, 0));
+  }
+  50% {
+    transform: translateY(-1.5px) scale(1.06);
+    filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.45));
+  }
+}
+
+.bento-card h2 svg,
+.bento-card h3 svg,
+header svg,
+nav svg {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.24s ease;
+}
+
+.bento-card h2 svg,
+.bento-card h3 svg {
+  animation: npIconBreathe 3.2s ease-in-out infinite;
+}
+
+button:hover svg,
+a:hover svg {
+  transform: scale(1.16) translateY(-1px);
+  filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.45));
+}
+
+button:active svg,
+a:active svg {
+  transform: scale(0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bento-card h2 svg,
+  .bento-card h3 svg {
+    animation: none;
+  }
+  button:hover svg,
+  a:hover svg {
+    transform: none;
+    filter: none;
+  }
+}
+
+/* Smooth animated horizontal scrollables & visible swipe cue */
+@keyframes npSwipeHint {
+  0%, 100% { transform: translateX(0); opacity: 0.55; }
+  50% { transform: translateX(4px); opacity: 1; }
+}
+
+.np-hscroll-animated {
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  mask-image: linear-gradient(to right, black 0%, black 92%, rgba(0, 0, 0, 0.35) 100%);
+  -webkit-mask-image: linear-gradient(to right, black 0%, black 92%, rgba(0, 0, 0, 0.35) 100%);
+}
+
+@media (min-width: 768px) {
+  .np-hscroll-animated {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+}
+
+.np-swipe-cue {
+  animation: npSwipeHint 1.5s ease-in-out infinite;
+}
+
+/* Smooth Animated Scrollbars & Child Motion for All Scrollables */
+.np-hscroll-animated > * {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+}
+
+.np-hscroll-animated > *:hover {
+  transform: translateY(-2px) scale(1.02);
+}
+
+[class*="overflow-y-auto"],
+[class*="overflow-x-auto"] {
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  [class*="overflow-y-auto"],
+  [class*="overflow-x-auto"] {
+    scrollbar-width: thin;
+    scrollbar-color: var(--np-scroll-accent, rgba(34, 211, 238, 0.8)) transparent;
+  }
+}
+
+[class*="overflow-y-auto"]::-webkit-scrollbar,
+[class*="overflow-x-auto"]::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+[class*="overflow-y-auto"]::-webkit-scrollbar-track,
+[class*="overflow-x-auto"]::-webkit-scrollbar-track {
+  background: rgba(2, 6, 23, 0.25);
+  border-radius: 9999px;
+}
+
+[class*="overflow-y-auto"]::-webkit-scrollbar-thumb,
+[class*="overflow-x-auto"]::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    var(--np-scroll-from, #10b981),
+    var(--np-scroll-mid, #22d3ee),
+    var(--np-scroll-to, #e879f9)
+  );
+  background-size: 100% 240%;
+  animation: npScrollbarFlow 3.2s ease-in-out infinite;
+  border-radius: 9999px;
+}
+
+/* Global Kinetic Scroll Motion across all cards & scrollables (uses independent CSS translate/scale so Motion inline transform never overrides it) */
+main section.bento-card,
+main article {
+  transition: translate 0.32s cubic-bezier(0.22, 1, 0.36, 1), scale 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.34s ease, filter 0.34s ease, box-shadow 0.28s ease;
+}
+
+html[data-np-scrolling="true"] main section.bento-card {
+  translate: 0 var(--np-scroll-shift, 0px);
+  scale: var(--np-scroll-scale, 0.992);
+}
+
+[data-np-inner-scrolling="true"] > * {
+  transition: translate 0.26s cubic-bezier(0.22, 1, 0.36, 1), scale 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease;
+  translate: 0 var(--np-inner-shift, -4px);
+  scale: 0.988;
+}
+
+.np-scroll-reveal-pending {
+  opacity: 0.88;
+  translate: 0 12px;
+  scale: 0.99;
+}
+
+.np-scroll-reveal-visible {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+}
+
+/* Global Crisp Typography & Text Effects Across All Sections */
+main section,
+main article,
+main h1,
+main h2,
+main h3,
+main p {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+main img:not([data-no-lightbox="true"]) {
+  cursor: zoom-in;
+}
+
+/* Global Emoji Motion Effects */
+@keyframes npEmojiAlive {
+  0%, 100% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+  35% {
+    transform: translateY(-2px) scale(1.08) rotate(4deg);
+  }
+  70% {
+    transform: translateY(0.5px) scale(0.98) rotate(-3deg);
+  }
+}
+
+.np-emoji-motion {
+  display: inline-block;
+  transform-origin: center;
+  animation: npEmojiAlive 2.8s ease-in-out infinite;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+button:hover .np-emoji-motion,
+a:hover .np-emoji-motion,
+.np-emoji-motion:hover {
+  transform: scale(1.28) rotate(8deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-emoji-motion {
+    animation: none;
+  }
+  button:hover .np-emoji-motion,
+  a:hover .np-emoji-motion,
+  .np-emoji-motion:hover {
+    transform: none;
+  }
+}
+
+/* Global Standard 2026 Motion & Speed Pack */
+html {
+  scrollbar-gutter: stable;
+}
+
+main section.bento-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
+  contain: layout style;
+  transition: transform 0.25s var(--ease-spring), border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+@media (hover: hover) {
+  main section.bento-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 18px 40px -16px rgba(6, 182, 212, 0.2);
+  }
+}
+
+button:active,
+a:active {
+  transform: scale(0.96);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid rgba(34, 211, 238, 0.85);
+  outline-offset: 2px;
+}
+
+.np-hscroll-animated {
+  scroll-snap-type: x proximity;
+}
+
+.np-hscroll-animated > * {
+  scroll-snap-align: start;
+}
+
+@keyframes npAnchorFlash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.75);
+    border-color: rgba(34, 211, 238, 0.9);
+  }
+  100% {
+    box-shadow: 0 0 0 16px rgba(34, 211, 238, 0);
+  }
+}
+
+.np-anchor-flash {
+  animation: npAnchorFlash 1.1s var(--ease-spring) 1;
+}
+
+@starting-style {
+  [role="dialog"],
+  .bento-card {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* 3G Lite & Low-Battery Adaptive Motion Guard */
+[data-lite="true"] .np-emoji-motion,
+[data-lite="true"] .bento-card h2 svg,
+[data-lite="true"] .bento-card h3 svg,
+[data-lite="true"] .np-swipe-cue,
+[data-lite="true"] .np-wave-bar,
+[data-lite="true"] .np-float-pill {
+  animation: none !important;
+}
+
+/* Top-Edge Specular Glass Highlight, Input Aura, Image Decode & Interactive Bursts */
+.bento-card {
+  position: relative;
+}
+
+.bento-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 12% auto 12%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(52, 211, 153, 0.45), rgba(34, 211, 238, 0.45), transparent);
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.28);
+  transition: box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+button[aria-label*="Close" i]:hover svg {
+  transform: rotate(90deg) scale(1.1);
+}
+
+@keyframes npBurstFloat {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  40% {
+    opacity: 1;
+    transform: translate(-50%, -95%) scale(1.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -140%) scale(0.95);
+  }
+}
+
+.np-dbltap-burst {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  font-size: 1.75rem;
+  animation: npBurstFloat 0.8s var(--ease-spring) forwards;
+}
+
+.np-copied-toast {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  border-radius: 9999px;
+  border: 1px solid rgba(52, 211, 153, 0.6);
+  background: rgba(6, 78, 59, 0.95);
+  color: #d1fae5;
+  padding: 3px 10px;
+  font-family: var(--font-mono), monospace;
+  font-size: 10px;
+  font-weight: 700;
+  animation: npBurstFloat 0.8s var(--ease-spring) forwards;
+}
+
+img.np-img-loaded {
+  animation: npImgFade 0.28s ease-out;
+}
+
+@keyframes npImgFade {
+  from {
+    opacity: 0.45;
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+/* 2026 Spatial Spotlight, Touch Ripple, Card Depth Focus & Native View Timeline */
+@media (hover: hover) {
+  .bento-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.28s ease;
+    background: radial-gradient(
+      340px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(34, 211, 238, 0.1),
+      transparent 65%
+    );
+  }
+
+  .bento-card:hover::after {
+    opacity: 1;
+  }
+
+  main:has(.bento-card:hover) .bento-card:not(:hover) {
+    opacity: 0.94;
+  }
+
+  a[target="_blank"]:hover svg {
+    transform: translate(2px, -2px) scale(1.1);
+  }
+}
+
+@keyframes npTapRipple {
+  0% {
+    opacity: 0.65;
+    transform: translate(-50%, -50%) scale(0.2);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.6);
+  }
+}
+
+.np-tap-ripple {
+  position: fixed;
+  z-index: 9998;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(52, 211, 153, 0.75);
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.28), transparent 70%);
+  pointer-events: none;
+  animation: npTapRipple 0.46s var(--ease-spring) forwards;
+}
+
+@supports (animation-timeline: view()) {
+  @keyframes npViewReveal {
+    from {
+      opacity: 0.65;
+      transform: translateY(14px) scale(0.99);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  main section.bento-card {
+    animation: npViewReveal linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 22%;
+  }
+}
+
+.bento-card {
+  min-width: 0;
+  max-width: 100%;
+}
 [data-theme="light"] .np-floating-dock .text-amber-400 { color: #d97706 !important; }
 [data-theme="light"] .np-floating-dock .text-rose-400 { color: #e11d48 !important; }
