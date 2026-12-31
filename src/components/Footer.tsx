@@ -51,7 +51,7 @@ export function Footer() {
 
           <nav aria-label="Footer Navigation" className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-zinc-300">
             {([
-              { id: "#sec-pa", deck: "PA", label: "AI Twin", Icon: Sparkle, color: "text-emerald-400" },
+              { id: "#sec-pa", deck: "PA", label: "Ask AI", Icon: Sparkle, color: "text-emerald-400" },
               { id: "#sec-news", deck: "NEWS", label: "News", Icon: Newspaper, color: "text-cyan-400" },
               { id: "#sec-market", deck: "MARKET", label: "Market", Icon: TrendUp, color: "text-emerald-300" },
               { id: "#sec-media", deck: "MEDIA", label: "Media", Icon: MusicNotes, color: "text-pink-400" },
@@ -77,6 +77,7 @@ export function Footer() {
                 </button>
               );
             })}
+            <Link href="/states" className="rounded-full border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1 text-cyan-300 hover:bg-cyan-500/20 transition">37 States</Link>
             <Link href="/partners" className="rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-1 text-emerald-300 hover:bg-emerald-500/20 transition">Grants</Link>
             <Link href="/labs" className="rounded-full border border-fuchsia-400/25 bg-fuchsia-500/10 px-2.5 py-1 text-fuchsia-300 hover:bg-fuchsia-500/20 transition">Labs</Link>
           </nav>
@@ -116,7 +117,7 @@ export function Footer() {
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-400/15 pt-2.5 font-mono text-[10px] text-slate-300">
         <span className="inline-flex items-center gap-1.5" suppressHydrationWarning>
           <ShieldCheck weight="duotone" className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-          <span>© 2026 Naija Pulse OS · Next.js · MapLibre · HLS.js</span>
+          <span>© 2026 Naija Pulse OS</span>
         </span>
 
         <div className="flex flex-wrap items-center gap-1.5">

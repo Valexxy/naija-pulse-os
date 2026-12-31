@@ -1134,23 +1134,23 @@ export function GenZMusicSection({
             })}
           </div>
           {displayTracks.length > 4 && (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowAllMusic((s) => !s)}
-                className="flex-1 rounded-xl border border-slate-800 bg-slate-950/90 py-1.5 font-mono text-[10px] font-bold text-fuchsia-300 transition hover:border-fuchsia-400/50"
+                className="flex-1 whitespace-nowrap rounded-xl border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 font-mono text-[10px] font-bold text-fuchsia-300 transition hover:border-fuchsia-400/50"
               >
                 {showAllMusic
-                  ? "COLLAPSE TO TOP 4 TRACKS ▲"
-                  : `SHOW ALL ${displayTracks.length} LOADED TRACKS ▼`}
+                  ? "Top 4 ▲"
+                  : `All (${displayTracks.length}) ▼`}
               </button>
               <button
                 type="button"
                 disabled={loadingMoreMusic}
                 onClick={() => void loadMoreSongs()}
-                className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 font-mono text-[10px] font-bold text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-50"
+                className="shrink-0 whitespace-nowrap rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 font-mono text-[10px] font-bold text-amber-200 transition hover:bg-amber-500/30 disabled:opacity-50"
               >
-                {loadingMoreMusic ? "LOADING..." : "+ LOAD MORE NEW SONGS"}
+                {loadingMoreMusic ? "Loading..." : "+ Load More"}
               </button>
             </div>
           )}

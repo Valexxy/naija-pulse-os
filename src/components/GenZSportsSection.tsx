@@ -560,24 +560,24 @@ export function GenZSportsSection({
               </div>
 
               {/* Scoreboard */}
-              <div className="mt-2.5 grid grid-cols-3 items-center gap-2">
-                <div className="flex items-center gap-2">
+              <div className="mt-2.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3">
+                <div className="flex flex-col sm:flex-row items-center sm:items-center gap-1.5 sm:gap-2 min-w-0 text-center sm:text-left">
                   {spotlight.home.logo && (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={spotlight.home.logo} alt={spotlight.home.abbr} className="h-8 w-8" />
+                    <img src={spotlight.home.logo} alt={spotlight.home.abbr} className="h-8 w-8 shrink-0" />
                   )}
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-bold text-white">
+                  <div className="min-w-0 w-full">
+                    <div className="text-xs sm:text-sm font-bold text-white leading-tight break-words">
                       {spotlight.home.name}
                     </div>
-                    <div className="font-mono text-[9px] text-slate-400">
+                    <div className="font-mono text-[9px] text-slate-400 mt-0.5">
                       Win {spotlight.ai.homeWinProb}% · xG {spotlight.ai.xgHome || "--"}
                     </div>
                   </div>
                 </div>
 
-                <div className="text-center space-y-1">
-                  <div className="font-mono text-xl font-extrabold text-emerald-300 tabular-nums sm:text-2xl flex items-center justify-center gap-1.5">
+                <div className="text-center space-y-1 px-1 shrink-0">
+                  <div className="font-mono text-lg sm:text-2xl font-extrabold text-emerald-300 tabular-nums flex items-center justify-center gap-1">
                     {spotlight.state === "pre" ? (
                       "VS"
                     ) : (
@@ -588,28 +588,28 @@ export function GenZSportsSection({
                       </>
                     )}
                   </div>
-                  <div className="h-1.5 w-28 mx-auto flex overflow-hidden rounded-full bg-white/10">
+                  <div className="h-1.5 w-20 sm:w-28 mx-auto flex overflow-hidden rounded-full bg-white/10">
                     <div className="bg-emerald-400 transition-all duration-500" style={{ width: `${spotlight.ai.homeWinProb}%` }} />
                     <div className="bg-zinc-400 transition-all duration-500" style={{ width: `${spotlight.ai.drawProb}%` }} />
                     <div className="bg-violet-400 transition-all duration-500" style={{ width: `${spotlight.ai.awayWinProb}%` }} />
                   </div>
-                  <div className="font-mono text-[9px] font-bold text-cyan-300">
-                    AI PICK: {topPick}
+                  <div className="font-mono text-[9px] font-bold text-cyan-300 whitespace-nowrap">
+                    AI: {topPick}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-2 text-right">
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-bold text-white">
+                <div className="flex flex-col-reverse sm:flex-row items-center sm:justify-end gap-1.5 sm:gap-2 min-w-0 text-center sm:text-right">
+                  <div className="min-w-0 w-full">
+                    <div className="text-xs sm:text-sm font-bold text-white leading-tight break-words">
                       {spotlight.away.name}
                     </div>
-                    <div className="font-mono text-[9px] text-slate-400">
+                    <div className="font-mono text-[9px] text-slate-400 mt-0.5">
                       Win {spotlight.ai.awayWinProb}% · xG {spotlight.ai.xgAway || "--"}
                     </div>
                   </div>
                   {spotlight.away.logo && (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={spotlight.away.logo} alt={spotlight.away.abbr} className="h-8 w-8" />
+                    <img src={spotlight.away.logo} alt={spotlight.away.abbr} className="h-8 w-8 shrink-0" />
                   )}
                 </div>
               </div>

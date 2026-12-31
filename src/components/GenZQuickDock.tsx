@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Drawer } from "vaul";
 import { motion } from "motion/react";
@@ -17,6 +17,8 @@ import {
   MapPinLine,
   Microphone,
 } from "@phosphor-icons/react";
+import { useUI } from "@/contexts";
+import { tStrings } from "@/lib/naija-i18n";
 
 const DOCK_SECTIONS: Array<{
   id: string;
@@ -28,7 +30,7 @@ const DOCK_SECTIONS: Array<{
   color: string;
 }> = [
   { id: "all-pillars", deck: "ALL", label: "All Pillars", sub: "Show every live section together", Icon: SquaresFour, color: "text-white" },
-  { id: "#sec-pa", deck: "PA", label: "AI Digital Twin", sub: "Voice PA & Smart Planner", Icon: Sparkle, color: "text-emerald-400" },
+  { id: "#sec-pa", deck: "PA", label: "Ask AI", sub: "Ask anything · Memory & Planner", Icon: Sparkle, color: "text-emerald-400" },
   { id: "#sec-local", deck: "LOCAL", label: "Sentinel Radar & Area", sub: "Town, LGA & weather radar", Icon: MapPinLine, color: "text-violet-400" },
   { id: "#sec-news", deck: "NEWS", label: "News Watch Radar", sub: "Verified local & national news", Icon: Newspaper, color: "text-cyan-400" },
   { id: "#sec-market", deck: "MARKET", label: "Market & Places", sub: "Live prices, FX & nearby hubs", Icon: TrendUp, color: "text-emerald-300" },
@@ -39,8 +41,33 @@ const DOCK_SECTIONS: Array<{
 ];
 
 export function GenZQuickDock() {
+  const { lang } = useUI();
+  const strings = tStrings(lang);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [listening, setListening] = useState(false);
+  const [dockHidden, setDockHidden] = useState(false);
+  const lastScrollY = useRef(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    const onScroll = () => {
+      const cur = window.scrollY;
+      if (cur > lastScrollY.current + 28 && cur > 220) {
+        setDockHidden(true);
+      } else if (cur < lastScrollY.current - 12 || cur <= 120) {
+        setDockHidden(false);
+      }
+      lastScrollY.current = cur;
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => setDockHidden(false), 900);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (idleTimer) clearTimeout(idleTimer);
+    };
+  }, []);
 
   const runVoiceCommand = () => {
     if (typeof window === "undefined") return;
@@ -90,9 +117,11 @@ export function GenZQuickDock() {
 
   return (
     <>
-      <nav
+      <motion.nav
         aria-label="Quick Gen-Z Access Dock"
-        className="np-floating-dock fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-2 mx-auto z-40 flex w-fit max-w-[calc(100vw-1rem)] flex-wrap justify-center items-center gap-1 rounded-2xl sm:rounded-full border border-white/20 bg-zinc-950/85 px-2 py-1.5 backdrop-blur-2xl shadow-[0_14px_44px_rgba(0,0,0,0.78)] font-sans text-[11px] sm:text-xs font-medium"
+        animate={{ y: dockHidden && !drawerOpen ? 84 : 0, opacity: dockHidden && !drawerOpen ? 0.25 : 1 }}
+        transition={{ type: "spring", stiffness: 320, damping: 28 }}
+        className="np-floating-dock np-hscroll-animated fixed bottom-[max(0.65rem,env(safe-area-inset-bottom))] inset-x-1.5 sm:inset-x-2 mx-auto z-40 flex w-fit max-w-[calc(100vw-0.75rem)] flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap sm:overflow-visible justify-start sm:justify-center items-center gap-1 rounded-full border border-white/20 bg-zinc-950/90 px-1.5 sm:px-2 py-1.5 backdrop-blur-2xl shadow-[0_14px_44px_rgba(0,0,0,0.78)] font-sans text-[10px] sm:text-xs font-medium"
       >
         <motion.button
           type="button"
@@ -104,7 +133,7 @@ export function GenZQuickDock() {
           <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 border border-emerald-400/35">
             <Sparkle weight="duotone" className="h-3 w-3 text-emerald-300" />
           </span>
-          <span>AI PA</span>
+          <span>{strings.askAiLabel.replace(/^\d+\.\s*/, "")}</span>
         </motion.button>
         <motion.button
           type="button"
@@ -116,7 +145,7 @@ export function GenZQuickDock() {
           <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500/20 border border-sky-400/35">
             <Compass weight="duotone" className="h-3 w-3 text-sky-300" />
           </span>
-          <span>Local</span>
+          <span>{strings.localLabel.replace(/^\d+\.\s*/, "")}</span>
         </motion.button>
         <motion.button
           type="button"
@@ -128,7 +157,7 @@ export function GenZQuickDock() {
           <span className="flex h-5 w-5 items-center justify-center rounded-full bg-pink-500/20 border border-pink-400/35">
             <MusicNotes weight="duotone" className="h-3 w-3 text-pink-300" />
           </span>
-          <span>Vibe</span>
+          <span>{strings.mediaLabel.replace(/^\d+\.\s*/, "")}</span>
         </motion.button>
         <motion.button
           type="button"
@@ -140,7 +169,7 @@ export function GenZQuickDock() {
           <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 border border-emerald-400/35">
             <TrendUp weight="duotone" className="h-3 w-3 text-emerald-300" />
           </span>
-          <span>Market</span>
+          <span>{strings.marketLabel.replace(/^\d+\.\s*/, "")}</span>
         </motion.button>
         <motion.button
           type="button"
@@ -152,7 +181,7 @@ export function GenZQuickDock() {
           <span className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-500/20 border border-rose-400/40">
             <ShieldWarning weight="duotone" className="h-3 w-3 text-rose-300" />
           </span>
-          <span>SOS</span>
+          <span>{strings.sosLabel.replace(/^\d+\.\s*/, "")}</span>
         </motion.button>
         <motion.button
           type="button"
@@ -178,7 +207,7 @@ export function GenZQuickDock() {
           <img src="/icon.svg" alt="" className="h-4 w-4 rounded-md" />
           <span>Menu</span>
         </motion.button>
-      </nav>
+      </motion.nav>
 
       {/* Vaul Swipeable Bottom Sheet Menu */}
       <Drawer.Root open={drawerOpen} onOpenChange={setDrawerOpen}>

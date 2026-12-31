@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useCallback } from "react";
 import confetti from "canvas-confetti";
+import { useAuth } from "@/contexts";
+import { pulseBus } from "@/lib/pulse-event-bus";
 
 interface ReactionState {
   counts: Record<string, number>;
@@ -30,6 +32,7 @@ export function EmojiReactionBar({
   emojis = ["🔥", "❤️", "😂", "💯", "👏"],
   compact = false,
 }: EmojiReactionBarProps) {
+  const { user } = useAuth();
   const [state, setState] = useState<ReactionState>({
     counts: {},
     userReacted: {},
@@ -61,6 +64,10 @@ export function EmojiReactionBar({
   }, [load]);
 
   const toggle = async (emoji: string) => {
+    if (!user) {
+      pulseBus.emit("auth:open", {});
+      return;
+    }
     const wasReacted = Boolean(state.userReacted[emoji]);
     // Optimistic update
     setState((prev) => ({
