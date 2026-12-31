@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, ChevronUp, Compass, MapPin, Sparkles, Utensils, Gem, Landmark } from "lucide-react";
 import { lookupStateHeritage } from "@/lib/nigeria-heritage-guide";
+import { pulseBus } from "@/lib/pulse-event-bus";
 import { SpeakButton } from "./SpeakButton";
 
 interface HeritagePhoto {
@@ -141,24 +142,51 @@ export function LocationTourGuideBanner({
               {heritage.tagline} · {heritage.zone}
             </span>
           </div>
-          <p className="font-mono text-[11px] text-slate-200 leading-snug">
-            <span className="text-amber-200">{heritage.richIn.crafts[0]}</span> ·{" "}
-            <span className="text-emerald-200">{heritage.richIn.commerceAndAgro[0]}</span> ·{" "}
-            <span className="text-cyan-200">{heritage.heritageLandmarks[0]}</span> ·{" "}
-            <span className="text-white">{heritage.signatureDishes[0]}</span>
+          <p className="font-sans text-[11px] text-slate-300">
+            Quick {heritage.state} cultural snapshot — tap any highlight for full history, photos &amp; visitor tips:
           </p>
+          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+            <button
+              type="button"
+              onClick={() => pulseBus.emit("explain:open", { title: heritage.richIn.crafts[0], category: "Famous Craft", state: heritage.state })}
+              className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-amber-200 hover:bg-amber-500/20 transition cursor-pointer"
+            >
+              ⚒️ Craft: {heritage.richIn.crafts[0]}
+            </button>
+            <button
+              type="button"
+              onClick={() => pulseBus.emit("explain:open", { title: heritage.richIn.commerceAndAgro[0], category: "Major Trade Hub", state: heritage.state })}
+              className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500/20 transition cursor-pointer"
+            >
+              🛍️ Trade: {heritage.richIn.commerceAndAgro[0]}
+            </button>
+            <button
+              type="button"
+              onClick={() => pulseBus.emit("explain:open", { title: heritage.heritageLandmarks[0], category: "Iconic Heritage Site", state: heritage.state })}
+              className="rounded-lg border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-cyan-200 hover:bg-cyan-500/20 transition cursor-pointer"
+            >
+              🏛️ Heritage: {heritage.heritageLandmarks[0]}
+            </button>
+            <button
+              type="button"
+              onClick={() => pulseBus.emit("explain:open", { title: heritage.signatureDishes[0], category: "Signature Local Dish", state: heritage.state })}
+              className="rounded-lg border border-fuchsia-400/30 bg-fuchsia-500/10 px-2 py-0.5 text-fuchsia-200 hover:bg-fuchsia-500/20 transition cursor-pointer"
+            >
+              🍲 Dish: {heritage.signatureDishes[0]}
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
           <SpeakButton text={heritage.audioNarrationScript} compact />
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-3 py-1.5 font-mono text-[11px] font-bold text-amber-100 hover:bg-amber-500/35 transition"
+            className="inline-flex max-w-full items-center justify-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-2.5 sm:px-3 py-1.5 font-mono text-[10px] sm:text-[11px] font-bold text-amber-100 hover:bg-amber-500/35 transition"
           >
-            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-            <span>{expanded ? "Hide Tour Guide" : "Explore Heritage & Photos"}</span>
-            {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span className="truncate">{expanded ? "Hide Tour Guide" : "Explore Heritage & Photos"}</span>
+            {expanded ? <ChevronUp className="h-3.5 w-3.5 shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 shrink-0" />}
           </button>
         </div>
       </div>
@@ -212,7 +240,7 @@ export function LocationTourGuideBanner({
               </div>
             )}
 
-            {/* 4 Scannable Bento Heritage Cards */}
+            {/* 4 Scannable Bento Heritage Cards (All Interactive Pop-Up Explanations) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <div className="rounded-xl border border-amber-500/25 bg-black/40 p-3 space-y-1.5">
                 <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-amber-300">
@@ -222,12 +250,21 @@ export function LocationTourGuideBanner({
                   {[...heritage.richIn.crafts, ...heritage.richIn.commerceAndAgro, ...heritage.richIn.minerals]
                     .slice(0, 6)
                     .map((item) => (
-                      <span
+                      <button
                         key={item}
-                        className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 font-sans text-[11px] text-slate-200"
+                        type="button"
+                        onClick={() =>
+                          pulseBus.emit("explain:open", {
+                            title: item,
+                            category: "Craft & Resource",
+                            state: heritage.state,
+                          })
+                        }
+                        title={`Tap for full explanation of ${item}`}
+                        className="rounded-md border border-white/15 bg-white/5 px-2 py-0.5 font-sans text-[11px] text-slate-200 hover:border-amber-400/50 hover:bg-amber-500/15 hover:text-amber-100 transition cursor-pointer"
                       >
-                        {item}
-                      </span>
+                        {item} ✨
+                      </button>
                     ))}
                 </div>
               </div>
@@ -238,9 +275,23 @@ export function LocationTourGuideBanner({
                 </div>
                 <ul className="space-y-1 font-sans text-xs text-slate-200">
                   {heritage.heritageLandmarks.map((lm) => (
-                    <li key={lm} className="flex items-center gap-1.5">
-                      <MapPin className="h-3 w-3 shrink-0 text-cyan-400" />
-                      <span>{lm}</span>
+                    <li key={lm}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          pulseBus.emit("explain:open", {
+                            title: lm,
+                            category: "Iconic Heritage Site",
+                            state: heritage.state,
+                          })
+                        }
+                        title={`Tap for full explanation & photo of ${lm}`}
+                        className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-left hover:bg-cyan-500/15 hover:text-cyan-200 transition cursor-pointer"
+                      >
+                        <MapPin className="h-3 w-3 shrink-0 text-cyan-400" />
+                        <span className="flex-1">{lm}</span>
+                        <span className="font-mono text-[10px] text-cyan-300/80">↗</span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -252,12 +303,21 @@ export function LocationTourGuideBanner({
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {heritage.signatureDishes.map((dish) => (
-                    <span
+                    <button
                       key={dish}
-                      className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 font-sans text-xs font-semibold text-emerald-100"
+                      type="button"
+                      onClick={() =>
+                        pulseBus.emit("explain:open", {
+                          title: dish,
+                          category: "Signature Local Dish",
+                          state: heritage.state,
+                        })
+                      }
+                      title={`Tap for full explanation of ${dish}`}
+                      className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 font-sans text-xs font-semibold text-emerald-100 hover:border-emerald-300/60 hover:bg-emerald-500/25 transition cursor-pointer"
                     >
-                      {dish}
-                    </span>
+                      {dish} ✨
+                    </button>
                   ))}
                 </div>
               </div>

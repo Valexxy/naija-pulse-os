@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NIGERIA_37_STATES } from "@/lib/nigeria-states";
+import { VisitorGuideCard } from "@/components/VisitorGuideCard";
 import { LangMode } from "@/lib/types";
 import { ReaderTarget } from "./InAppReaderModal";
 import { ReceiptShareButton } from "./ReceiptShareButton";
@@ -225,12 +226,13 @@ export function LocalFirstIntelCard({
     agro: { soilMoisture: number | null; soilTempC: number | null; rain3dMm: number; waterStress?: string; advisory: string };
     infrastructure12km: {
       counts: { health: number; markets: number; schools: number; water: number; fuel: number; transit?: number; police?: number };
-      nearest: Array<{ name: string; kind: string; distKm: number }>;
+      nearest: Array<{ name: string; kind: string; distKm: number; address?: string; phone?: string; hours?: string; lat?: number; lng?: number }>;
     };
     verifiedClaimsCount: number;
   } | null>(null);
   const { user } = useAuth();
   const [ruralConfirmNotice, setRuralConfirmNotice] = useState<string | null>(null);
+  const [infraFilter, setInfraFilter] = useState<string | null>(null);
 
   useEffect(() => {
     if (!intel?.lat || !intel?.lng) return;
@@ -439,9 +441,9 @@ export function LocalFirstIntelCard({
       </div>
 
       {/* Pulse Radius Selector + Fuzzy ~1km Neighborhood Grid */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 font-mono text-[9px]">
-        <div className="flex items-center gap-1">
-          <span className="font-bold text-emerald-300">PULSE RADIUS:</span>
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 font-mono text-[9px] min-w-0">
+        <div className="flex flex-wrap items-center gap-1 min-w-0 max-w-full">
+          <span className="font-bold text-emerald-300 whitespace-nowrap">PULSE RADIUS:</span>
           {[1, 5, 20, 100].map((km) => (
             <button
               key={km}
@@ -697,11 +699,11 @@ export function LocalFirstIntelCard({
           {/* LOCAL NEWS FIRST (With Timestamps) */}
           <div className="rounded-xl border border-amber-500/30 bg-slate-950/80 p-3 lg:col-span-5">
             <div className="mb-2 flex items-center justify-between gap-1.5 font-mono text-[10px] font-semibold text-amber-300 uppercase">
-              <span className="inline-flex items-center gap-1.5">
-                <Newspaper className="h-3.5 w-3.5" />
-                LOCAL NEWS FIRST // {(intel.state || intel.city).toUpperCase()}
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <Newspaper className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">LOCAL NEWS FIRST // {(intel.state || intel.city).toUpperCase()}</span>
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 max-w-full">
                 <button
                   type="button"
                   onClick={handleReadLocalNews}
@@ -715,7 +717,7 @@ export function LocalFirstIntelCard({
                   <Volume2 className="h-2.5 w-2.5" />
                   {speakingNews ? "STOP" : "LISTEN"}
                 </button>
-                <span className="rounded bg-amber-500/15 px-1.5 py-0.2 text-[8px] text-amber-200">
+                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[8px] text-amber-200 whitespace-nowrap">
                   LATEST UPDATES
                 </span>
               </div>
@@ -891,28 +893,128 @@ export function LocalFirstIntelCard({
                     )}
                   </div>
                 )}
-                <div className="rounded-xl border border-white/10 bg-slate-900/60 p-2.5 space-y-1.5">
-                  <div className="font-mono text-[10px] font-bold text-cyan-300">
-                    12KM ESSENTIAL INFRASTRUCTURE: 🏥 {ruralTruth.infrastructure12km.counts.health} · 🛒{" "}
-                    {ruralTruth.infrastructure12km.counts.markets} · 💧{" "}
-                    {ruralTruth.infrastructure12km.counts.water} · 🏫{" "}
-                    {ruralTruth.infrastructure12km.counts.schools} · ⛽{" "}
-                    {ruralTruth.infrastructure12km.counts.fuel} · 🚌{" "}
-                    {ruralTruth.infrastructure12km.counts.transit ?? 0} · 🚓{" "}
-                    {ruralTruth.infrastructure12km.counts.police ?? 0}
-                    {ruralTruth.agro.waterStress ? ` · Dryness: ${ruralTruth.agro.waterStress}` : ""}
+                <div className="rounded-xl border border-white/10 bg-slate-900/60 p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[10px] font-bold text-cyan-300">
+                    <span>12KM ESSENTIAL INFRASTRUCTURE</span>
+                    {ruralTruth.agro.waterStress && (
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] text-amber-200">
+                        Dryness: {ruralTruth.agro.waterStress}
+                      </span>
+                    )}
                   </div>
-                  {ruralTruth.infrastructure12km.nearest.length > 0 && (
-                    <div className="grid grid-cols-1 gap-1 pt-1">
-                      {ruralTruth.infrastructure12km.nearest.slice(0, 4).map((spot, idx) => (
-                        <div key={`${spot.name}-${idx}`} className="flex items-center justify-between font-mono text-[10px] text-slate-200">
-                          <span className="truncate">{spot.name} <span className="text-slate-400">({spot.kind})</span></span>
-                          <span className="shrink-0 ml-2 text-emerald-300 font-bold">{spot.distKm} km</span>
-                        </div>
-                      ))}
+                  <div className="flex flex-wrap items-center gap-1 font-mono text-[10px]">
+                    {[
+                      { emoji: "🏥", kind: "Health", expect: "Hospitals, PHCs, maternity & pharmacies nearby", count: ruralTruth.infrastructure12km.counts.health },
+                      { emoji: "🛒", kind: "Market", expect: "Local markets, food stalls, POS & supermarkets", count: ruralTruth.infrastructure12km.counts.markets },
+                      { emoji: "💧", kind: "Water", expect: "Boreholes, water points & river/supply access", count: ruralTruth.infrastructure12km.counts.water },
+                      { emoji: "🏫", kind: "School", expect: "Primary, secondary & tertiary schools nearby", count: ruralTruth.infrastructure12km.counts.schools },
+                      { emoji: "⛽", kind: "Fuel", expect: "Filling stations for petrol, diesel & cooking gas", count: ruralTruth.infrastructure12km.counts.fuel },
+                      { emoji: "🚌", kind: "Park / Transit", expect: "Motor parks, Keke/bus hubs & ferry crossings", count: ruralTruth.infrastructure12km.counts.transit ?? 0 },
+                      { emoji: "🚓", kind: "Police", expect: "Police stations, checkpoints & rapid-response posts", count: ruralTruth.infrastructure12km.counts.police ?? 0 },
+                    ].map((cat) => {
+                      const active = infraFilter === cat.kind;
+                      return (
+                        <button
+                          key={cat.kind}
+                          type="button"
+                          onClick={() => setInfraFilter(active ? null : cat.kind)}
+                          title={`${cat.kind}: ${cat.expect}`}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-bold transition ${
+                            active
+                              ? "border-cyan-400 bg-cyan-500/25 text-white"
+                              : "border-white/10 bg-slate-950/80 text-slate-200 hover:border-cyan-400/45"
+                          }`}
+                        >
+                          <span>{cat.emoji}</span>
+                          <span className="tabular-nums">{cat.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {infraFilter && (
+                    <div className="rounded-lg border border-cyan-500/25 bg-cyan-500/10 px-2.5 py-1.5 font-sans text-[11px] text-cyan-100">
+                      <strong className="font-mono text-[10px] uppercase text-cyan-300">{infraFilter}:</strong>{" "}
+                      {
+                        ({
+                          Health: "Hospitals, Primary Health Centres (PHCs), clinics & pharmacies for emergency or routine care.",
+                          Market: "Open-air markets, food traders, supermarkets & POS cash agents around your coordinates.",
+                          Water: "Mapped boreholes, public taps & water infrastructure within 12km.",
+                          School: "Primary, secondary & higher-education campuses near this coordinate.",
+                          Fuel: "Petrol, diesel & LPG cooking gas filling stations along nearby corridors.",
+                          "Park / Transit": "Motor parks, Keke/bus terminals & river ferry crossings for intercity/local travel.",
+                          Police: "Local police divisions, stations & security outposts (emergency toll-free: 112).",
+                        } as Record<string, string>)[infraFilter]
+                      }
                     </div>
                   )}
+                  {(() => {
+                    const list = infraFilter
+                      ? ruralTruth.infrastructure12km.nearest.filter((s) => s.kind === infraFilter)
+                      : ruralTruth.infrastructure12km.nearest.slice(0, 4);
+                    if (list.length === 0) {
+                      return infraFilter ? (
+                        <div className="font-mono text-[10px] text-slate-400 pt-0.5">
+                          No mapped {infraFilter} points returned within 12km — tap again to show all.
+                        </div>
+                      ) : null;
+                    }
+                    return (
+                      <div className="grid grid-cols-1 gap-1.5 pt-1 max-h-48 overflow-y-auto pr-1">
+                        {list.map((spot, idx) => (
+                          <div
+                            key={`${spot.name}-${idx}`}
+                            className="rounded-lg border border-white/10 bg-slate-950/70 px-2.5 py-1.5 space-y-0.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
+                              <span className="font-bold text-white truncate">
+                                {spot.name} <span className="font-normal text-slate-400">({spot.kind})</span>
+                              </span>
+                              <span className="shrink-0 text-emerald-300 font-bold">{spot.distKm} km</span>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 font-sans text-[10px] text-slate-300">
+                              <span className="truncate">
+                                📍 {spot.address || `${intel.town || intel.city}, ${intel.state}`}
+                                {spot.hours ? ` · 🕒 ${spot.hours}` : ""}
+                              </span>
+                              <div className="flex items-center gap-2 shrink-0 font-mono">
+                                {spot.phone ? (
+                                  <a
+                                    href={`tel:${spot.phone}`}
+                                    className="text-emerald-300 hover:underline font-bold"
+                                  >
+                                    📞 {spot.phone}
+                                  </a>
+                                ) : (
+                                  <a
+                                    href={`https://www.google.com/search?q=${encodeURIComponent(`${spot.name} ${intel.town || intel.city} ${intel.state} Nigeria phone contact`)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-cyan-300 hover:underline"
+                                  >
+                                    Contact ↗
+                                  </a>
+                                )}
+                                <a
+                                  href={
+                                    spot.lat != null && spot.lng != null
+                                      ? `https://www.google.com/maps/dir/?api=1&destination=${spot.lat},${spot.lng}`
+                                      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${spot.name} ${intel.town || intel.city} ${intel.state} Nigeria`)}`
+                                  }
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-amber-300 hover:underline"
+                                >
+                                  Route ↗
+                                </a>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
+                <VisitorGuideCard stateName={intel.state} townName={intel.town || intel.city} />
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                   <span className="font-mono text-[10px] text-slate-400">
                     {ruralTruth.verifiedClaimsCount} verified claims here

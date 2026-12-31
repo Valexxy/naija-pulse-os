@@ -681,9 +681,6 @@ export function GenZVideoSection({
             <span className="font-sans text-sm font-semibold tracking-tight text-white">
               Live TV &amp; Offline DVR Cinema
             </span>
-            <span className="rounded-full border border-cyan-500/25 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] text-cyan-200">
-              Native Cinema · HLS.js
-            </span>
           </div>
           <p className="font-sans text-xs text-zinc-400">
             Free-to-Air Nigerian, Movies, MBC &amp; Global Streams with Offline DVR

@@ -116,49 +116,39 @@ export function InAppReaderModal({
             initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
-            className="fixed inset-4 z-50 mx-auto my-auto flex max-h-[86vh] max-w-2xl flex-col overflow-hidden rounded-2xl border border-cyan-500/35 bg-[#070b14] shadow-2xl"
+            className="fixed inset-2 sm:inset-4 z-50 mx-auto my-auto flex max-h-[88vh] max-w-2xl flex-col overflow-hidden rounded-2xl border border-cyan-500/35 bg-[#070b14] shadow-2xl"
           >
-            <div ref={cardRef} className="flex flex-1 flex-col overflow-hidden p-5">
-              <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-                      <ShieldCheck className="h-3 w-3" />
-                      IN-PLATFORM READER
-                    </span>
-                    <span className="font-mono text-[10px] text-cyan-300">
-                      {data?.source || target.source}
-                    </span>
-                  </div>
-                  <h2 className="mt-2 text-base font-bold leading-snug text-white sm:text-lg">
-                    {target.title}
-                  </h2>
-                  {target.subtitle && (
-                    <p className="mt-1 font-mono text-[11px] text-amber-300">
-                      {target.subtitle}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {data?.paragraphs?.length ? (
-                    <SpeakButton
-                      text={`${target.title}. ${data.paragraphs.slice(0, 4).join(" ")}`}
-                      compact
-                    />
-                  ) : null}
-                  <ReceiptShareButton targetRef={cardRef} fileName="naija-intel-brief" />
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="rounded-lg border border-slate-700 p-1.5 text-slate-400 hover:text-white"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
+            <div ref={cardRef} className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-3">
+              <div className="flex items-center justify-end gap-1.5">
+                {data?.paragraphs?.length ? (
+                  <SpeakButton
+                    text={`${target.title}. ${data.paragraphs.slice(0, 4).join(" ")}`}
+                    compact
+                  />
+                ) : null}
+                <ReceiptShareButton targetRef={cardRef} fileName="naija-intel-brief" />
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg border border-slate-700 p-1.5 text-slate-400 hover:text-white"
+                  aria-label="Close reader"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
 
-              <div className="mt-4 flex-1 space-y-3 overflow-y-auto pr-1">
+              <div className="space-y-2 border-b border-slate-800 pb-3">
+                <h2 className="text-base font-bold leading-snug text-white sm:text-lg break-words">
+                  {target.title}
+                </h2>
+                {target.subtitle && (
+                  <p className="font-mono text-[11px] text-amber-300 break-words">
+                    {target.subtitle}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-3">
                 {(() => {
                   const gallery = Array.from(
                     new Set(
@@ -221,7 +211,7 @@ export function InAppReaderModal({
                     {(data?.paragraphs ?? []).map((p, idx) => (
                       <p
                         key={idx}
-                        className="font-sans text-[15px] sm:text-base leading-[1.75] text-slate-100"
+                        className="font-sans text-[14px] sm:text-[15px] leading-[1.75] text-slate-100 text-justify hyphens-auto"
                       >
                         {p}
                       </p>
