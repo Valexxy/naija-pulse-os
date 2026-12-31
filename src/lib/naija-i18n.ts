@@ -23,6 +23,28 @@ export interface LocalizedStrings {
   listenLabel: string;
   stopLabel: string;
   translateLabel: string;
+  allPillars: string;
+  askAiLabel: string;
+  newsLabel: string;
+  marketLabel: string;
+  mediaLabel: string;
+  localLabel: string;
+  sosLabel: string;
+  topAlertsLabel: string;
+  shareVibeLabel: string;
+  fullForecastLabel: string;
+  signUpCta: string;
+  signUpFreeBtn: string;
+  welcomeBackLabel: string;
+  continueLabel: string;
+  dailyIntelLabel: string;
+  moneyMarketTitle: string;
+  askAiTitle: string;
+  askAiSubtitle: string;
+  askButtonLabel: string;
+  commentLabel: string;
+  commentsLabel: string;
+  signInToComment: string;
 }
 
 const DICT: Record<LangMode, LocalizedStrings> = {
@@ -41,6 +63,28 @@ const DICT: Record<LangMode, LocalizedStrings> = {
     listenLabel: "LISTEN",
     stopLabel: "STOP",
     translateLabel: "TRANSLATE",
+    allPillars: "All Pillars",
+    askAiLabel: "1. Ask AI",
+    newsLabel: "2. News",
+    marketLabel: "3. Market",
+    mediaLabel: "4. Media",
+    localLabel: "5. Local",
+    sosLabel: "6. SOS",
+    topAlertsLabel: "Top Alerts",
+    shareVibeLabel: "Share Vibe",
+    fullForecastLabel: "Full Forecast",
+    signUpCta: "Sign up free in 10s — unlock Ask AI memory, comments & local alerts.",
+    signUpFreeBtn: "Sign Up Free",
+    welcomeBackLabel: "Welcome Back · Continuity & Daily Motivation",
+    continueLabel: "Continue",
+    dailyIntelLabel: "Quick Jump & Daily Intel",
+    moneyMarketTitle: "Money & Market",
+    askAiTitle: "ASK NAIJA AI · RESEARCH & PLANNER",
+    askAiSubtitle: "Ask anything about your town, state or Nigeria — answers, photos, videos & planner",
+    askButtonLabel: "Ask & Verify",
+    commentLabel: "Comment",
+    commentsLabel: "Comments",
+    signInToComment: "View-Only · Sign in free to comment",
   },
   PIDGIN: {
     greetingMorning: "Morning o",
@@ -57,6 +101,28 @@ const DICT: Record<LangMode, LocalizedStrings> = {
     listenLabel: "HEAR AM",
     stopLabel: "STOP",
     translateLabel: "PIDGIN",
+    allPillars: "All Sections",
+    askAiLabel: "1. Ask AI",
+    newsLabel: "2. Gist & News",
+    marketLabel: "3. Market",
+    mediaLabel: "4. Vibe & TV",
+    localLabel: "5. Area Intel",
+    sosLabel: "6. SOS",
+    topAlertsLabel: "My Alerts",
+    shareVibeLabel: "Share Vibe",
+    fullForecastLabel: "Full Weather",
+    signUpCta: "Sign up sharp sharp (10s) — unlock Ask AI memory, comments & area alerts.",
+    signUpFreeBtn: "Sign Up Free",
+    welcomeBackLabel: "Welcome Back · Where You Stop",
+    continueLabel: "Continue",
+    dailyIntelLabel: "Quick Jump & Daily Gist",
+    moneyMarketTitle: "Aza & Market",
+    askAiTitle: "ASK NAIJA AI · STREET RESEARCH",
+    askAiSubtitle: "Ask anything about your area, state or Naija — sharp answers, photos & planner",
+    askButtonLabel: "Ask & Check",
+    commentLabel: "Drop Talk",
+    commentsLabel: "Talks",
+    signInToComment: "View-Only · Sign in free to drop talk",
   },
   HAUSA: {
     greetingMorning: "Barka da safiya",
@@ -73,6 +139,28 @@ const DICT: Record<LangMode, LocalizedStrings> = {
     listenLabel: "SAURARA",
     stopLabel: "TSAYA",
     translateLabel: "HAUSA",
+    allPillars: "Duka Bangarori",
+    askAiLabel: "1. Tambayi AI",
+    newsLabel: "2. Labarai",
+    marketLabel: "3. Kasuwa",
+    mediaLabel: "4. Kiɗa & TV",
+    localLabel: "5. Yankinmu",
+    sosLabel: "6. Gaggawa",
+    topAlertsLabel: "Faɗakarwa",
+    shareVibeLabel: "Raba Labari",
+    fullForecastLabel: "Cikakken Yanayi",
+    signUpCta: "Yi rajista kyauta a daƙiƙa 10 — don yin sharhi da amfani da Tambayi AI.",
+    signUpFreeBtn: "Yi Rajista",
+    welcomeBackLabel: "Barka da Dawowa · Ci gaba",
+    continueLabel: "Ci gaba",
+    dailyIntelLabel: "Bayanin Yau",
+    moneyMarketTitle: "Kuɗi da Kasuwa",
+    askAiTitle: "TAMBAYI NAIJA AI · BINCIKE",
+    askAiSubtitle: "Tambayi komai game da garinku, jiha ko Najeriya — amsa, hotuna da tsari",
+    askButtonLabel: "Tambaya",
+    commentLabel: "Sharhi",
+    commentsLabel: "Sharhi",
+    signInToComment: "Kallo Kawai · Shiga don yin sharhi",
   },
   YORUBA: {
     greetingMorning: "Ẹ káàárọ̀",
@@ -89,6 +177,28 @@ const DICT: Record<LangMode, LocalizedStrings> = {
     listenLabel: "GBỌ́",
     stopLabel: "DÚRÓ",
     translateLabel: "YORÙBÁ",
+    allPillars: "Gbogbo Apá",
+    askAiLabel: "1. Béèrè AI",
+    newsLabel: "2. Ìròyìn",
+    marketLabel: "3. Ọjà",
+    mediaLabel: "4. Orin & TV",
+    localLabel: "5. Agbègbè",
+    sosLabel: "6. Pàjáwìrì",
+    topAlertsLabel: "Ìkìlọ̀ Pàtàkì",
+    shareVibeLabel: "Pín Ìròyìn",
+    fullForecastLabel: "Ojú Ọjọ́ Kíkún",
+    signUpCta: "Forúkọsílẹ̀ lọ́fẹ̀ẹ́ ní ìṣẹ́jú-àáyá 10 — láti sọ̀rọ̀ àti lo Béèrè AI.",
+    signUpFreeBtn: "Forúkọsílẹ̀",
+    welcomeBackLabel: "Káàbọ̀ Padà · Ìtẹ̀síwájú",
+    continueLabel: "Tẹ̀síwájú",
+    dailyIntelLabel: "Àkójọpọ̀ Òní",
+    moneyMarketTitle: "Owó & Ọjà",
+    askAiTitle: "BÉÈRÈ NAIJA AI · ÌWÁDÌÍ",
+    askAiSubtitle: "Béèrè ohunkóhun nípa ìlú rẹ, ìpínlẹ̀ tàbí Nàìjíríà — ìdáhùn, àwòrán & ètò",
+    askButtonLabel: "Béèrè",
+    commentLabel: "Ọ̀rọ̀",
+    commentsLabel: "Àwọn Ọ̀rọ̀",
+    signInToComment: "Ìwòran Nìkan · Wọlé láti sọ̀rọ̀",
   },
   IGBO: {
     greetingMorning: "Ụtụtụ ọma",
@@ -105,6 +215,28 @@ const DICT: Record<LangMode, LocalizedStrings> = {
     listenLabel: "GEE NTỊ",
     stopLabel: "KWỤSỊ",
     translateLabel: "IGBO",
+    allPillars: "Akụkụ Niile",
+    askAiLabel: "1. Jụọ AI",
+    newsLabel: "2. Akụkọ",
+    marketLabel: "3. Ahịa",
+    mediaLabel: "4. Egwu & TV",
+    localLabel: "5. Obodo",
+    sosLabel: "6. Mberede",
+    topAlertsLabel: "Ọkwa Dị Mkpa",
+    shareVibeLabel: "Kesaa Akụkọ",
+    fullForecastLabel: "Ihu Igwe Zuru Ezu",
+    signUpCta: "Debanye aha n'efu n'ime sekọnd 10 — iji kwuo okwu ma jiri Jụọ AI.",
+    signUpFreeBtn: "Debanye Aha",
+    welcomeBackLabel: "Nnọọ Azụ · Nkwado Ụbọchị",
+    continueLabel: "Gaa n'ihu",
+    dailyIntelLabel: "Nkọwa Taa",
+    moneyMarketTitle: "Ego & Ahịa",
+    askAiTitle: "JỤỌ NAIJA AI · NCHỌCHA",
+    askAiSubtitle: "Jụọ ihe ọ bụla gbasara obodo gị, steeti ma ọ bụ Naịjirịa — azịza, foto & atụmatụ",
+    askButtonLabel: "Jụọ & Nyochaa",
+    commentLabel: "Okwu",
+    commentsLabel: "Okwu",
+    signInToComment: "Nlele Naanị · Banye iji kwuo okwu",
   },
 };
 

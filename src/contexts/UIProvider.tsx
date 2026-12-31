@@ -8,6 +8,8 @@ interface UIContextType {
   setLang: (lang: LangMode | ((prev: LangMode) => LangMode)) => void;
   easyMode: boolean;
   setEasyMode: (v: boolean | ((prev: boolean) => boolean)) => void;
+  hoverTips: boolean;
+  setHoverTips: (v: boolean | ((prev: boolean) => boolean)) => void;
   dataSaver: boolean;
   setDataSaver: (v: boolean) => void;
   deviceInfo: {
@@ -29,10 +31,12 @@ interface UIContextType {
 const UIContext = createContext<UIContextType | undefined>(undefined);
 const LANG_STORAGE_KEY = "np_lang_v1";
 const EASY_STORAGE_KEY = "np_easy_mode_v1";
+const HOVER_TIPS_STORAGE_KEY = "np_hover_tips_v1";
 
 export function UIProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<LangMode>("EN");
   const [easyMode, setEasyModeState] = useState<boolean>(false);
+  const [hoverTips, setHoverTipsState] = useState<boolean>(true);
   const [dataSaver, setDataSaver] = useState<boolean>(false);
   const [deviceInfo, setDeviceInfo] = useState<{ label: string; isMobile: boolean; network: string }>({
     label: "Device",
@@ -54,6 +58,8 @@ export function UIProvider({ children }: { children: ReactNode }) {
       }
       const savedEasy = localStorage.getItem(EASY_STORAGE_KEY);
       if (savedEasy === "1") setEasyModeState(true);
+      const savedHover = localStorage.getItem(HOVER_TIPS_STORAGE_KEY);
+      if (savedHover === "0") setHoverTipsState(false);
       const isMob = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
       const nav = navigator as unknown as { connection?: { effectiveType?: string; saveData?: boolean } };
       const net = nav.connection?.effectiveType?.toUpperCase() || "4G/WIFI";
@@ -71,6 +77,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
       const resolved = typeof next === "function" ? next(prev) : next;
       try {
         localStorage.setItem(LANG_STORAGE_KEY, resolved);
+        document.cookie = `${LANG_STORAGE_KEY}=${resolved}; path=/; max-age=31536000; SameSite=Lax`;
       } catch {}
       return resolved;
     });
@@ -86,6 +93,16 @@ export function UIProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const setHoverTips: UIContextType["setHoverTips"] = (next) => {
+    setHoverTipsState((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      try {
+        localStorage.setItem(HOVER_TIPS_STORAGE_KEY, resolved ? "1" : "0");
+      } catch {}
+      return resolved;
+    });
+  };
+
   return (
     <UIContext.Provider
       value={{
@@ -93,6 +110,8 @@ export function UIProvider({ children }: { children: ReactNode }) {
         setLang,
         easyMode,
         setEasyMode,
+        hoverTips,
+        setHoverTips,
         dataSaver,
         setDataSaver,
         deviceInfo,
