@@ -65,3 +65,16 @@ export const NIGERIA_37_STATES: NigeriaStateDef[] = [
   { name: "Yobe", capital: "Damaturu", keywords: "Yobe OR Damaturu", lat: 11.747, lng: 11.9608 },
   { name: "Zamfara", capital: "Gusau", keywords: "Zamfara OR Gusau", lat: 12.1628, lng: 6.6614 },
 ];
+
+export function stateToSlug(name: string): string {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export function findStateBySlug(slug: string): NigeriaStateDef | undefined {
+  const normalized = slug.toLowerCase().trim();
+  return NIGERIA_37_STATES.find((s) => stateToSlug(s.name) === normalized);
+}

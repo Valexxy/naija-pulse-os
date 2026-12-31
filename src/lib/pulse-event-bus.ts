@@ -39,6 +39,9 @@ export type PulseBusEvents = {
   "media:playback-state": MediaPlaybackState;
   "media:control": { kind: "tv" | "radio" | "music"; action: "toggle" | "next" | "prev" | "close" | "focus" };
   "section:focus": { selector: string };
+  "deck:switch": { deck: string; selector?: string };
+  "state:select": { state: string; lat?: number; lng?: number };
+  "explain:open": { title: string; category: string; state?: string; summary?: string; image?: string; url?: string };
   "ai:intelligence-trigger": {
     ruleId: string;
     title: string;
