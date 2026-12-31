@@ -8,6 +8,7 @@ import { useGeo } from "@/contexts";
 import { EmojiReactionBar } from "./EmojiReactionBar";
 import { CommentDrawer } from "./CommentDrawer";
 import { ShareCardButton } from "./SocialShareCard";
+import { pulseBus } from "@/lib/pulse-event-bus";
 import {
   MapPinLine,
   Clock,
@@ -259,16 +260,33 @@ export function ProminentPlaces({ onNavigate }: { onNavigate?: (place: Prominent
             <div className="border-t border-white/10 pt-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <EmojiReactionBar itemId={`place-${active.id}`} emojis={["🔥", "❤️", "😍", "🤯", "👏"]} />
-                <ShareCardButton
-                  payload={{
-                    badge: `PROMINENT PLACE · ${active.state.toUpperCase()}`,
-                    title: active.name,
-                    subtitle: active.tagline,
-                    body: active.whyItMatters,
-                    location: `${active.town}, ${active.state}`,
-                    imageUrl: (active as { realImageUrl?: string }).realImageUrl,
-                  }}
-                />
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      pulseBus.emit("explain:open", {
+                        title: active.name,
+                        category: "Remarkable Place",
+                        state: active.state,
+                        summary: `${active.whyItMatters} ${active.history || ""}`.trim(),
+                        image: (active as { realImageUrl?: string }).realImageUrl,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/25 transition"
+                  >
+                    <span>Full Explanation ✨</span>
+                  </button>
+                  <ShareCardButton
+                    payload={{
+                      badge: `PROMINENT PLACE · ${active.state.toUpperCase()}`,
+                      title: active.name,
+                      subtitle: active.tagline,
+                      body: active.whyItMatters,
+                      location: `${active.town}, ${active.state}`,
+                      imageUrl: (active as { realImageUrl?: string }).realImageUrl,
+                    }}
+                  />
+                </div>
               </div>
               <CommentDrawer itemId={`place-${active.id}`} placeholder={`Comment on ${active.name}...`} />
             </div>

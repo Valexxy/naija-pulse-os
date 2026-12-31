@@ -11,7 +11,8 @@ import { EmojiReactionBar } from "./EmojiReactionBar";
 import { ShareCardButton } from "./SocialShareCard";
 import { CommentDrawer } from "./CommentDrawer";
 import { SpeakButton } from "./SpeakButton";
-import { useUI } from "@/contexts";
+import { useAuth, useUI } from "@/contexts";
+import { pulseBus } from "@/lib/pulse-event-bus";
 import { tStrings } from "@/lib/naija-i18n";
 
 interface NewsWatchRadarProps {
@@ -56,6 +57,7 @@ const openNewsPopup = (url: string) => {
  */
 export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, onOpenReader }: NewsWatchRadarProps) {
   const { lang } = useUI();
+  const { user } = useAuth();
   const [translatedMap, setTranslatedMap] = useState<Record<string, string>>({});
   const [translatingId, setTranslatingId] = useState<string | null>(null);
   const [fetchedNews, setFetchedNews] = useState<NewsIntelItem[] | null>(null);
@@ -87,6 +89,14 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
   const runAskArchive = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!askQ.trim() || askLoading) return;
+    if (!user) {
+      setAskResult({
+        answer: "🔒 1-Year Archive Q&A is an exclusive feature for logged-in members. Sign in free in 10 seconds to search & verify across 1 year of Nigerian sources.",
+        sources: [],
+      });
+      pulseBus.emit("auth:open", {});
+      return;
+    }
     setAskLoading(true);
     try {
       const res = await fetch(`/api/ask-intel?q=${encodeURIComponent(askQ.trim())}`);
@@ -324,29 +334,29 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
   };
 
   return (
-    <section className="bento-card rounded-2xl border-cyan-500/35 bg-gradient-to-br from-slate-950 via-[#070d1f] to-cyan-950/20 p-4 shadow-2xl">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-mono text-sm font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+    <section className="bento-card min-w-0 overflow-hidden rounded-2xl border-cyan-500/35 bg-gradient-to-br from-slate-950 via-[#070d1f] to-cyan-950/20 p-3 sm:p-4 shadow-2xl">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <h3 className="font-mono text-xs sm:text-sm font-semibold uppercase tracking-wider text-cyan-300 flex flex-wrap items-center gap-1.5 min-w-0">
           <RotatingIcon>
-            <Bell className="h-4 w-4 text-cyan-400" />
+            <Bell className="h-4 w-4 shrink-0 text-cyan-400" />
           </RotatingIcon>
-          News Watch Radar
-          <span className="rounded-full bg-cyan-500/15 border border-cyan-400/35 px-2.5 py-0.5 text-[10px] text-cyan-200">
+          <span>News Watch Radar</span>
+          <span className="rounded-full bg-cyan-500/15 border border-cyan-400/35 px-2 py-0.5 text-[9px] sm:text-[10px] text-cyan-200 whitespace-nowrap">
             FULL-CONTENT VERIFIED
           </span>
         </h3>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 max-w-full">
           <SpeakButton
             text={items.slice(0, 4).map((n, i) => `Story ${i + 1}: ${n.title}`).join(". ")}
           />
-          <span suppressHydrationWarning className="flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300 tabular-nums">
-            <Clock3 className="h-3 w-3" />
-            TODAY ×<NumberFlow value={todayCount} />
+          <span suppressHydrationWarning className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300 tabular-nums">
+            <Clock3 className="h-3 w-3 shrink-0" />
+            <span>TODAY ×<NumberFlow value={todayCount} /></span>
           </span>
           <button
             onClick={refresh}
             disabled={refreshing}
-            className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 font-mono text-[10px] text-cyan-300 transition hover:bg-cyan-500/25 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center whitespace-nowrap rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 font-mono text-[10px] text-cyan-300 transition hover:bg-cyan-500/25 disabled:opacity-50"
           >
             <RefreshCw className={`mr-1 inline h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
             {refreshing ? "REFRESHING" : "REFRESH"}
@@ -354,7 +364,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
           <button
             type="button"
             onClick={() => setSectionCollapsed((c) => !c)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-[10px] font-bold text-slate-200 hover:text-white"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-[10px] font-bold text-slate-200 hover:text-white"
           >
             {sectionCollapsed ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
             {sectionCollapsed ? "SHOW" : "HIDE"}
@@ -367,8 +377,20 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
 
       {/* Ask Any Question & Verify Across 1-Year Credible Sources */}
       <div className="mb-3 rounded-2xl border border-cyan-500/30 bg-slate-950/75 p-3 space-y-2.5">
+        {!user && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 font-mono text-[10px] text-amber-200">
+            <span>🔒 Exclusive for Logged-In Members — 1-Year Verified Archive Q&amp;A</span>
+            <button
+              type="button"
+              onClick={() => pulseBus.emit("auth:open", {})}
+              className="rounded-lg bg-amber-400 px-2 py-0.5 font-bold text-slate-950 hover:bg-amber-300 transition"
+            >
+              Sign In Free
+            </button>
+          </div>
+        )}
         <form onSubmit={(e) => void runAskArchive(e)} className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[200px] flex-1">
+          <div className="relative min-w-0 w-full sm:w-auto sm:min-w-[200px] flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cyan-400" />
             <input
               type="text"
@@ -669,7 +691,7 @@ export function NewsWatchRadar({ news: propNews, social: propSocial, onRefresh, 
               {/* Action Bar: Collapse Preview | Read Full | Emojis | Share | Comments */}
               <div className="space-y-2 border-t border-white/10 pt-2">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 max-w-full">
                     <button
                       type="button"
                       onClick={() => void toggleExpandStory(n)}

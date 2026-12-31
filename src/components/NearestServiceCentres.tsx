@@ -105,6 +105,55 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
   const [regLegal, setRegLegal] = useState(false);
   const [regBusy, setRegBusy] = useState(false);
   const [regMsg, setRegMsg] = useState<string | null>(null);
+  const [bizIntelLoading, setBizIntelLoading] = useState(false);
+  const [bizIntel, setBizIntel] = useState<{
+    phones: string[];
+    whatTheyDo: string;
+    directories: Array<{ platform: string; url: string; snippet?: string }>;
+    socials: Array<{ platform: string; url: string; snippet?: string }>;
+    routeGuide: {
+      distanceKm: number;
+      durationMin: number;
+      summary: string;
+      steps: Array<{ instruction: string; distanceKm: number }>;
+    } | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!selected) {
+      setBizIntel(null);
+      return;
+    }
+    let cancelled = false;
+    setBizIntelLoading(true);
+    const params = new URLSearchParams({
+      name: selected.name,
+      category: selected.category || "Business",
+      state: selected.state || state || "Nigeria",
+      lga: selected.lga || town || "",
+      address: selected.address || "",
+    });
+    if (lat != null && lng != null) {
+      params.set("fromLat", String(lat));
+      params.set("fromLng", String(lng));
+    }
+    if (selected.lat != null && selected.lng != null) {
+      params.set("toLat", String(selected.lat));
+      params.set("toLng", String(selected.lng));
+    }
+    fetch(`/api/business-intel?${params.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.ok) setBizIntel(d);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setBizIntelLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected, lat, lng, state, town]);
 
   useEffect(() => {
     let cancelled = false;
@@ -450,7 +499,7 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
         typeof document !== "undefined" &&
         createPortal(
           <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-            <div className="w-full max-w-md rounded-2xl border border-emerald-500/40 bg-[#080d1e] p-5 shadow-2xl">
+            <div className="w-full max-w-md max-h-[88vh] overflow-y-auto rounded-2xl border border-emerald-500/40 bg-[#080d1e] p-5 shadow-2xl">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[8px] font-bold uppercase text-emerald-300">
@@ -496,6 +545,77 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
                 )}
               </div>
 
+              {/* What They Do / Sell */}
+              <div className="mt-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 space-y-1">
+                <div className="font-mono text-[9px] font-bold uppercase text-emerald-300">
+                  WHAT THEY DO / SELL
+                </div>
+                <p className="font-sans text-[11px] leading-relaxed text-slate-200">
+                  {bizIntelLoading && !bizIntel ? "Extracting verified business details..." : bizIntel?.whatTheyDo || `${selected.category} services at ${selected.address}`}
+                </p>
+              </div>
+
+              {/* Full Address & Turn-by-Turn Route Guide from Current Location */}
+              <div className="mt-2.5 rounded-xl border border-cyan-500/25 bg-cyan-500/10 p-3 space-y-1.5">
+                <div className="flex items-center justify-between font-mono text-[9px] font-bold uppercase text-cyan-300">
+                  <span>ADDRESS GUIDE FROM YOUR LOCATION</span>
+                  {bizIntel?.routeGuide && (
+                    <span className="text-emerald-300">
+                      {bizIntel.routeGuide.distanceKm} km · ~{bizIntel.routeGuide.durationMin} min
+                    </span>
+                  )}
+                </div>
+                <p className="font-sans text-[11px] text-slate-200">
+                  From <span className="font-semibold text-cyan-200">{town || state || "Your GPS"}</span> →{" "}
+                  <span className="font-semibold text-white">{selected.address}</span>
+                  {bizIntel?.routeGuide?.summary ? ` via ${bizIntel.routeGuide.summary}` : ""}
+                </p>
+                {bizIntel?.routeGuide?.steps && bizIntel.routeGuide.steps.length > 0 && (
+                  <ol className="space-y-0.5 pl-3.5 list-decimal font-mono text-[10px] text-slate-300">
+                    {bizIntel.routeGuide.steps.slice(0, 4).map((st, idx) => (
+                      <li key={idx}>
+                        {st.instruction} {st.distanceKm > 0 ? `(${st.distanceKm} km)` : ""}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+
+              {/* Extracted Nigerian Directories & Social Media */}
+              {(bizIntel?.directories?.length || bizIntel?.socials?.length) ? (
+                <div className="mt-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-1.5">
+                  <div className="font-mono text-[9px] font-bold uppercase text-amber-300">
+                    NIGERIAN DIRECTORIES &amp; SOCIAL PROFILES
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {bizIntel.socials.map((s) => (
+                      <a
+                        key={s.url}
+                        href={s.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/35 bg-fuchsia-500/15 px-2 py-0.5 font-mono text-[9px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/25"
+                      >
+                        <span>{s.platform}</span>
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    ))}
+                    {bizIntel.directories.map((d) => (
+                      <a
+                        key={d.url}
+                        href={d.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/35 bg-cyan-500/15 px-2 py-0.5 font-mono text-[9px] font-bold text-cyan-200 hover:bg-cyan-500/25"
+                      >
+                        <span>{d.platform}</span>
+                        <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
               <div className="mt-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <EmojiReactionBar itemId={`biz-${selected.id}`} />
@@ -514,13 +634,32 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
               </div>
 
               <div className="mt-4 flex flex-wrap gap-2 font-mono text-[10px] font-bold">
-                <a
-                  href={`tel:${selected.phone}`}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/20 py-2 text-emerald-200 hover:bg-emerald-500/30"
-                >
-                  <Phone className="h-3.5 w-3.5" />
-                  CALL {selected.phone}
-                </a>
+                {(() => {
+                  const hasRealPhone = /\d{6,}/.test(selected.phone || "");
+                  const resolvedPhone = hasRealPhone ? selected.phone : bizIntel?.phones?.[0];
+                  if (resolvedPhone) {
+                    return (
+                      <a
+                        href={`tel:${resolvedPhone}`}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/20 py-2 text-emerald-200 hover:bg-emerald-500/30"
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        CALL {resolvedPhone}
+                      </a>
+                    );
+                  }
+                  return (
+                    <a
+                      href={`https://www.google.com/search?q=${encodeURIComponent(`${selected.name} ${selected.state} Nigeria phone number`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/20 py-2 text-emerald-200 hover:bg-emerald-500/30"
+                    >
+                      <Phone className="h-3.5 w-3.5" />
+                      FIND PHONE ONLINE ↗
+                    </a>
+                  );
+                })()}
                 <a
                   href={`https://www.google.com/maps/dir/?api=1&destination=${selected.lat},${selected.lng}`}
                   target="_blank"

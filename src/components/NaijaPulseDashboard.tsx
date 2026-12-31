@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Toaster, toast } from "sonner";
-import { motion, useScroll, useSpring } from "motion/react";
+import { AnimatePresence, motion, useMotionValueEvent, useScroll, useSpring } from "motion/react";
 import NumberFlow from "@number-flow/react";
 import { SmartTooltip } from "./ui/SmartTooltip";
 import {
@@ -21,12 +21,26 @@ import {
   Wrench,
 } from "@phosphor-icons/react";
 import {
+  Banknote,
   ChevronDown,
+  CloudRain,
+  CloudSun,
   Globe2,
   MapPin,
+  PhoneCall,
   Radio,
+  SlidersHorizontal,
+  Sun,
+  Thermometer,
+  Wind,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { GlobalButtonTooltip } from "./ui/GlobalButtonTooltip";
+import { GlobalEmojiMotion } from "./ui/GlobalEmojiMotion";
+import { GlobalEffectsEngine } from "./ui/GlobalEffectsEngine";
+import { GlobalExplainModal } from "./GlobalExplainModal";
+import { GlobalImageLightbox } from "./GlobalImageLightbox";
 import "@/styles/emoji-animations.css";
 import { useBinanceStream } from "@/hooks/useBinanceStream";
 import { usePushNotification } from "@/hooks/usePushNotification";
@@ -59,9 +73,9 @@ import { ShareCardButton } from "./SocialShareCard";
 import { Footer } from "./Footer";
 import { CommandPalette } from "./CommandPalette";
 import { ThemeStudioPopover, type DisplayModeId } from "./ThemeStudioPopover";
+import { AutoDomTranslator } from "./AutoDomTranslator";
 import { AgenticPaGreetingAndPlanner } from "./AgenticPaGreetingAndPlanner";
 import confetti from "canvas-confetti";
-import { EmergencyAndMemoryHub } from "./EmergencyAndMemoryHub";
 import { GroundTruthBoard } from "./GroundTruthBoard";
 const BentoSkeleton = () => (
   <div className="bento-card h-44 w-full animate-pulse rounded-2xl border border-white/10 bg-white/5" />
@@ -116,6 +130,18 @@ export function NaijaPulseDashboard({
 }) {
   const [activeDeck, setActiveDeck] = useState<"ALL" | "PA" | "NEWS" | "MARKET" | "MEDIA" | "LOCAL" | "SOS">("ALL");
   const touchStartRef = useRef<{ x: number; y: number; scrollY: number } | null>(null);
+  const {
+    lang,
+    setLang,
+    easyMode,
+    setEasyMode,
+    hoverTips,
+    setHoverTips,
+    dataSaver,
+    setDataSaver,
+    deviceInfo,
+    feedRotate,
+  } = useUI();
 
   useEffect(() => {
     const onSwitchPillar = (e: Event) => {
@@ -135,6 +161,12 @@ export function NaijaPulseDashboard({
   const [sfxOn, setSfxOn] = useState(true);
   const { scrollYProgress } = useScroll();
   const smoothScroll = useSpring(scrollYProgress, { stiffness: 180, damping: 28, restDelta: 0.001 });
+  const [scrollPct, setScrollPct] = useState(0);
+
+  useMotionValueEvent(scrollYProgress, "change", (latest) => {
+    const pct = Math.min(100, Math.max(0, Math.round(latest * 100)));
+    setScrollPct((prev) => (prev === pct ? prev : pct));
+  });
 
   useEffect(() => {
     setSfxOn(isUiSoundEnabled());
@@ -142,15 +174,44 @@ export function NaijaPulseDashboard({
     setIsOnline(navigator.onLine);
     const on = () => setIsOnline(true);
     const off = () => setIsOnline(false);
+    const flashTarget = (selector: string) => {
+      const el = document.querySelector(selector);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.classList.remove("np-anchor-flash");
+      void (el as HTMLElement).offsetWidth;
+      el.classList.add("np-anchor-flash");
+      setTimeout(() => el.classList.remove("np-anchor-flash"), 1150);
+    };
+    const onDeckSwitch = (payload: { deck: string; selector?: string }) => {
+      const valid = ["ALL", "PA", "NEWS", "MARKET", "MEDIA", "LOCAL", "SOS"];
+      if (valid.includes(payload.deck)) {
+        setActiveDeck(payload.deck as typeof activeDeck);
+      }
+      if (payload.selector) {
+        setTimeout(() => flashTarget(payload.selector!), 120);
+      }
+    };
+    const onStateSelect = (payload: { state: string }) => {
+      if (payload.state) {
+        void fetchLocationIntel({ state: payload.state }, `STATE: ${payload.state.toUpperCase()}`, true);
+      }
+    };
+    pulseBus.on("deck:switch", onDeckSwitch);
+    pulseBus.on("state:select", onStateSelect);
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     return () => {
+      pulseBus.off("deck:switch", onDeckSwitch);
+      pulseBus.off("state:select", onStateSelect);
       window.removeEventListener("online", on);
       window.removeEventListener("offline", off);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [displayMode, setDisplayMode] = useState<DisplayModeId>("AUTO");
   const [highContrast, setHighContrast] = useState(false);
+  const [headerControlsOpen, setHeaderControlsOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -290,16 +351,11 @@ export function NaijaPulseDashboard({
       }).catch(() => {});
     }
   };
-  const {
-    lang,
-    setLang,
-    easyMode,
-    setEasyMode,
-    dataSaver,
-    setDataSaver,
-    deviceInfo,
-    feedRotate,
-  } = useUI();
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.lite = dataSaver ? "true" : "false";
+    }
+  }, [dataSaver]);
 
   // Mobile Device-First Integrations: Data-Saver, Battery Ultra-Saver, App Badge & Offline Outbox Sync
   useEffect(() => {
@@ -581,10 +637,86 @@ export function NaijaPulseDashboard({
   return (
     <div className="bg-telemetry-grid relative min-h-screen w-full overflow-x-hidden px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-4 transition-colors duration-700">
       <FuturisticAtmosphere resolvedTheme={resolvedTheme} />
+      <GlobalButtonTooltip />
+      <GlobalEmojiMotion />
+      <GlobalEffectsEngine />
+      <GlobalExplainModal />
+      <GlobalImageLightbox />
+      <AutoDomTranslator triggerKey={`${activeDeck}:${locationIntel?.state || ""}:${filteredNews.length}`} />
       <motion.div
         style={{ scaleX: smoothScroll }}
-        className="fixed top-0 left-0 right-0 z-50 h-[2.5px] origin-left bg-gradient-to-r from-emerald-400 via-cyan-400 to-fuchsia-400 pointer-events-none"
+        className="fixed top-0 left-0 right-0 z-50 h-1 origin-left bg-gradient-to-r from-emerald-400 via-cyan-400 to-fuchsia-400 shadow-[0_0_14px_rgba(52,211,153,0.85)] pointer-events-none"
       />
+      {/* Right-edge animated Neon Scroll Rail (visible on mobile & desktop) */}
+      <div
+        aria-hidden="true"
+        className="fixed right-0.5 top-20 bottom-24 z-40 w-1 rounded-full bg-white/5 pointer-events-none overflow-hidden"
+      >
+        <motion.div
+          style={{ scaleY: smoothScroll }}
+          className="h-full w-full origin-top rounded-full bg-gradient-to-b from-emerald-400 via-cyan-400 to-fuchsia-500 shadow-[0_0_12px_rgba(34,211,238,0.85)]"
+        />
+      </div>
+      <AnimatePresence>
+        {scrollPct > 2 && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: -14, scale: 0.85 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -14, scale: 0.85 }}
+            whileHover={{ scale: 1.06, y: -1 }}
+            whileTap={{ scale: 0.94 }}
+            transition={{ type: "spring", stiffness: 360, damping: 24 }}
+            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+            title="Live Dynamic-Island Scroll HUD — tap to glide back to top"
+            className="fixed top-2 right-2 sm:top-2.5 sm:right-3 z-50 inline-flex items-center gap-2 rounded-full border border-emerald-400/60 bg-zinc-950/92 px-2.5 py-1 font-mono text-[10px] font-bold text-emerald-100 backdrop-blur-2xl shadow-[0_0_24px_rgba(34,211,238,0.38),0_8px_28px_rgba(16,185,129,0.28)] hover:border-cyan-300 transition"
+          >
+            {/* Open-source SVG Radial Progress Ring */}
+            <span className="relative inline-flex h-4 w-4 items-center justify-center shrink-0">
+              <svg className="h-4 w-4 -rotate-90" viewBox="0 0 20 20">
+                <circle cx="10" cy="10" r="8" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="2.2" />
+                <circle
+                  cx="10"
+                  cy="10"
+                  r="8"
+                  fill="none"
+                  stroke="url(#npHudGrad)"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeDasharray={50.26}
+                  strokeDashoffset={50.26 - (50.26 * Math.min(100, scrollPct)) / 100}
+                  style={{ transition: "stroke-dashoffset 0.16s ease-out" }}
+                />
+                <defs>
+                  <linearGradient id="npHudGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#34d399" />
+                    <stop offset="50%" stopColor="#22d3ee" />
+                    <stop offset="100%" stopColor="#e879f9" />
+                  </linearGradient>
+                </defs>
+              </svg>
+              <span className="absolute h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            </span>
+
+            <span className="max-w-[84px] truncate bg-gradient-to-r from-emerald-200 via-cyan-200 to-fuchsia-200 bg-clip-text text-transparent">
+              {headerUser ? `@${headerUser.username.replace(/^@+/, "")}` : "Your Feed"}
+            </span>
+
+            <span className="inline-flex items-center text-cyan-300 tabular-nums">
+              <NumberFlow value={scrollPct} />
+              <span>%</span>
+            </span>
+
+            <motion.span
+              animate={{ y: [0, -2, 0] }}
+              transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
+              className="text-emerald-300"
+            >
+              {scrollPct >= 98 ? "✓" : "↑"}
+            </motion.span>
+          </motion.button>
+        )}
+      </AnimatePresence>
       {/* Spatial OS 2026 3-Tier Command Header */}
       <motion.header
         initial={{ opacity: 0, y: -10 }}
@@ -592,29 +724,32 @@ export function NaijaPulseDashboard({
         transition={{ type: "spring", stiffness: 260, damping: 24 }}
         className="magic-border-beam relative sm:sticky sm:top-2 z-30 mx-auto mb-5 max-w-7xl rounded-2xl border border-white/12 bg-zinc-950/85 px-3 py-2.5 sm:px-4 backdrop-blur-2xl shadow-[0_16px_48px_-12px_rgba(0,0,0,0.78)] space-y-2"
       >
-        {/* Row 1: Brand + Clock (Left) & Core Pillars (Right) */}
-        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex items-center gap-3 min-w-0">
-            <img
+        {/* Row 1: Brand + Live Clock (Left) & User + Alerts + Controls Toggle (Right) */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <motion.img
               src="/icon.svg"
               alt="Naija Pulse OS"
+              animate={{ scale: [1, 1.05, 1] }}
+              transition={{ duration: 2.8, repeat: Infinity, ease: "easeInOut" }}
+              whileHover={{ rotate: 12, scale: 1.08 }}
               className="h-9 w-9 shrink-0 rounded-xl shadow-[0_0_16px_rgba(16,185,129,0.45)]"
             />
             <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-sans text-sm font-extrabold tracking-tight text-white whitespace-nowrap">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-display text-sm font-extrabold tracking-tight text-white whitespace-nowrap">
                   Naija Pulse OS
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
                   <motion.span
-                    animate={{ scale: [1, 1.4, 1], opacity: [0.7, 1, 0.7] }}
+                    animate={{ scale: [1, 1.45, 1], opacity: [0.7, 1, 0.7] }}
                     transition={{ duration: 1.8, repeat: Infinity }}
                     className="h-1.5 w-1.5 rounded-full bg-emerald-400"
                   />
                   {sseConnected ? "Live" : "Sync"}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-zinc-300 tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[10px] sm:text-[11px] text-zinc-300 tabular-nums">
                 {(() => {
                   const [hh = 0, mm = 0, ss = 0] = lagosClock.split(":").map((n) => parseInt(n, 10) || 0);
                   const dateLabel = new Date().toLocaleDateString("en-NG", {
@@ -647,25 +782,92 @@ export function NaijaPulseDashboard({
             </div>
           </div>
 
-          {/* Spatial OS Core Pillars + Labs */}
+          <div className="flex flex-wrap items-center justify-end gap-1 sm:gap-1.5 min-w-0 max-w-full">
+            <SmartTooltip
+              content={(() => {
+                const unread = notifItems.filter((n) => !n.read);
+                if (notifItems.length === 0) {
+                  return "Alerts: All caught up — tap to open Alert Center & Web Push";
+                }
+                const latestSummary = notifItems
+                  .slice(0, 2)
+                  .map((n) => `${n.title}${n.body ? `: ${n.body.slice(0, 55)}` : ""}`)
+                  .join(" • ");
+                return `${unread.length > 0 ? `${unread.length} Unread` : `${notifItems.length} Recent`} — ${latestSummary}`;
+              })()}
+            >
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.92 }}
+                onClick={() => setNotifOpen(true)}
+                className="relative inline-flex items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-sans text-[11px] sm:text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 transition"
+                aria-label="Central Alert Center"
+              >
+                <BellRinging weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="hidden sm:inline">Alerts</span>
+                {notifItems.filter((n) => !n.read).length > 0 && (
+                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white">
+                    {notifItems.filter((n) => !n.read).length}
+                  </span>
+                )}
+              </motion.button>
+            </SmartTooltip>
+
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.92 }}
+              onClick={() => setAuthOpen(true)}
+              className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-2 py-1 font-sans text-[11px] sm:text-xs font-semibold text-white hover:bg-emerald-500/20 transition max-w-[115px] truncate"
+            >
+              <UserCircle weight="duotone" className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span className="truncate">{headerUser ? `@${headerUser.username.replace(/^@+/, "")}` : "Sign In"}</span>
+            </motion.button>
+
+            <SmartTooltip content="Area selector, Theme Studio, Offline Vault, 3G Lite & Easy Voice">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.92 }}
+                onClick={() => setHeaderControlsOpen((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1 font-mono text-[10px] font-bold transition ${
+                  headerControlsOpen
+                    ? "border-cyan-400/50 bg-cyan-500/20 text-cyan-100"
+                    : "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
+                }`}
+                aria-expanded={headerControlsOpen}
+              >
+                <SlidersHorizontal className="h-3 w-3 text-cyan-300" />
+                <span>{headerControlsOpen ? "Hide" : "Controls"}</span>
+                <ChevronDown className={`h-3 w-3 transition-transform duration-200 ${headerControlsOpen ? "rotate-180" : ""}`} />
+              </motion.button>
+            </SmartTooltip>
+          </div>
+        </div>
+
+        {/* Row 2: Spatial OS Core Pillars (Smooth Scroll Rail on Mobile + Hover Previews + Swipe Cue) */}
+        <div className="relative flex items-center gap-1">
           <nav
             aria-label="Spatial OS Core Pillars"
-            className="flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1 font-sans text-xs font-medium"
+            className="np-hscroll-animated flex-1 flex flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap md:overflow-visible items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1 font-sans text-xs font-medium"
           >
-            {([
-              { id: "ALL", label: "All Pillars", selector: "" },
-              { id: "PA", label: "1. AI Twin", selector: "#sec-pa" },
-              { id: "NEWS", label: "2. News", selector: "#sec-news" },
-              { id: "MARKET", label: "3. Market", selector: "#sec-market" },
-              { id: "MEDIA", label: "4. Media", selector: "#sec-media" },
-              { id: "LOCAL", label: "5. Local", selector: "#sec-local" },
-              { id: "SOS", label: "6. SOS", selector: "#sec-sos" },
-            ] as const).map((deck) => {
-              const active = activeDeck === deck.id;
-              return (
-                <button
-                  key={deck.id}
+          {([
+            { id: "ALL", label: tStrings(lang).allPillars, selector: "", tip: "Full dashboard: Local Intel, Ask AI, News, Market, Media & SOS" },
+            { id: "PA", label: tStrings(lang).askAiLabel, selector: "#sec-pa", tip: "Members-only zero-hallucination AI research, portraits & planner" },
+            { id: "NEWS", label: tStrings(lang).newsLabel, selector: "#sec-news", tip: "Verified Nigerian & global news, sector feeds & 1Y archive" },
+            { id: "MARKET", label: tStrings(lang).marketLabel, selector: "#sec-market", tip: "Live FX, local commodity prices, service centres & remote jobs" },
+            { id: "MEDIA", label: tStrings(lang).mediaLabel, selector: "#sec-media", tip: "2,350+ live radio stations, 6,000+ TV channels, music & sports" },
+            { id: "LOCAL", label: tStrings(lang).localLabel, selector: "#sec-local", tip: "Sentinel radar, City Encyclopedia, Prominent Places & Ground Truth" },
+            { id: "SOS", label: tStrings(lang).sosLabel, selector: "#sec-sos", tip: "24/7 verified state emergency numbers & rapid response" },
+          ] as const).map((deck) => {
+            const active = activeDeck === deck.id;
+            return (
+              <SmartTooltip key={deck.id} content={deck.tip}>
+                <motion.button
                   type="button"
+                  whileHover={{ y: -1 }}
+                  whileTap={{ scale: 0.94 }}
                   onClick={() => {
                     playUiSwitch();
                     setActiveDeck(deck.id);
@@ -680,7 +882,7 @@ export function NaijaPulseDashboard({
                       }, 60);
                     }
                   }}
-                  className={`relative shrink-0 rounded-full px-2.5 py-1 transition-colors ${
+                  className={`relative shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 transition-colors ${
                     active ? "text-zinc-950 font-semibold" : "text-zinc-400 hover:text-white"
                   }`}
                 >
@@ -692,32 +894,41 @@ export function NaijaPulseDashboard({
                     />
                   )}
                   <span className="relative z-10">{deck.label}</span>
-                </button>
-              );
-            })}
+                </motion.button>
+              </SmartTooltip>
+            );
+          })}
+          <SmartTooltip content="Experimental AI tools, Labs & Studio workspaces">
             <Link
               href="/labs"
-              className="shrink-0 rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/30 transition"
+              className="shrink-0 whitespace-nowrap rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-fuchsia-200 hover:bg-fuchsia-500/30 transition"
             >
               ✨ Labs &amp; Studio
             </Link>
+          </SmartTooltip>
           </nav>
+          <span
+            aria-hidden="true"
+            className="np-swipe-cue md:hidden shrink-0 inline-flex items-center justify-center rounded-full border border-cyan-400/35 bg-cyan-500/15 px-1.5 py-1 font-mono text-[10px] font-bold text-cyan-200"
+          >
+            ›
+          </span>
         </div>
 
-        {/* Row 2: Location Lock & Utility Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+        {/* Row 3: Slim Location + Search + Language Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <SmartTooltip content="Click to switch Nigerian State, LGA, or Town">
               <button
                 type="button"
                 onClick={() => setShowLocationPicker(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/12 px-2.5 py-1.5 font-sans text-xs font-medium text-cyan-200 hover:bg-cyan-500/25 transition max-w-[215px]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/12 px-2.5 py-1 font-sans text-xs font-medium text-cyan-200 hover:bg-cyan-500/25 transition max-w-[195px]"
               >
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
                 <span className="truncate">
                   {locationIntel
                     ? `${[locationIntel.town, locationIntel.lga, locationIntel.city].find((v) => v && v.trim().toLowerCase() !== "nigeria") || (locationIntel.state || "").replace(/\s+state$/i, "")}${(locationIntel.state || "").replace(/\s+state$/i, "") ? `, ${(locationIntel.state || "").replace(/\s+state$/i, "")}` : ""}`
-                    : "Detecting location..."}
+                    : "Detecting..."}
                 </span>
                 <ChevronDown className="h-3 w-3 shrink-0 text-cyan-300/80" />
               </button>
@@ -727,232 +938,230 @@ export function NaijaPulseDashboard({
               <button
                 type="button"
                 onClick={handleDetectGps}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-sans text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 font-sans text-xs font-medium transition ${
                   gpsScanning || geoLoading
                     ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
                     : "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
                 }`}
               >
                 <Crosshair weight="duotone" className={`h-3.5 w-3.5 text-emerald-400 ${gpsScanning || geoLoading ? "animate-spin" : ""}`} />
-                <span>{gpsScanning || geoLoading ? "Scanning" : "GPS"}</span>
+                <span>{gpsScanning || geoLoading ? "Scan" : "GPS"}</span>
               </button>
             </SmartTooltip>
-
-            {/* Explicit State & Local Government (LGA) Dropdown Selector */}
-            <div className="flex w-full sm:w-auto flex-wrap items-center gap-1.5 rounded-xl border border-cyan-500/25 bg-slate-900/75 px-2 py-1">
-              <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-cyan-300">
-                Select Area:
-              </span>
-            <select
-                aria-label="Select Nigerian State"
-                value={topState}
-                onChange={(e) => {
-                  const nextState = e.target.value;
-                  setTopState(nextState);
-                  const entry = NIGERIA_STATES_LGAS.find((s) => s.state === nextState);
-                  if (entry?.lgas[0]) setTopLga(entry.lgas[0]);
-                }}
-                className="rounded-lg border border-white/15 bg-slate-950 px-2 py-1 font-sans text-[11px] text-white focus:border-cyan-400 focus:outline-none"
-              >
-                {!topState && <option value="">Select State...</option>}
-                {NIGERIA_STATES_LGAS.map((entry) => (
-                  <option key={entry.state} value={entry.state}>
-                    {entry.state}
-                  </option>
-                ))}
-              </select>
-            <select
-                aria-label="Select Local Government Area"
-                value={topLga}
-                onChange={(e) => setTopLga(e.target.value)}
-                className="max-w-[155px] rounded-lg border border-white/15 bg-slate-950 px-2 py-1 font-sans text-[11px] text-white focus:border-cyan-400 focus:outline-none"
-              >
-                {!topStateEntry && <option value="">Select LGA...</option>}
-                {(topStateEntry?.lgas ?? []).map((lga) => (
-                  <option key={lga} value={lga}>
-                    {lga}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={topLocLoading}
-                onClick={() => void applyTopStateLga(topState, topLga)}
-                className="rounded-lg bg-cyan-400 px-2.5 py-1 font-mono text-[10px] font-bold text-slate-950 hover:bg-cyan-300 disabled:opacity-60"
-              >
-                {topLocLoading ? "..." : "GO"}
-              </button>
-            </div>
-
-            <ThemeStudioPopover
-              displayMode={displayMode}
-              resolvedTheme={resolvedTheme}
-              autoReason={autoReason}
-              highContrast={highContrast}
-              onSelectMode={setDisplayMode}
-              onToggleContrast={() => setHighContrast((c) => !c)}
-            />
 
             <SmartTooltip content="Quick Jump & Recent Functions (⌘K)">
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new Event("np:open-command-palette"))}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-sans text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 transition"
+                className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-sans text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 transition"
                 aria-label="Open Command Palette"
               >
                 <MagnifyingGlass weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Search</span>
-                <kbd className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">⌘K</kbd>
+                <span className="hidden sm:inline">Search</span>
+                <kbd className="rounded bg-black/40 px-1 py-0.5 font-mono text-[9px] text-emerald-300">⌘K</kbd>
               </button>
             </SmartTooltip>
+          </div>
 
-            <SmartTooltip content={isOnline ? "PWA Offline Vault Ready (Emergency 112, Planner, DVR)" : "You are offline — open Offline Vault"}>
-              <Link
-                href="/offline"
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-sans text-xs font-medium transition ${
-                  isOnline
-                    ? "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
-                    : "border-amber-400/50 bg-amber-500/20 text-amber-200 animate-pulse"
-                }`}
-              >
-                {isOnline ? (
-                  <WifiHigh weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
-                ) : (
-                  <WifiSlash weight="duotone" className="h-3.5 w-3.5 text-amber-400" />
-                )}
-                <span className="hidden md:inline">{isOnline ? "PWA" : "Offline"}</span>
-              </Link>
-            </SmartTooltip>
-
-            <SmartTooltip content="Pre-cache current local news, market prices & emergency intel for offline use">
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    if (typeof caches !== "undefined") {
-                      const cache = await caches.open("naija-pulse-offline-v1");
-                      const urls = [
-                        "/offline",
-                        "/api/pulse",
-                        "/api/commodity-prices",
-                        `/api/news?state=${encodeURIComponent(locationIntel?.state || "Nigeria")}&limit=6`,
-                        ...(locationIntel?.lat != null && locationIntel?.lng != null
-                          ? [`/api/location-intel?lat=${locationIntel.lat}&lng=${locationIntel.lng}`]
-                          : []),
-                      ];
-                      await Promise.allSettled(urls.map((u) => cache.add(u)));
-                    }
-                    toast.success("Saved for Offline Access", {
-                      description: "Local intel, market prices & emergency numbers cached.",
-                    });
-                  } catch {
-                    toast.error("Offline cache unavailable in this browser");
-                  }
-                }}
-                className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 font-mono text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/20 transition"
-              >
-                <span>Save Offline</span>
-              </button>
-            </SmartTooltip>
-
-            <SmartTooltip content={sfxOn ? "Mute UI sound effects" : "Enable tactile UI sounds"}>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !sfxOn;
-                  setSfxOn(next);
-                  setUiSoundEnabled(next);
-                  if (next) playUiTap();
-                }}
-                className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-sans text-xs font-medium text-zinc-200 hover:bg-white/10 transition"
-                aria-label="Toggle UI Sounds"
-              >
-                {sfxOn ? (
-                  <SpeakerHigh weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
-                ) : (
-                  <SpeakerSlash weight="duotone" className="h-3.5 w-3.5 text-zinc-500" />
-                )}
-              </button>
-            </SmartTooltip>
-
-            <SmartTooltip content="Centralized Alerts, Web Push & Topic Settings">
-              <button
-                type="button"
-                onClick={() => setNotifOpen(true)}
-                className="relative inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-sans text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 transition"
-                aria-label="Central Alert Center"
-              >
-                <BellRinging weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Alerts{isSubscribed ? " · On" : ""}</span>
-                {notifItems.filter((n) => !n.read).length > 0 && (
-                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white">
-                    {notifItems.filter((n) => !n.read).length}
-                  </span>
-                )}
-              </button>
-            </SmartTooltip>
-
-            <button
-              type="button"
-              onClick={() => setDataSaver(!dataSaver)}
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
-                dataSaver
-                  ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
-                  : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
-              }`}
-              title="Toggle 3G Lite Data-Saver mode for slow connections"
-            >
-              <span>{dataSaver ? "⚡ 3G Lite: ON" : "⚡ 3G Lite"}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setEasyMode((v) => !v)}
-              title="Large buttons & automatic voice read-aloud for easy reading"
-              className={`rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
-                easyMode
-                  ? "border-emerald-400 bg-emerald-500/25 text-emerald-100 shadow"
-                  : "border-white/10 bg-white/5 text-slate-300 hover:text-white"
-              }`}
-            >
-              {easyMode ? "🔊 EASY VOICE: ON" : "🔊 Easy Voice"}
-            </button>
-
+          <div className="flex items-center gap-1.5">
             <select
+              data-no-translate="true"
               aria-label="Select Language or Nigerian Dialect"
               value={lang}
               onChange={(e) => setLang(e.target.value as typeof lang)}
-              className="rounded-xl border border-cyan-500/35 bg-slate-900/90 px-2 py-1.5 font-mono text-[10px] font-bold text-cyan-200 focus:border-cyan-400 focus:outline-none"
+              className="rounded-xl border border-cyan-500/35 bg-slate-900/90 px-2 py-1 font-mono text-[10px] font-bold text-cyan-200 focus:border-cyan-400 focus:outline-none"
             >
               <option value="EN">🗣️ English</option>
-              <option value="PIDGIN">🗣️ Naija Pidgin</option>
+              <option value="PIDGIN">🗣️ Pidgin</option>
               <option value="HAUSA">🗣️ Hausa</option>
               <option value="YORUBA">🗣️ Yorùbá</option>
               <option value="IGBO">🗣️ Igbo</option>
             </select>
-
-            <SmartTooltip content="Open AI & utility tools">
-              <button
-                type="button"
-                onClick={() => setToolsOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-sans text-xs font-medium text-zinc-200 hover:bg-white/10 transition"
-                aria-label="Smart Tools"
-              >
-                <Wrench weight="duotone" className="h-3.5 w-3.5 text-amber-300" />
-                <span className="hidden sm:inline">Tools</span>
-              </button>
-            </SmartTooltip>
-
-            <button
-              type="button"
-              onClick={() => setAuthOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 font-sans text-xs font-semibold text-white hover:bg-white/15 transition"
-            >
-              <UserCircle weight="duotone" className="h-4 w-4 text-emerald-400" />
-              <span>{headerUser ? `@${headerUser.username.replace(/^@+/, "")}` : "Sign In"}</span>
-            </button>
           </div>
         </div>
+
+        {/* Collapsible Animated Controls & Area Drawer */}
+        <AnimatePresence initial={false}>
+          {headerControlsOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="overflow-hidden border-t border-white/10 pt-2 space-y-2"
+            >
+              {/* Explicit State & Local Government (LGA) Dropdown Selector */}
+              <div className="flex w-full flex-wrap items-center gap-1.5 rounded-xl border border-cyan-500/25 bg-slate-900/75 px-2 py-1.5">
+                <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-cyan-300">
+                  Select Area:
+                </span>
+                <select
+                  aria-label="Select Nigerian State"
+                  value={topState}
+                  onChange={(e) => {
+                    const nextState = e.target.value;
+                    setTopState(nextState);
+                    const entry = NIGERIA_STATES_LGAS.find((s) => s.state === nextState);
+                    if (entry?.lgas[0]) setTopLga(entry.lgas[0]);
+                  }}
+                  className="rounded-lg border border-white/15 bg-slate-950 px-2 py-1 font-sans text-[11px] text-white focus:border-cyan-400 focus:outline-none"
+                >
+                  {!topState && <option value="">Select State...</option>}
+                  {NIGERIA_STATES_LGAS.map((entry) => (
+                    <option key={entry.state} value={entry.state}>
+                      {entry.state}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Select Local Government Area"
+                  value={topLga}
+                  onChange={(e) => setTopLga(e.target.value)}
+                  className="max-w-[155px] rounded-lg border border-white/15 bg-slate-950 px-2 py-1 font-sans text-[11px] text-white focus:border-cyan-400 focus:outline-none"
+                >
+                  {!topStateEntry && <option value="">Select LGA...</option>}
+                  {(topStateEntry?.lgas ?? []).map((lga) => (
+                    <option key={lga} value={lga}>
+                      {lga}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={topLocLoading}
+                  onClick={() => void applyTopStateLga(topState, topLga)}
+                  className="rounded-lg bg-cyan-400 px-2.5 py-1 font-mono text-[10px] font-bold text-slate-950 hover:bg-cyan-300 disabled:opacity-60"
+                >
+                  {topLocLoading ? "..." : "GO"}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <ThemeStudioPopover
+                  displayMode={displayMode}
+                  resolvedTheme={resolvedTheme}
+                  autoReason={autoReason}
+                  highContrast={highContrast}
+                  onSelectMode={setDisplayMode}
+                  onToggleContrast={() => setHighContrast((c) => !c)}
+                />
+
+                <Link
+                  href="/offline"
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 font-sans text-xs font-medium transition ${
+                    isOnline
+                      ? "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
+                      : "border-amber-400/50 bg-amber-500/20 text-amber-200 animate-pulse"
+                  }`}
+                >
+                  {isOnline ? (
+                    <WifiHigh weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <WifiSlash weight="duotone" className="h-3.5 w-3.5 text-amber-400" />
+                  )}
+                  <span>{isOnline ? "PWA Vault" : "Offline"}</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      if (typeof caches !== "undefined") {
+                        const cache = await caches.open("naija-pulse-offline-v1");
+                        const urls = [
+                          "/offline",
+                          "/api/pulse",
+                          "/api/commodity-prices",
+                          `/api/news?state=${encodeURIComponent(locationIntel?.state || "Nigeria")}&limit=6`,
+                          ...(locationIntel?.lat != null && locationIntel?.lng != null
+                            ? [`/api/location-intel?lat=${locationIntel.lat}&lng=${locationIntel.lng}`]
+                            : []),
+                        ];
+                        await Promise.allSettled(urls.map((u) => cache.add(u)));
+                      }
+                      toast.success("Saved for Offline Access", {
+                        description: "Local intel, market prices & emergency numbers cached.",
+                      });
+                    } catch {
+                      toast.error("Offline cache unavailable in this browser");
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 font-mono text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/20 transition"
+                >
+                  <span>Save Offline</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !sfxOn;
+                    setSfxOn(next);
+                    setUiSoundEnabled(next);
+                    if (next) playUiTap();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-sans text-xs font-medium text-zinc-200 hover:bg-white/10 transition"
+                  aria-label="Toggle UI Sounds"
+                >
+                  {sfxOn ? (
+                    <SpeakerHigh weight="duotone" className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <SpeakerSlash weight="duotone" className="h-3.5 w-3.5 text-zinc-500" />
+                  )}
+                  <span>{sfxOn ? "SFX On" : "Muted"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDataSaver(!dataSaver)}
+                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
+                    dataSaver
+                      ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
+                      : "border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10"
+                  }`}
+                  title="Toggle 3G Lite Data-Saver mode for slow connections"
+                >
+                  <span>{dataSaver ? "⚡ 3G Lite: ON" : "⚡ 3G Lite"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setEasyMode((v) => !v)}
+                  title="Large buttons & automatic voice read-aloud for easy reading"
+                  className={`rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
+                    easyMode
+                      ? "border-emerald-400 bg-emerald-500/25 text-emerald-100 shadow"
+                      : "border-white/10 bg-white/5 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {easyMode ? "🔊 EASY VOICE: ON" : "🔊 Easy Voice"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setHoverTips((v) => !v)}
+                  title="Toggle quick-tip hover previews across all buttons"
+                  className={`rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-bold transition ${
+                    hoverTips
+                      ? "border-cyan-400 bg-cyan-500/20 text-cyan-100 shadow"
+                      : "border-white/10 bg-white/5 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {hoverTips ? "💡 Hover Tips: ON" : "💡 Hover Tips: OFF"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setToolsOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 font-sans text-xs font-medium text-zinc-200 hover:bg-white/10 transition"
+                  aria-label="Smart Tools"
+                >
+                  <Wrench weight="duotone" className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Tools</span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.header>
 
       <main
@@ -1017,13 +1226,19 @@ export function NaijaPulseDashboard({
           });
           return (
         <FlyInCard>
-        <section className="bento-card liquid-shimmer border-emerald-500/35 bg-gradient-to-br from-slate-950/90 via-[#08192d]/90 to-emerald-950/35 p-4 sm:p-5 space-y-3.5">
+        <section className="bento-card liquid-shimmer border-emerald-500/35 bg-gradient-to-br from-slate-950/90 via-[#08192d]/90 to-emerald-950/35 p-3 sm:p-4 space-y-2.5">
           {/* Tier 1: Greetings & Primary Actions First (Before All Pillars) */}
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1.5 min-w-[240px] flex-1">
+          <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-2.5">
+            <div className="space-y-1.5 w-full md:min-w-[240px] md:flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-sans text-xl sm:text-3xl font-extrabold tracking-tight text-white text-balance">
-                  {vibe.localGreeting}
+                  {(() => {
+                    if (lang === "HAUSA") return "Sannu · Barka da rana!";
+                    if (lang === "YORUBA") return "Pẹ̀lẹ́ o · Ẹ káàsán!";
+                    if (lang === "IGBO") return "Ndewo · Ehihie ọma!";
+                    if (lang === "PIDGIN") return "How far · Good afternoon!";
+                    return vibe.localGreeting;
+                  })()}
                   {(headerUser || activeTownName) && (
                     <>
                       {" "}
@@ -1034,7 +1249,7 @@ export function NaijaPulseDashboard({
                   )}
                 </h1>
                 {hasLocation && (
-                  <span className="ios-squircle border border-cyan-400/40 bg-cyan-500/15 px-3 py-1 font-mono text-xs font-bold text-cyan-200">
+                  <span className="ios-squircle inline-flex items-center gap-1 whitespace-nowrap max-w-full truncate border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-0.5 font-mono text-[11px] sm:text-xs font-bold text-cyan-200">
                     📍 {activeTownName}, {vibe.state} · {vibe.slogan}
                   </span>
                 )}
@@ -1047,7 +1262,7 @@ export function NaijaPulseDashboard({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
               <SpeakButton
                 text={(() => {
                   const nw = locationIntel?.nationwideIntel;
@@ -1061,62 +1276,86 @@ export function NaijaPulseDashboard({
               <button
                 type="button"
                 onClick={() => setAlertsModalOpen(true)}
-                className="ios-squircle inline-flex items-center gap-1.5 border border-amber-400/45 bg-amber-500/20 px-3 py-1.5 font-mono text-xs font-bold text-amber-100 hover:bg-amber-500/30 transition"
+                className="ios-squircle inline-flex items-center gap-1.5 border border-amber-400/45 bg-amber-500/20 px-2.5 sm:px-3 py-1.5 font-mono text-[11px] sm:text-xs font-bold text-amber-100 hover:bg-amber-500/30 transition whitespace-nowrap"
               >
-                🔔 Top Alerts ({Object.values(alertPriorities).filter(Boolean).length}/6)
+                🔔 {tStrings(lang).topAlertsLabel} ({Object.values(alertPriorities).filter(Boolean).length}/6)
               </button>
               <a
                 href={`https://wa.me/?text=${encodeURIComponent(vibe.whatsappShareText)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ios-squircle inline-flex items-center gap-1.5 border border-emerald-400/45 bg-emerald-500/20 px-3 py-1.5 font-mono text-xs font-bold text-emerald-100 hover:bg-emerald-500/30"
+                className="ios-squircle inline-flex items-center gap-1.5 border border-emerald-400/45 bg-emerald-500/20 px-2.5 sm:px-3 py-1.5 font-mono text-[11px] sm:text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 whitespace-nowrap"
               >
-                ✨ Share Vibe
+                ✨ {tStrings(lang).shareVibeLabel}
               </a>
             </div>
           </div>
 
-          {/* Tier 2: Compact Live Telemetry & FX Strip */}
-          {hasLocation && (
-            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] font-bold">
-              <span className="rounded-lg border border-cyan-400/35 bg-cyan-500/15 px-2.5 py-1 text-cyan-200">
-                🌡️ {locationIntel?.weather?.temperatureC ?? "--"}°C · {locationIntel?.weather?.humidity ?? "--"}% Hum
-              </span>
-              <span
-                className={`rounded-lg border px-2.5 py-1 ${
-                  (locationIntel?.airQuality?.usAqi ?? 0) > 150
-                    ? "border-rose-400/45 bg-rose-500/15 text-rose-200"
-                    : "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
-                }`}
-              >
-                {(locationIntel?.airQuality?.usAqi ?? 0) > 150
-                  ? `😷 AQI ${locationIntel?.airQuality?.usAqi} · Wear Mask`
-                  : `🍃 AQI ${locationIntel?.airQuality?.usAqi ?? "--"} · Clean Air`}
-              </span>
-              <span className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-sky-200">
-                🌧️ {peakRain}% Rain
-              </span>
-              <span className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1 text-amber-200">
-                ☀️ {locationIntel?.weather?.solarWm2 ?? "--"} W/m²
-              </span>
-              <span className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-emerald-200">
-                💵 $1 = ₦{liveSnap.fx.usdNgn}
-              </span>
-              <a
-                href="tel:112"
-                className="rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 py-1 text-rose-200 hover:bg-rose-500/25 transition"
-              >
-                🚑 SOS 112/122
-              </a>
-              <button
-                type="button"
-                onClick={() => setWeatherModalOpen(true)}
-                className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-slate-200 hover:border-cyan-400/45 hover:text-white transition"
-              >
-                Full Forecast ↗
-              </button>
-            </div>
-          )}
+          {/* Tier 2: Plain-Language Animated Motion Icon Strip (Easy for Everyone) */}
+          {hasLocation && (() => {
+            const temp = locationIntel?.weather?.temperatureC;
+            const aqi = locationIntel?.airQuality?.usAqi;
+            const solar = locationIntel?.weather?.solarWm2;
+            const heatLabel = temp == null ? "Weather" : temp >= 32 ? "Hot Sun" : temp >= 24 ? "Warm" : "Cool";
+            const airLabel = aqi == null ? "Air Check" : aqi > 150 ? "Dusty · Mask" : aqi > 100 ? "Fair Air" : "Clean Air";
+            const rainLabel = peakRain >= 40 ? "Rain Likely" : "No Rain";
+            const solarLabel = solar == null ? "Solar" : solar >= 450 ? "Good Solar" : "Low Sun";
+            const fxRounded = Math.round(Number(liveSnap.fx.usdNgn) || 0).toLocaleString();
+            return (
+              <div className="flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-bold">
+                <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2.5 py-0.5 text-cyan-100">
+                  <motion.span animate={{ scale: [1, 1.2, 1] }} transition={{ duration: 2.2, repeat: Infinity }}>
+                    <Thermometer className="h-3.5 w-3.5 text-cyan-300" />
+                  </motion.span>
+                  <span>{heatLabel}</span>
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${
+                    (aqi ?? 0) > 150
+                      ? "border-rose-400/45 bg-rose-500/15 text-rose-100"
+                      : "border-emerald-400/35 bg-emerald-500/15 text-emerald-100"
+                  }`}
+                >
+                  <motion.span animate={{ x: [0, 2, -2, 0] }} transition={{ duration: 2.4, repeat: Infinity }}>
+                    <Wind className={`h-3.5 w-3.5 ${(aqi ?? 0) > 150 ? "text-rose-300" : "text-emerald-300"}`} />
+                  </motion.span>
+                  <span>{airLabel}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/15 px-2.5 py-0.5 text-sky-100">
+                  <motion.span animate={{ y: [0, -1.5, 0] }} transition={{ duration: 2, repeat: Infinity }}>
+                    {peakRain >= 40 ? <CloudRain className="h-3.5 w-3.5 text-sky-300" /> : <CloudSun className="h-3.5 w-3.5 text-sky-300" />}
+                  </motion.span>
+                  <span>{rainLabel}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 text-amber-100">
+                  <motion.span animate={{ rotate: 360 }} transition={{ duration: 10, repeat: Infinity, ease: "linear" }}>
+                    <Sun className="h-3.5 w-3.5 text-amber-300" />
+                  </motion.span>
+                  <span>{solarLabel}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-emerald-100">
+                  <Banknote className="h-3.5 w-3.5 text-emerald-300" />
+                  <span>$1=₦{fxRounded}</span>
+                </span>
+                <a
+                  href="tel:112"
+                  className="inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-500/15 px-2.5 py-0.5 text-rose-100 hover:bg-rose-500/25 transition"
+                >
+                  <motion.span animate={{ scale: [1, 1.18, 1] }} transition={{ duration: 1.4, repeat: Infinity }}>
+                    <PhoneCall className="h-3 w-3 text-rose-300" />
+                  </motion.span>
+                  <span>SOS 112</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setWeatherModalOpen(true)}
+                  className="rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-slate-200 hover:border-cyan-400/45 hover:text-white transition"
+                >
+                  More ↗
+                </button>
+              </div>
+            );
+          })()}
 
           {/* Tier 3: Welcome Back Continuity + Sign Up + Tour Guide */}
           <div className="space-y-2.5">
@@ -1124,7 +1363,7 @@ export function NaijaPulseDashboard({
               <div className="ios-squircle border border-cyan-500/25 bg-cyan-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="space-y-0.5 min-w-[220px] flex-1">
                   <div className="font-mono text-[10px] font-bold uppercase text-cyan-300">
-                    ✨ {welcomeIntel.hasHistory ? "Welcome Back · Continuity & Daily Motivation" : `Daily Motivation · ${welcomeIntel.topInterest} Focus`}
+                    ✨ {welcomeIntel.hasHistory ? tStrings(lang).welcomeBackLabel : `${tStrings(lang).dailyIntelLabel} · ${welcomeIntel.topInterest}`}
                   </div>
                   <p className="font-sans text-xs sm:text-sm text-slate-100 leading-snug">
                     {welcomeIntel.motivation}
@@ -1142,7 +1381,7 @@ export function NaijaPulseDashboard({
                       onClick={() => document.querySelector(welcomeIntel.resumeSelector)?.scrollIntoView({ behavior: "smooth" })}
                       className="rounded-xl border border-cyan-400/50 bg-cyan-400/20 px-3 py-1.5 font-mono text-[11px] font-bold text-cyan-100 hover:bg-cyan-400/35 transition"
                     >
-                      Continue →
+                      {tStrings(lang).continueLabel} →
                     </button>
                   )}
                   <button
@@ -1150,7 +1389,7 @@ export function NaijaPulseDashboard({
                     onClick={() => setDailyIntelModalOpen(true)}
                     className="rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-3 py-1.5 font-mono text-[11px] font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
                   >
-                    ⚡ Quick Jump &amp; Daily Intel ({dailyInsights.length || 3})
+                    ⚡ {tStrings(lang).dailyIntelLabel} ({dailyInsights.length || 3})
                   </button>
                 </div>
               </div>
@@ -1158,14 +1397,14 @@ export function NaijaPulseDashboard({
             {!headerUser && (
               <div className="ios-squircle border border-emerald-400/35 bg-emerald-500/12 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                 <p className="min-w-[220px] flex-1 font-sans text-xs sm:text-sm leading-snug text-emerald-50">
-                  👋 <span className="font-bold text-emerald-300">Sign up free in 10s</span> — unlock AI Twin memory, saved alarms &amp; local alerts.
+                  👋 {tStrings(lang).signUpCta}
                 </p>
                 <button
                   type="button"
                   onClick={() => setAuthOpen(true)}
                   className="shrink-0 rounded-xl bg-emerald-400 px-3.5 py-1.5 font-sans text-xs font-extrabold text-slate-950 hover:bg-emerald-300 transition shadow"
                 >
-                  ✨ Sign Up Free
+                  ✨ {tStrings(lang).signUpFreeBtn}
                 </button>
               </div>
             )}
@@ -1185,15 +1424,16 @@ export function NaijaPulseDashboard({
               prideLine={vibe.cityPrideLine}
               lang={lang}
             />
-            {alertsModalOpen && (
-              <div
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
-                onClick={() => setAlertsModalOpen(false)}
-              >
+            {alertsModalOpen && typeof document !== "undefined" &&
+              createPortal(
                 <div
-                  className="w-full max-w-md rounded-3xl border border-amber-400/35 bg-slate-950 p-5 shadow-2xl space-y-4"
-                  onClick={(e) => e.stopPropagation()}
+                  className="fixed inset-0 z-[999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+                  onClick={() => setAlertsModalOpen(false)}
                 >
+                  <div
+                    className="w-full max-w-md max-h-[88vh] overflow-y-auto rounded-3xl border border-amber-400/35 bg-slate-950 p-5 shadow-2xl space-y-4"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                   <div className="flex items-center justify-between border-b border-white/10 pb-3">
                     <div>
                       <h3 className="font-sans text-sm font-extrabold text-white">🔔 My Top Alert Priorities</h3>
@@ -1255,7 +1495,8 @@ export function NaijaPulseDashboard({
                     </button>
                   </div>
                 </div>
-              </div>
+              </div>,
+              document.body
             )}
             {dailyIntelModalOpen && welcomeIntel && (
               <div
@@ -1390,63 +1631,137 @@ export function NaijaPulseDashboard({
           );
         })()}
 
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeDeck}
+            initial={{ opacity: 0, y: 12, scale: 0.988, filter: "blur(5px)" }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+            exit={{ opacity: 0, y: -10, scale: 0.988, filter: "blur(5px)" }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-6 min-w-0"
+          >
         {(activeDeck === "ALL" || activeDeck === "PA") && (
-          <StateAskEngine onOpenReader={setReaderTarget} />
+          <motion.div
+            initial={{ opacity: 0, y: 18, scale: 0.985 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: false, amount: 0.05 }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <StateAskEngine onOpenReader={setReaderTarget} />
+          </motion.div>
         )}
 
         {/* PILLAR 1 (LOCAL-FIRST): LOCAL & COORDINATE UPDATES AT THE VERY TOP */}
         {(activeDeck === "ALL" || activeDeck === "LOCAL") && (
         <section id="sec-local" className="scroll-mt-6 space-y-3.5 min-w-0">
-          <LocalFirstIntelCard
-            intel={locationIntel}
-            loading={intelLoading}
-            sourceLabel={intelSourceLabel}
-            lang={lang}
-            onGpsDetect={handleDetectGps}
-            onSearchPlace={(q) => void fetchLocationIntel({ q }, `SEARCH: ${q.toUpperCase()}`, true)}
-            onSelectState={(st) => void fetchLocationIntel({ state: st }, `STATE: ${st.toUpperCase()}`, true)}
-            onPinCoords={(pLat, pLng, label) => void fetchLocationIntel({ lat: pLat, lng: pLng }, label, true)}
-            onOpenPhoneBeam={() => setBeamOpen(true)}
-            onResetLocation={handleDetectGps}
-            onOpenReader={setReaderTarget}
-          />
-          <CulturalHarmonyCard />
-          <NaijaViralCoordinateHub lang={lang} />
-          <StateShowcaseHub onOpenReader={setReaderTarget} />
-          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+          <motion.div
+            initial={{ opacity: 0, y: 18, scale: 0.985 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: false, amount: 0.05 }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <LocalFirstIntelCard
+              intel={locationIntel}
+              loading={intelLoading}
+              sourceLabel={intelSourceLabel}
+              lang={lang}
+              onGpsDetect={handleDetectGps}
+              onSearchPlace={(q) => void fetchLocationIntel({ q }, `SEARCH: ${q.toUpperCase()}`, true)}
+              onSelectState={(st) => void fetchLocationIntel({ state: st }, `STATE: ${st.toUpperCase()}`, true)}
+              onPinCoords={(pLat, pLng, label) => void fetchLocationIntel({ lat: pLat, lng: pLng }, label, true)}
+              onOpenPhoneBeam={() => setBeamOpen(true)}
+              onResetLocation={handleDetectGps}
+              onOpenReader={setReaderTarget}
+            />
+          </motion.div>
+          <motion.div
+            initial={{ opacity: 0, y: 18, scale: 0.985 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: false, amount: 0.05 }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <CulturalHarmonyCard />
+          </motion.div>
+          <motion.div
+            initial={{ opacity: 0, y: 18, scale: 0.985 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: false, amount: 0.05 }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <StateShowcaseHub onOpenReader={setReaderTarget} />
+          </motion.div>
+          {/* Unified Community Questions, Street Pulse, Power/Solar & Ground Truth Area */}
+          <motion.div
+            initial={{ opacity: 0, y: 18, scale: 0.985 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: false, amount: 0.05 }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+            className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 items-start"
+          >
             <div className="min-w-0 lg:col-span-6">
-              <ProminentPlaces />
+              <NaijaViralCoordinateHub lang={lang} />
             </div>
             <div className="min-w-0 lg:col-span-6">
               <GroundTruthBoard />
             </div>
-          </div>
-          <ProverbRefresh />
+          </motion.div>
+          <motion.div
+            initial={{ opacity: 0, y: 18, scale: 0.985 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: false, amount: 0.05 }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <ProminentPlaces />
+          </motion.div>
+          <motion.div
+            initial={{ opacity: 0, y: 18, scale: 0.985 }}
+            whileInView={{ opacity: 1, y: 0, scale: 1 }}
+            viewport={{ once: false, amount: 0.05 }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <ProverbRefresh />
+          </motion.div>
         </section>
         )}
 
         {/* PILLAR 2: NEWS WATCH RADAR */}
         {(activeDeck === "ALL" || activeDeck === "NEWS") && (
-        <section id="sec-news" className="scroll-mt-6 space-y-3.5 min-w-0">
+        <motion.section
+          id="sec-news"
+          initial={{ opacity: 0, y: 18, scale: 0.985 }}
+          whileInView={{ opacity: 1, y: 0, scale: 1 }}
+          viewport={{ once: false, amount: 0.05 }}
+          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          className="scroll-mt-6 space-y-3.5 min-w-0"
+        >
           <NewsWatchRadar
             news={filteredNews}
             social={rotatedSocial}
             onOpenReader={setReaderTarget}
           />
-        </section>
+        </motion.section>
         )}
 
         {/* PILLAR 3: MONEY & MARKET */}
         {(activeDeck === "ALL" || activeDeck === "MARKET") && (
-        <section id="sec-market" className="scroll-mt-6 space-y-3.5 min-w-0">
-          <div className="flex items-center gap-2 pt-1">
-            <span className="text-base leading-none">💸</span>
-            <h2 className="font-mono text-[11px] font-extrabold uppercase tracking-[0.25em] text-emerald-300">
-              {lang === "PIDGIN" ? "Aza & Market" : "Money & Market"}
-            </h2>
-            <div className="h-px flex-1 bg-gradient-to-r from-emerald-400/40 to-transparent" />
-            <span className="text-[9px] font-mono text-slate-400">
-              live FX · local commodity prices · verified businesses
+        <motion.section
+          id="sec-market"
+          initial={{ opacity: 0, y: 18, scale: 0.985 }}
+          whileInView={{ opacity: 1, y: 0, scale: 1 }}
+          viewport={{ once: false, amount: 0.05 }}
+          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          className="scroll-mt-6 space-y-3.5 min-w-0"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 pt-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-base leading-none shrink-0">💸</span>
+              <h2 className="font-mono text-xs font-extrabold uppercase tracking-[0.2em] text-emerald-300 whitespace-nowrap">
+                {tStrings(lang).moneyMarketTitle}
+              </h2>
+              <div className="hidden sm:block h-px flex-1 bg-gradient-to-r from-emerald-400/40 to-transparent" />
+            </div>
+            <span className="text-[10px] font-mono text-slate-400">
+              Live FX · Local Commodity Prices · Verified Businesses
             </span>
           </div>
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
@@ -1478,12 +1793,20 @@ export function NaijaPulseDashboard({
             activeCity={locationIntel?.town || locationIntel?.city || "Nigeria"}
             onOpenReader={setReaderTarget}
           />
-        </section>
+        </motion.section>
         )}
 
         {/* PILLAR 5: MUSIC, TV & LIVE RADIO */}
         {(activeDeck === "ALL" || activeDeck === "MEDIA") && (
-        <section id="sec-media" data-section="media-hub" className="scroll-mt-6 space-y-4 min-w-0">
+        <motion.section
+          id="sec-media"
+          data-section="media-hub"
+          initial={{ opacity: 0, y: 18, scale: 0.985 }}
+          whileInView={{ opacity: 1, y: 0, scale: 1 }}
+          viewport={{ once: false, amount: 0.05 }}
+          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          className="scroll-mt-6 space-y-4 min-w-0"
+        >
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
             <div className="min-w-0 lg:col-span-6">
               <GenZMusicSection
@@ -1505,26 +1828,25 @@ export function NaijaPulseDashboard({
             </div>
           </div>
           <GenZSportsSection onOpenReader={setReaderTarget} />
-        </section>
+        </motion.section>
         )}
 
         {/* PILLAR 7: SOS & EMERGENCY SERVICES */}
         {(activeDeck === "ALL" || activeDeck === "SOS") && (
-        <section id="sec-sos" data-section="emergency" className="scroll-mt-6 space-y-4 min-w-0">
+        <motion.section
+          id="sec-sos"
+          data-section="emergency"
+          initial={{ opacity: 0, y: 18, scale: 0.985 }}
+          whileInView={{ opacity: 1, y: 0, scale: 1 }}
+          viewport={{ once: false, amount: 0.05 }}
+          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          className="scroll-mt-6 space-y-4 min-w-0"
+        >
           <EmergencyNumbersTopBar />
-          <EmergencyAndMemoryHub
-            activeState={locationIntel?.state || ""}
-            activeCity={locationIntel?.town || locationIntel?.city || ""}
-            tempC={locationIntel?.weather?.temperatureC}
-            aqi={locationIntel?.airQuality?.usAqi}
-            usdNgn={liveSnap.fx.usdNgn}
-            localNewsCount={locationIntel?.localNews?.length ?? 0}
-            username={headerUser?.username}
-            onSelectLocation={(st) => void fetchLocationIntel({ state: st }, `STATE: ${st.toUpperCase()}`, true)}
-            onOpenReader={setReaderTarget}
-          />
-        </section>
+        </motion.section>
         )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       <CommandPalette />

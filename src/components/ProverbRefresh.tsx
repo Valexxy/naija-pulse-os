@@ -117,11 +117,7 @@ export function ProverbRefresh({ onRefresh }: { onRefresh?: () => void } = {}) {
     : [];
 
   return (
-    <Collapsible.Root
-      open={!collapsedSection}
-      onOpenChange={(open) => setCollapsedSection(!open)}
-      className="bento-card rounded-2xl border-white/10 p-4"
-    >
+    <section className="bento-card rounded-2xl border-white/10 p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 font-sans text-xs font-semibold tracking-tight text-white">
           <Sparkle weight="duotone" className="h-4 w-4 text-amber-400" />
@@ -147,19 +143,19 @@ export function ProverbRefresh({ onRefresh }: { onRefresh?: () => void } = {}) {
             <ArrowsClockwise weight="bold" className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             New Drop
           </button>
-          <Collapsible.Trigger asChild>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 font-sans text-[11px] font-medium text-zinc-300 hover:bg-white/10 hover:text-white transition"
-            >
-              {collapsedSection ? <CaretDown weight="bold" className="h-3.5 w-3.5" /> : <CaretUp weight="bold" className="h-3.5 w-3.5" />}
-              {collapsedSection ? "Open" : "Hide"}
-            </button>
-          </Collapsible.Trigger>
+          <button
+            type="button"
+            onClick={() => setCollapsedSection((c) => !c)}
+            className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-2.5 py-1 font-sans text-[11px] font-medium text-zinc-300 hover:bg-white/10 hover:text-white transition"
+          >
+            {collapsedSection ? <CaretDown weight="bold" className="h-3.5 w-3.5" /> : <CaretUp weight="bold" className="h-3.5 w-3.5" />}
+            {collapsedSection ? "Open" : "Hide"}
+          </button>
         </div>
       </div>
 
-      <Collapsible.Content>
+      {!collapsedSection && (
+      <div>
         {loading && !data ? (
           <p className="font-sans text-xs text-zinc-400 animate-pulse">Loading local wisdom &amp; gist...</p>
         ) : (
@@ -253,7 +249,8 @@ export function ProverbRefresh({ onRefresh }: { onRefresh?: () => void } = {}) {
             </motion.div>
           </AnimatePresence>
         )}
-      </Collapsible.Content>
-    </Collapsible.Root>
+      </div>
+      )}
+    </section>
   );
 }
