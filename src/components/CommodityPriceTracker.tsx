@@ -613,8 +613,64 @@ function CommodityPricesTable({
   });
 
   return (
-    <div className="space-y-2">
-      <div className="overflow-x-auto rounded-2xl border border-white/10 bg-zinc-950/75">
+    <div className="space-y-2 min-w-0">
+      {/* Mobile-first compact cards (< sm) so all columns fit cleanly on narrow phones */}
+      <div className="space-y-2 sm:hidden">
+        {prices.map((p) => {
+          const isSel = selectedId === p.id;
+          const priceLabel =
+            p.minPriceNgn && p.maxPriceNgn
+              ? `₦${p.minPriceNgn.toLocaleString()}–₦${p.maxPriceNgn.toLocaleString()}`
+              : `${getCurrencySymbol(p.commodity)}${p.priceNgn.toLocaleString()}`;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => onSelect(p)}
+              className={`w-full text-left rounded-xl border p-2.5 transition ${
+                isSel
+                  ? "border-emerald-400/50 bg-emerald-500/10"
+                  : "border-white/10 bg-zinc-950/75 hover:bg-white/5"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-sans text-xs font-semibold text-white break-words">
+                    {p.commodity}
+                  </div>
+                  <div className="mt-0.5 font-sans text-[11px] text-zinc-400 break-words">
+                    {p.market} · {p.state}
+                  </div>
+                </div>
+                <div className="shrink-0 text-right space-y-0.5">
+                  <div className="font-mono text-xs font-bold text-emerald-300 tabular-nums">
+                    {priceLabel}
+                  </div>
+                  <div className="flex items-center justify-end gap-1.5 font-mono text-[9px] text-zinc-300">
+                    {typeof p.confidencePct === "number" && (
+                      <span
+                        className={`rounded px-1 py-0.5 font-bold ${
+                          p.consensusStatus === "VERIFIED_CONSENSUS"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "bg-cyan-500/15 text-cyan-200"
+                        }`}
+                      >
+                        ✓ {p.confidencePct}% · {p.sourcesCompared?.length ?? 1} SRC
+                      </span>
+                    )}
+                    {p.distanceKm != null && (
+                      <span className="text-zinc-400 tabular-nums">{p.distanceKm} km</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Desktop / Tablet sortable table (sm+) */}
+      <div className="hidden sm:block overflow-x-auto rounded-2xl border border-white/10 bg-zinc-950/75">
         <table className="w-full text-left border-collapse">
           <thead>
             {table.getHeaderGroups().map((hg) => (

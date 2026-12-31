@@ -123,9 +123,6 @@ export function EmergencyNumbersTopBar() {
           <div>
             <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs font-extrabold uppercase tracking-wider text-rose-200">
               <span>🚨 SOS &amp; EMERGENCY LINES · {activeState.toUpperCase()}</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 px-2 py-0.5 text-[10px] text-cyan-200">
-                <Sparkles className="h-3 w-3" /> {aiEngine}
-              </span>
             </div>
             <p className="text-xs text-slate-300">{aiNote}</p>
           </div>

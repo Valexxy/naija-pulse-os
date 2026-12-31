@@ -18,6 +18,7 @@ import {
 } from "@phosphor-icons/react";
 import { NIGERIA_37_STATES } from "@/lib/nigeria-states";
 import { fuzzySearchItems, type SearchableItem } from "@/lib/fuzzy-search";
+import { pulseBus } from "@/lib/pulse-event-bus";
 
 interface CommandPaletteProps {
   onSelectState?: (stateName: string, lat: number, lng: number) => void;
@@ -28,16 +29,13 @@ interface CommandPaletteProps {
 
 const RECENT_FN_KEY = "np_recent_functions_v1";
 
-const APP_FUNCTIONS: Array<{ id: string; title: string; subtitle: string; selector: string }> = [
-  { id: "fn-pa", title: "AI Digital Twin & Smart Planner", subtitle: "Voice PA, memories & drag-drop tasks", selector: "#sec-pa" },
-  { id: "fn-map", title: "3D Nigeria Map & Live Traffic", subtitle: "Vector streets, buildings, flights & ships", selector: "#sec-globe" },
-  { id: "fn-music", title: "Music & 40,000+ Live FM Radio", subtitle: "Regional NG releases & global streams", selector: "#sec-media" },
-  { id: "fn-gists", title: "Hottest Gists, Glow-Up & Cobalt Saver", subtitle: "Town events, fit check & clip downloader", selector: "#sec-gists" },
-  { id: "fn-arena", title: "XP Arena, Trivia & Leaderboard", subtitle: "Coordinate games & scouts ranking", selector: "#sec-arena" },
-  { id: "fn-news", title: "Online Scouts & News Radar", subtitle: "Member device feeds, 1:1 DM & Ground Truth", selector: "#sec-news" },
-  { id: "fn-market", title: "Commodity Market Prices", subtitle: "Sortable food, fuel & FX prices", selector: "#sec-market-places" },
-  { id: "fn-places", title: "Prominent Places & Wisdom", subtitle: "Local landmarks, proverbs & spotlight", selector: "#sec-local" },
-  { id: "fn-sos", title: "24/7 SOS & Emergency Lines", subtitle: "Toll-free 112, police & FRSC", selector: "#sec-sos" },
+const APP_FUNCTIONS: Array<{ id: string; title: string; subtitle: string; selector: string; deck: string }> = [
+  { id: "fn-pa", title: "Ask AI Research & Smart Planner", subtitle: "Members-only AI research, portraits & planner", selector: "#sec-pa", deck: "PA" },
+  { id: "fn-local", title: "Sentinel Radar, City Encyclopedia & Ground Truth", subtitle: "Live weather, AQI, Gov, Companies & street pulse", selector: "#sec-local", deck: "LOCAL" },
+  { id: "fn-news", title: "News Watch Radar & 1-Year Archive", subtitle: "Verified Nigerian/global news & sector feeds", selector: "#sec-news", deck: "NEWS" },
+  { id: "fn-market", title: "Money, Commodity Prices & Remote Jobs", subtitle: "Live FX, market prices, service centres & jobs", selector: "#sec-market", deck: "MARKET" },
+  { id: "fn-music", title: "Music, 2,350+ Radio, Live TV & Sports", subtitle: "Afrobeats, live FM/TV & AuraScore match hub", selector: "#sec-media", deck: "MEDIA" },
+  { id: "fn-sos", title: "24/7 SOS & Emergency Lines", subtitle: "Toll-free 112, police, FRSC & state hotlines", selector: "#sec-sos", deck: "SOS" },
 ];
 
 const QUICK_STATIONS = [
@@ -98,12 +96,16 @@ export function CommandPalette({
     });
   };
 
-  const jumpToSection = (fnId: string, selector: string) => {
+  const jumpToSection = (fnId: string, selector: string, deck?: string) => {
     rememberFunction(fnId);
     setOpen(false);
-    setTimeout(() => {
-      document.querySelector(selector)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 60);
+    if (deck) {
+      pulseBus.emit("deck:switch", { deck, selector });
+    } else {
+      setTimeout(() => {
+        document.querySelector(selector)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 90);
+    }
   };
 
   const allItems = useMemo<SearchableItem[]>(() => {
@@ -113,7 +115,7 @@ export function CommandPalette({
       subtitle: f.subtitle,
       category: "function",
       location: "App Workspace",
-      meta: { selector: f.selector },
+      meta: { selector: f.selector, deck: f.deck },
     }));
 
     const stateItems: SearchableItem[] = NIGERIA_37_STATES.map((s) => ({
@@ -188,7 +190,7 @@ export function CommandPalette({
                 {recentFunctions.map((fn) => (
                   <Command.Item
                     key={`rec-${fn.id}`}
-                    onSelect={() => jumpToSection(fn.id, fn.selector)}
+                    onSelect={() => jumpToSection(fn.id, fn.selector, fn.deck)}
                     className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-xs text-zinc-100 hover:bg-white/10 transition"
                   >
                     <span className="flex items-center gap-2">
@@ -205,25 +207,23 @@ export function CommandPalette({
               <Command.Group heading="Quick Actions" className="text-[11px] font-medium text-zinc-400 px-2 py-1">
                 <Command.Item
                   onSelect={() => {
-                    rememberFunction("fn-map");
                     onCheckTraffic?.();
-                    setOpen(false);
+                    jumpToSection("fn-local", "#sec-local", "LOCAL");
                   }}
                   className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-200 hover:bg-white/10 transition"
                 >
                   <NavigationArrow weight="duotone" className="h-4 w-4 text-emerald-400" />
-                  <span>Check Live Traffic &amp; Bypass Routes</span>
+                  <span>Check Live Traffic &amp; Local Radar</span>
                 </Command.Item>
                 <Command.Item
                   onSelect={() => {
-                    rememberFunction("fn-pa");
                     onRunPaCommand?.("Give me a smart Nigerian live briefing right now");
-                    setOpen(false);
+                    jumpToSection("fn-pa", "#sec-pa", "PA");
                   }}
                   className="flex cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-zinc-200 hover:bg-white/10 transition"
                 >
                   <Sparkle weight="duotone" className="h-4 w-4 text-sky-400" />
-                  <span>Ask AI Digital Twin for Live Area Brief</span>
+                  <span>Ask AI for Live Area Brief</span>
                 </Command.Item>
               </Command.Group>
             )}
@@ -248,15 +248,17 @@ export function CommandPalette({
                     key={item.id}
                     onSelect={() => {
                       if (item.category === "function" && item.meta?.selector) {
-                        jumpToSection(item.id, String(item.meta.selector));
+                        jumpToSection(item.id, String(item.meta.selector), item.meta.deck ? String(item.meta.deck) : undefined);
                       } else if (item.category === "state" && item.meta) {
                         onSelectState?.(String(item.meta.name), Number(item.meta.lat), Number(item.meta.lng));
+                        pulseBus.emit("state:select", { state: String(item.meta.name), lat: Number(item.meta.lat), lng: Number(item.meta.lng) });
+                        jumpToSection("fn-local", "#sec-local", "LOCAL");
                       } else if (item.category === "radio") {
                         onPlayRadio?.(item.title);
+                        jumpToSection("fn-music", "#sec-media", "MEDIA");
                       } else if (item.category === "emergency") {
-                        jumpToSection("fn-sos", "#sec-sos");
+                        jumpToSection("fn-sos", "#sec-sos", "SOS");
                       }
-                      setOpen(false);
                     }}
                     className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-xs text-zinc-200 hover:bg-white/10 transition"
                   >
@@ -277,9 +279,8 @@ export function CommandPalette({
             {query.trim() && (
               <Command.Item
                 onSelect={() => {
-                  rememberFunction("fn-pa");
                   onRunPaCommand?.(query.trim());
-                  setOpen(false);
+                  jumpToSection("fn-pa", "#sec-pa", "PA");
                 }}
                 className="mt-1 flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-emerald-300 hover:bg-white/10"
               >
