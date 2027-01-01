@@ -949,9 +949,9 @@ export function GenZSportsSection({
             </div>
           )}
 
-          {/* Timeline + League Filter Pills */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex flex-wrap gap-1 pb-0.5 font-sans text-[11px] font-medium">
+          {/* Timeline + League Filter Pills (Single Compact Scroll Row) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+            <div className="flex flex-nowrap overflow-x-auto no-scrollbar gap-1 pb-0.5 font-sans text-[11px] font-medium">
               {LEAGUE_TABS.map((l) => (
                 <button
                   key={l}
@@ -991,10 +991,10 @@ export function GenZSportsSection({
             </div>
           </div>
 
-          {/* Match Grid (4 compact tiles by default, collapsible) */}
+          {/* Match Grid (2 compact tiles by default, expandable) */}
           <div
-            className={`grid max-h-[360px] gap-2 overflow-y-auto pr-1 ${
-              matches.length === 1 ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"
+            className={`grid max-h-[260px] gap-2 overflow-y-auto pr-1 ${
+              matches.length === 1 ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
             }`}
           >
             {matches.length === 0 && (
@@ -1013,7 +1013,7 @@ export function GenZSportsSection({
                 or check <span className="text-cyan-300">TABLES</span>.
               </div>
             )}
-            {(showAllMatches ? matches : matches.slice(0, 4)).map((m) => {
+            {(showAllMatches ? matches : matches.slice(0, 2)).map((m) => {
               const isLive = m.state === "in";
               const isPinned = spotlight?.id === m.id;
               const isWatched = watchedIds.includes(m.id);
@@ -1111,20 +1111,17 @@ export function GenZSportsSection({
                       )}
                       <div className="bg-violet-400" style={{ width: `${m.ai.awayWinProb}%` }} />
                     </div>
-                    <div
-                      className="mt-1.5 flex items-center justify-between font-mono text-[8px]"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <span className="text-slate-500">
-                        {isPinned ? "PINNED TOP" : "CLICK TO PIN"}
+                    <div className="flex items-center justify-between font-mono text-[8px] pt-0.5">
+                      <span className={isPinned ? "text-amber-300 font-bold" : "text-slate-500"}>
+                        {isPinned ? "★ PINNED" : "TAP TO VIEW"}
                       </span>
-                      <div className="flex gap-1">
+                      <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
                         {(["H", "D", "A"] as const).map((opt) => (
                           <button
                             key={opt}
                             type="button"
                             onClick={() => setVotes((v) => ({ ...v, [m.id]: opt }))}
-                            className={`rounded px-1.5 py-0.5 font-bold ${
+                            className={`rounded px-1.5 py-0.2 font-bold ${
                               voted === opt
                                 ? "bg-emerald-500 text-slate-950"
                                 : "bg-slate-900 text-slate-300 hover:bg-slate-800"
@@ -1140,14 +1137,14 @@ export function GenZSportsSection({
               );
             })}
           </div>
-          {matches.length > 4 && (
+          {matches.length > 2 && (
             <button
               type="button"
               onClick={() => setShowAllMatches((s) => !s)}
-              className="w-full rounded-xl border border-slate-800 bg-slate-950/90 py-1.5 font-mono text-[10px] font-bold text-amber-300 transition hover:border-amber-400/50"
+              className="w-full rounded-xl border border-slate-800 bg-slate-950/90 py-1 font-mono text-[10px] font-bold text-amber-300 transition hover:border-amber-400/50"
             >
               {showAllMatches
-                ? "COLLAPSE TO TOP 4 MATCHES ▲"
+                ? "COLLAPSE TO TOP 2 ▲"
                 : `SHOW ALL ${matches.length} MATCHES ▼`}
             </button>
           )}

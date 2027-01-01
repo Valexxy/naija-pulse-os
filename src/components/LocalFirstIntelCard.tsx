@@ -24,6 +24,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NIGERIA_37_STATES } from "@/lib/nigeria-states";
 import { VisitorGuideCard } from "@/components/VisitorGuideCard";
+import { SatelliteAndTrafficCard } from "@/components/SatelliteAndTrafficCard";
 import { LangMode } from "@/lib/types";
 import { ReaderTarget } from "./InAppReaderModal";
 import { ReceiptShareButton } from "./ReceiptShareButton";
@@ -37,6 +38,7 @@ export interface LocationIntelData {
   lng: number;
   displayName: string;
   pinpoint?: string;
+  adjoiningLocations?: string[];
   street: string;
   neighbourhood: string;
   town?: string;
@@ -1014,6 +1016,110 @@ export function LocalFirstIntelCard({
                     );
                   })()}
                 </div>
+                {/* Closest Airports & Parks Full Details */}
+                {intel.nationwideIntel?.nearestAirport && (() => {
+                  const ap = intel.nationwideIntel.nearestAirport;
+                  const nearbyParks = [
+                    ...(ruralTruth.infrastructure12km?.nearest ?? [])
+                      .filter((b) => b.kind === "Park / Transit")
+                      .map((b) => ({
+                        name: b.name,
+                        kind: "Motor Park / Transit",
+                        address: b.address || `${intel.town || intel.city}, ${intel.state}`,
+                        distKm: b.distKm,
+                        lat: b.lat,
+                        lng: b.lng,
+                      })),
+                    ...(intel.nearbyPlaces ?? [])
+                      .filter((p) => /park|garden|square|recreation|zoo|resort|plaza/i.test(p.title))
+                      .map((p) => ({
+                        name: p.title,
+                        kind: "Park / Public Space",
+                        address: `${intel.town || intel.city}, ${intel.state}`,
+                        distKm: Math.round((p.distM / 1000) * 10) / 10,
+                        lat: undefined as number | undefined,
+                        lng: undefined as number | undefined,
+                      })),
+                  ].slice(0, 4);
+                  return (
+                    <div className="rounded-xl border border-cyan-500/25 bg-slate-950/75 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-bold uppercase text-cyan-300">
+                          ✈️ CLOSEST AIRPORT &amp; PARKS
+                        </span>
+                        <span className="font-mono text-[10px] text-emerald-300 font-bold">
+                          {ap.code} · {ap.distKm} km away
+                        </span>
+                      </div>
+                      <div className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-sans text-xs font-extrabold text-white">
+                            ✈️ {ap.name} ({ap.code})
+                          </span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                              ap.flightRisk === "LOW VISIBILITY"
+                                ? "bg-rose-500/20 text-rose-200"
+                                : ap.flightRisk === "HAZY"
+                                  ? "bg-amber-500/20 text-amber-200"
+                                  : "bg-emerald-500/20 text-emerald-200"
+                            }`}
+                          >
+                            {ap.flightRisk}
+                            {ap.visibilityKm != null ? ` · ${ap.visibilityKm}km vis` : ""}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-slate-300">
+                          <span>Distance: {ap.distKm} km from {intel.town || intel.city}</span>
+                          <a
+                            href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${ap.name} Nigeria`)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-amber-300 hover:underline font-bold"
+                          >
+                            Airport Route ↗
+                          </a>
+                        </div>
+                      </div>
+                      {nearbyParks.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {nearbyParks.map((pk, idx) => (
+                            <div
+                              key={`${pk.name}-${idx}`}
+                              className="rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 space-y-0.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
+                                <span className="font-bold text-white">{pk.name}</span>
+                                <span className="shrink-0 text-emerald-300">{pk.distKm} km</span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 font-sans text-[10px] text-slate-300">
+                                <span>{pk.kind} · {pk.address}</span>
+                                <a
+                                  href={
+                                    pk.lat != null && pk.lng != null
+                                      ? `https://www.google.com/maps/dir/?api=1&destination=${pk.lat},${pk.lng}`
+                                      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${pk.name} ${intel.state} Nigeria`)}`
+                                  }
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="shrink-0 font-mono text-amber-300 hover:underline"
+                                >
+                                  Route ↗
+                                </a>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+                <SatelliteAndTrafficCard
+                  lat={intel.lat}
+                  lng={intel.lng}
+                  state={intel.state}
+                  town={intel.town || intel.city}
+                />
                 <VisitorGuideCard stateName={intel.state} townName={intel.town || intel.city} />
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                   <span className="font-mono text-[10px] text-slate-400">

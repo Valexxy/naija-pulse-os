@@ -145,7 +145,7 @@ export function GenZEntertainmentHub({
             <Clapperboard className="h-4 w-4 text-amber-400" />
             NOLLYWOOD · HOLLYWOOD · BOLLYWOOD · CHINESE &amp; THRILLERS
             <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-500/20 px-2 py-0.5 text-[9px] text-fuchsia-200">
-              <Sparkles className="h-2.5 w-2.5" /> 2025–2026 FRESH DROPS &amp; UPCOMING
+              <Sparkles className="h-2.5 w-2.5" /> {new Date().getFullYear()} FRESH DROPS &amp; UPCOMING
             </span>
           </div>
           <p className="text-[11px] text-slate-400">
@@ -167,7 +167,7 @@ export function GenZEntertainmentHub({
 
           <div className="flex flex-wrap rounded-xl border border-slate-800 bg-slate-950 p-1 font-mono text-[10px]">
             {[
-              { id: "all", label: "ALL DEC 2026+" },
+              { id: "all", label: `ALL ${new Date().getFullYear()}+` },
               { id: "full", label: "🎬 FULL MOVIES" },
               { id: "nigerian", label: "🇳🇬 NIGERIAN" },
               { id: "hollywood", label: "🎬 HOLLYWOOD" },
