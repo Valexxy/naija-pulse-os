@@ -181,7 +181,10 @@ export async function GET(req: NextRequest) {
     lng = 3.3792;
   }
 
-  const [revRes, photonRevRes, bdcRevRes, weatherRes, aqiRes, wikiRes, overpassRes] = await Promise.allSettled([
+  const googleGeoKey = process.env.GOOGLE_MAPS_API_KEY || process.env.GOOGLE_PLACES_API_KEY || "";
+  const geoapifyKey = process.env.GEOAPIFY_API_KEY || "";
+
+  const [revRes, photonRevRes, bdcRevRes, weatherRes, aqiRes, wikiRes, overpassRes, googleRevRes, geoapifyRevRes, nom16Res, nom14Res] = await Promise.allSettled([
     fetch(
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
       {
@@ -214,6 +217,32 @@ export async function GET(req: NextRequest) {
         `[out:json][timeout:4];(node(around:450,${lat},${lng})["name"];way(around:450,${lat},${lng})["highway"]["name"];way(around:450,${lat},${lng})["building"]["name"];);out center 12;`
       )}`,
       { signal: AbortSignal.timeout(4200) }
+    ),
+    googleGeoKey
+      ? fetch(
+          `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${encodeURIComponent(googleGeoKey)}`,
+          { signal: AbortSignal.timeout(7000) }
+        )
+      : Promise.resolve(null),
+    geoapifyKey
+      ? fetch(
+          `https://api.geoapify.com/v1/geocode/reverse?lat=${lat}&lon=${lng}&apiKey=${encodeURIComponent(geoapifyKey)}`,
+          { signal: AbortSignal.timeout(7000) }
+        )
+      : Promise.resolve(null),
+    fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`,
+      {
+        signal: AbortSignal.timeout(4500),
+        headers: { "User-Agent": "NaijaPulseOS/3.0 (opensource)" },
+      }
+    ),
+    fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=14&addressdetails=1`,
+      {
+        signal: AbortSignal.timeout(4500),
+        headers: { "User-Agent": "NaijaPulseOS/3.0 (opensource)" },
+      }
     ),
   ]);
 
@@ -462,6 +491,188 @@ export async function GET(req: NextRequest) {
       )?.name;
       if (!lga && bdcLga) {
         lga = bdcLga.replace(/\s+Local Government Area$/i, "");
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Google Maps Geocoding API (highest street-level accuracy when GOOGLE_MAPS_API_KEY / GOOGLE_PLACES_API_KEY is configured)
+  if (googleRevRes.status === "fulfilled" && googleRevRes.value && googleRevRes.value.ok) {
+    try {
+      const gJson = (await googleRevRes.value.json()) as {
+        status?: string;
+        results?: Array<{
+          formatted_address?: string;
+          address_components?: Array<{ long_name: string; types: string[] }>;
+        }>;
+      };
+      const top = gJson.status === "OK" ? gJson.results?.[0] : undefined;
+      if (top?.address_components) {
+        const getComp = (type: string) =>
+          top.address_components?.find((c) => c.types.includes(type))?.long_name || "";
+        const gNum = getComp("street_number");
+        const gRoute = getComp("route");
+        const gSub = getComp("sublocality_level_1") || getComp("sublocality") || getComp("neighborhood");
+        const gLoc = getComp("locality");
+        const gLga = getComp("administrative_area_level_2");
+        const gState = getComp("administrative_area_level_1").replace(/\s+State$/i, "");
+        if (gRoute) street = [gNum, gRoute].filter(Boolean).join(" ");
+        if (gSub) neighbourhood = gSub;
+        if (gLoc) town = gLoc;
+        if (gLga) lga = gLga;
+        if (gState && !state) state = gState;
+        if (top.formatted_address) displayName = top.formatted_address;
+        if (street || neighbourhood) {
+          pinpoint = [street, neighbourhood || town].filter(Boolean).join(" · ");
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Geoapify Commercial Reverse Geocoding (active via GEOAPIFY_API_KEY — resolves Nigerian highways & LGAs like A232 / Onitsha South)
+  if (geoapifyRevRes.status === "fulfilled" && geoapifyRevRes.value && geoapifyRevRes.value.ok) {
+    try {
+      const gaJson = (await geoapifyRevRes.value.json()) as {
+        features?: Array<{
+          properties?: {
+            street?: string;
+            housenumber?: string;
+            suburb?: string;
+            district?: string;
+            city?: string;
+            county?: string;
+            state?: string;
+            formatted?: string;
+          };
+        }>;
+      };
+      const gp = gaJson.features?.[0]?.properties;
+      if (gp) {
+        const gaStreet = [gp.housenumber, gp.street].filter(Boolean).join(" ").trim();
+        if (!street && gaStreet) street = gaStreet;
+        if (!neighbourhood && (gp.suburb || gp.district)) {
+          neighbourhood = gp.suburb || gp.district || "";
+        }
+        if (gp.county && (!lga || lga.toLowerCase() === town.toLowerCase())) {
+          lga = gp.county.replace(/\s+Local Government Area$/i, "");
+        }
+        if (!town && (gp.suburb || gp.city)) {
+          town = gp.suburb || gp.city || "";
+        }
+        if (!state && gp.state) {
+          state = gp.state.replace(/\s+State$/i, "");
+        }
+        if (street && (!pinpoint || pinpoint === town)) {
+          pinpoint = [street, neighbourhood || town || lga].filter(Boolean).join(" · ");
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Nominatim zoom=14 + zoom=16 town/suburb precision (prevents BigDataCloud LGA-wide names like "Atani" from masking "Okpoko")
+  if (nom14Res.status === "fulfilled" && nom14Res.value && nom14Res.value.ok) {
+    try {
+      const n14 = (await nom14Res.value.json()) as { address?: Record<string, string> };
+      const a14 = n14.address ?? {};
+      const exactTown = a14.suburb || a14.town || a14.village || a14.city_district || "";
+      if (exactTown) {
+        town = exactTown;
+        if (!neighbourhood) neighbourhood = exactTown;
+        if (!pinpoint || /atani|fegge/i.test(pinpoint)) {
+          pinpoint = [street, exactTown].filter(Boolean).join(" · ") || exactTown;
+        }
+      }
+      if (a14.county) {
+        lga = a14.county;
+      }
+      if (a14.state && !state) {
+        state = a14.state.replace(/\s+State$/i, "");
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (nom16Res.status === "fulfilled" && nom16Res.value && nom16Res.value.ok) {
+    try {
+      const n16 = (await nom16Res.value.json()) as {
+        address?: Record<string, string>;
+      };
+      const a16 = n16.address ?? {};
+      const zoneName =
+        a16.residential ||
+        a16.neighbourhood ||
+        a16.quarter ||
+        a16.commercial ||
+        "";
+      const subName = a16.suburb || a16.town || a16.village || "";
+      if (!neighbourhood && (zoneName || subName)) {
+        neighbourhood = [zoneName, subName].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join(", ");
+      }
+      if (a16.county && (!lga || lga.toLowerCase() === town.toLowerCase())) {
+        lga = a16.county;
+      }
+      if (zoneName && (!pinpoint || pinpoint === town)) {
+        pinpoint = [zoneName, town || subName].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join(" · ");
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // OSRM nearest-road fallback when Nominatim/Photon leave street blank (fast <300ms vs Overpass)
+  if (!street && Number.isFinite(lat) && Number.isFinite(lng)) {
+    try {
+      const osrmRes = await fetch(
+        `https://router.project-osrm.org/nearest/v1/driving/${lng},${lat}?number=8`,
+        { signal: AbortSignal.timeout(2500) }
+      );
+      let namedRoad: { name?: string; distance?: number } | undefined;
+      if (osrmRes.ok) {
+        const osrmJson = (await osrmRes.json()) as {
+          waypoints?: Array<{ name?: string; distance?: number }>;
+        };
+        namedRoad = (osrmJson.waypoints ?? []).find((w) => w.name && w.name.trim().length > 1);
+      }
+      // If immediate residential lanes are unnamed in OSM, probe ~450m cardinal offsets for nearest named arterial road
+      if (!namedRoad) {
+        const offsets = [
+          [lat + 0.004, lng],
+          [lat - 0.004, lng],
+          [lat, lng + 0.004],
+          [lat, lng - 0.004],
+        ];
+        const probes = await Promise.allSettled(
+          offsets.map(([pLat, pLng]) =>
+            fetch(`https://router.project-osrm.org/nearest/v1/driving/${pLng},${pLat}?number=3`, {
+              signal: AbortSignal.timeout(2000),
+            }).then((r) => (r.ok ? r.json() : null))
+          )
+        );
+        for (const p of probes) {
+          if (p.status !== "fulfilled" || !p.value) continue;
+          const hit = ((p.value as { waypoints?: Array<{ name?: string; distance?: number }> }).waypoints ?? []).find(
+            (w) => w.name && w.name.trim().length > 1
+          );
+          if (hit) {
+            namedRoad = { name: hit.name, distance: 450 };
+            break;
+          }
+        }
+      }
+      if (namedRoad?.name) {
+        const distLabel = typeof namedRoad.distance === "number" && namedRoad.distance > 120
+          ? `Off ${namedRoad.name} (~${Math.round(namedRoad.distance)}m)`
+          : namedRoad.name;
+        street = distLabel;
+        if (!pinpoint || pinpoint === town) {
+          pinpoint = [distLabel, neighbourhood || town].filter(Boolean).join(" · ");
+        }
       }
     } catch {
       // ignore
@@ -827,11 +1038,51 @@ export async function GET(req: NextRequest) {
   const peakRainProb = rainRadar.reduce((m, r) => Math.max(m, r.prob), 0);
   const postHarvestAdvisory = buildPostHarvestAdvisory(humidity, temperatureC, peakRainProb);
 
+  // Discover all adjoining suburbs, corridors & landmarks (~2km around coordinate)
+  const adjoiningLocations: string[] = [];
+  const adjSeen = new Set<string>([(town || city || "").toLowerCase()]);
+  const pushAdj = (label?: string) => {
+    const clean = (label || "").replace(/\s*\(Road\)\s*$/i, "").trim();
+    if (!clean || clean.length < 2) return;
+    const key = clean.toLowerCase();
+    if (adjSeen.has(key)) return;
+    adjSeen.add(key);
+    adjoiningLocations.push(clean);
+  };
+  if (street) pushAdj(street);
+  if (lga) pushAdj(lga);
+  try {
+    const cardinals = [
+      [lat + 0.018, lng],
+      [lat - 0.018, lng],
+      [lat, lng + 0.018],
+      [lat, lng - 0.018],
+    ];
+    const adjRes = await Promise.allSettled(
+      cardinals.map(([aLat, aLng]) =>
+        fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${aLat}&lon=${aLng}&zoom=14&addressdetails=1`,
+          { signal: AbortSignal.timeout(2500), headers: { "User-Agent": "NaijaPulseOS/3.0 (opensource)" } }
+        ).then((r) => (r.ok ? r.json() : null))
+      )
+    );
+    for (const r of adjRes) {
+      if (r.status !== "fulfilled" || !r.value) continue;
+      const addr = (r.value as { address?: Record<string, string> }).address ?? {};
+      pushAdj(addr.suburb || addr.town || addr.village || addr.city_district);
+      pushAdj(addr.neighbourhood || addr.quarter);
+    }
+  } catch {
+    // ignore
+  }
+  for (const np of nearbyPlaces) pushAdj(np.title);
+
   return NextResponse.json({
     lat,
     lng,
     displayName,
     pinpoint: pinpoint || street || neighbourhood || `${lat.toFixed(6)}°, ${lng.toFixed(6)}°`,
+    adjoiningLocations: adjoiningLocations.slice(0, 10),
     street,
     neighbourhood,
     town: town || city,

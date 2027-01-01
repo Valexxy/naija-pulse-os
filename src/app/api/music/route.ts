@@ -156,8 +156,9 @@ async function fetchLiveMusicBlogDrops(
       const block = m[1];
       const rawTitle = (block.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/)?.[1] ||
         block.match(/<title>(.*?)<\/title>/)?.[1] || "")
+        .replace(/&amp;/gi, "&")
         .replace(/\s+-\s+(Tunesloaded|Val9ja|NotJustOk|Naijaloaded|TooXclusive|Google News).*$/i, "")
-        .replace(/\[Music\]|\(MP3\)|Download/gi, "")
+        .replace(/\[Music\]|\(MP3\s*\)|Download/gi, "")
         .trim();
       const link = block.match(/<link>(.*?)<\/link>/)?.[1] || "";
       const pubDate = block.match(/<pubDate>(.*?)<\/pubDate>/)?.[1] || "";
@@ -166,7 +167,9 @@ async function fetchLiveMusicBlogDrops(
       const isToday = !Number.isNaN(pubMs) && nowMs - pubMs <= 36 * 3600_000;
       const parts = rawTitle.split(/\s+[–—-]\s+/);
       const artist = parts.length > 1 ? parts[0].trim() : countryName;
-      const title = parts.length > 1 ? parts.slice(1).join(" - ").trim() : rawTitle;
+      const title = (parts.length > 1 ? parts.slice(1).join(" - ") : rawTitle)
+        .replace(/\(Mp3\s*\)|\[Mp3\s*\]|\(Official.*?\)/gi, "")
+        .trim();
       out.push({
         q: `${artist} ${title}`.replace(/\(.*?\)/g, "").trim(),
         title,
@@ -344,20 +347,24 @@ export async function GET(req: NextRequest) {
 
   const pushFreshDrop = (
     item: FreshDeezerTrack,
-    spec: { title: string; artist: string; link?: string; pubDate?: string; isToday?: boolean }
+    spec: { title: string; artist: string; link?: string; pubDate?: string; isToday?: boolean },
+    verifiedReleaseDate?: string
   ) => {
     if (!item?.id || !item.preview || seenIds.has(`fresh-${item.id}`)) return;
     seenIds.add(`fresh-${item.id}`);
-    const rawDate = spec.pubDate || item.release_date || item.release || "";
+    // Prefer verified storefront release_date over blog repost pubDate; NEVER stamp TODAY from blog repost alone
+    const hasVerifiedDate = Boolean(verifiedReleaseDate || item.release_date || item.release);
+    const rawDate = verifiedReleaseDate || item.release_date || item.release || spec.pubDate || "";
     const ts = Date.parse(rawDate);
     const d = Number.isNaN(ts) ? null : new Date(ts);
-    const isActuallyToday = d ? Date.now() - d.getTime() < 36 * 3600 * 1000 : false;
+    const ageMs = d ? Date.now() - d.getTime() : Infinity;
+    const isActuallyToday = hasVerifiedDate && d ? ageMs >= -86_400_000 && ageMs < 36 * 3600 * 1000 : false;
     const dateLabel = isActuallyToday
       ? `🔥 TODAY · ${d!.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
       : d
         ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
         : "Featured Drop";
-    tracks.unshift({
+    tracks.push({
       id: `fresh-${item.id}`,
       title: item.title ?? spec.title,
       artist: item.artist?.name ?? spec.artist,
@@ -369,8 +376,8 @@ export async function GET(req: NextRequest) {
           ? "🔥 Released Today (NG)"
           : "🔥 Released Today"
         : isNaija
-          ? "Fresh Naija Drop"
-          : `${COUNTRY_NAME_MAP[country] || "Global"} New Drop`,
+          ? "Naija Music"
+          : `${COUNTRY_NAME_MAP[country] || "Global"} Music`,
       releaseDate: dateLabel,
       sortTs: Number.isNaN(ts) ? 0 : ts,
       link: item.link ?? spec.link ?? "https://www.deezer.com",
@@ -397,7 +404,9 @@ export async function GET(req: NextRequest) {
       ),
     ]);
 
-  // Surface verified fresh drops FIRST so NEW SONGS always leads with real new music
+  // Surface verified fresh drops FIRST — verify true storefront release_date via Deezer /track/{id} or iTunes Search
+  const matchedDrops: Array<{ exact: FreshDeezerTrack; spec: (typeof dropSpecs)[number] }> = [];
+  const unmatchedDrops: Array<{ i: number; spec: (typeof dropSpecs)[number] }> = [];
   freshDropsRes.forEach((r, i) => {
     const spec = dropSpecs[i];
     if (!spec) return;
@@ -408,34 +417,67 @@ export async function GET(req: NextRequest) {
           !/type\s*beat|instrumental|slowed|speed\s*up|aesthetic/i.test(`${t.title} ${t.artist?.name ?? ""}`)
       );
       if (exact) {
-        pushFreshDrop(exact, spec);
+        matchedDrops.push({ exact, spec });
         return;
       }
     }
-    // Keep the live new-release listing even when Deezer preview is temporarily unavailable
-    const fallbackId = `drop-${i}-${spec.title.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 12)}`;
-    if (!seenIds.has(fallbackId)) {
+    unmatchedDrops.push({ i, spec });
+  });
+
+  if (unmatchedDrops.length > 0) {
+    const itunesRes = await Promise.allSettled(
+      unmatchedDrops.map(({ spec }) =>
+        fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(`${spec.artist} ${spec.title}`)}&entity=song&limit=1`, {
+          signal: AbortSignal.timeout(2200),
+          cache: "no-store",
+        }).then((r) => (r.ok ? (r.json() as Promise<{ results?: Array<{ releaseDate?: string; previewUrl?: string; artworkUrl100?: string }> }>) : null))
+      )
+    );
+    unmatchedDrops.forEach(({ i, spec }, idx) => {
+      const fallbackId = `drop-${i}-${spec.title.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 12)}`;
+      if (seenIds.has(fallbackId)) return;
       seenIds.add(fallbackId);
+      const itHit = itunesRes[idx]?.status === "fulfilled" ? itunesRes[idx].value?.results?.[0] : undefined;
+      const itTs = itHit?.releaseDate ? Date.parse(itHit.releaseDate) : NaN;
       const specPubTs = "pubDate" in spec && typeof spec.pubDate === "string" && spec.pubDate ? Date.parse(spec.pubDate) : NaN;
-      const specDateStr = !Number.isNaN(specPubTs)
-        ? ("isToday" in spec && spec.isToday
-            ? `🔥 TODAY · ${todayFormatted}`
-            : new Date(specPubTs).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }))
+      const effectiveTs = !Number.isNaN(itTs) ? itTs : specPubTs;
+      const ageMs = !Number.isNaN(effectiveTs) ? Date.now() - effectiveTs : Infinity;
+      const isActuallyToday = !Number.isNaN(effectiveTs) && ageMs >= -86_400_000 && ageMs < 36 * 3600_000;
+      const specDateStr = !Number.isNaN(effectiveTs)
+        ? isActuallyToday
+          ? `🔥 TODAY · ${new Date(effectiveTs).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
+          : new Date(effectiveTs).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
         : todayFormatted;
       tracks.push({
         id: fallbackId,
         title: spec.title,
         artist: spec.artist,
-        cover: "",
-        previewUrl: "",
+        cover: itHit?.artworkUrl100?.replace("100x100", "300x300") || "",
+        previewUrl: itHit?.previewUrl || "",
         source: "Deezer",
-        genreTag: "isToday" in spec && spec.isToday ? "🔥 Released Today" : isNaija ? "Fresh Naija Drop" : `${COUNTRY_NAME_MAP[country] || "Global"} New Drop`,
+        genreTag: isActuallyToday ? "🔥 Released Today" : isNaija ? "Naija Music" : `${COUNTRY_NAME_MAP[country] || "Global"} New Drop`,
         releaseDate: specDateStr,
-        sortTs: !Number.isNaN(specPubTs) ? specPubTs : Date.now() - i * 1000,
+        sortTs: !Number.isNaN(effectiveTs) ? effectiveTs : Date.now() - i * 1000,
         link: ("link" in spec && typeof spec.link === "string" && spec.link) ? spec.link : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${spec.artist} ${spec.title}`)}`,
       });
-    }
-  });
+    });
+  }
+
+  if (matchedDrops.length > 0) {
+    const trackMetaRes = await Promise.allSettled(
+      matchedDrops.map(({ exact }) =>
+        fetch(`https://api.deezer.com/track/${exact.id}`, {
+          signal: AbortSignal.timeout(4000),
+          cache: "no-store",
+        }).then((r) => (r.ok ? (r.json() as Promise<{ release_date?: string }>) : null))
+      )
+    );
+    matchedDrops.forEach(({ exact, spec }, idx) => {
+      const meta = trackMetaRes[idx];
+      const verifiedRel = meta?.status === "fulfilled" ? meta.value?.release_date : undefined;
+      pushFreshDrop(exact, spec, verifiedRel);
+    });
+  }
 
   type AudiusRawTrack = {
     id: string;
@@ -753,6 +795,10 @@ export async function GET(req: NextRequest) {
 
   const playableTracks = verifiedTracks.filter((t) => t.previewUrl.startsWith("http"));
   const unplayableFresh = verifiedTracks.filter((t) => !t.previewUrl.startsWith("http"));
+  if (mode === "new") {
+    playableTracks.sort((a, b) => (b.sortTs ?? 0) - (a.sortTs ?? 0));
+    unplayableFresh.sort((a, b) => (b.sortTs ?? 0) - (a.sortTs ?? 0));
+  }
   const finalTracks = playableTracks.length > 0 ? [...playableTracks, ...unplayableFresh] : verifiedTracks;
 
   return NextResponse.json(
@@ -768,7 +814,9 @@ export async function GET(req: NextRequest) {
       fetchedAt: new Date().toISOString(),
     },
     {
-      headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" },
+      headers: {
+        "Cache-Control": mode === "new" ? "no-store" : "public, s-maxage=300, stale-while-revalidate=600",
+      },
     }
   );
 }

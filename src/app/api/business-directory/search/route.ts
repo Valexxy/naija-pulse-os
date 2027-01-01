@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import * as cheerio from "cheerio";
 import DOMPurify from "isomorphic-dompurify";
 import {
   findUserByUsername,
@@ -380,7 +381,7 @@ export async function GET(req: NextRequest) {
   const type = searchParams.get("type") || "";
   const state = (searchParams.get("state") || "").replace(/\s+state$/i, "").trim();
   const lga = searchParams.get("lga") || "";
-  const query = searchParams.get("query") || "";
+  const query = searchParams.get("query") || searchParams.get("q") || "";
   const scope = (searchParams.get("scope") || "local").toLowerCase(); // local | worldwide
   const lat = parseFloat(searchParams.get("lat") || "");
   const lng = parseFloat(searchParams.get("lng") || "");
@@ -409,7 +410,7 @@ export async function GET(req: NextRequest) {
     if (geoapifyKey) {
       try {
         const gaRes = await fetch(
-          `https://api.geoapify.com/v2/places?categories=commercial,catering,healthcare,service.financial,accommodation,service.vehicle.fuel&filter=circle:${lng},${lat},8000&bias=proximity:${lng},${lat}&limit=40&apiKey=${encodeURIComponent(geoapifyKey)}`,
+          `https://api.geoapify.com/v2/places?categories=commercial,catering,healthcare,service.financial,accommodation,service.vehicle.fuel,education,entertainment&filter=circle:${lng},${lat},15000&bias=proximity:${lng},${lat}&limit=80&apiKey=${encodeURIComponent(geoapifyKey)}`,
           { signal: AbortSignal.timeout(4500) }
         );
         if (gaRes.ok) {
@@ -533,8 +534,8 @@ export async function GET(req: NextRequest) {
       } catch {}
     }
 
-    // Tight 6km Overpass query so businesses right around the user's street are prioritized
-    const overpassQuery = `[out:json][timeout:9];(nwr["shop"](around:6000,${lat},${lng});nwr["office"](around:6000,${lat},${lng});nwr["craft"](around:6000,${lat},${lng});nwr["amenity"~"hospital|clinic|pharmacy|police|fire_station|bank|atm|fuel|marketplace|restaurant|cafe|fast_food|school|university|post_office"](around:6000,${lat},${lng});nwr["tourism"~"hotel|guest_house"](around:6000,${lat},${lng}););out center 200;`;
+    // 12km Overpass query so businesses along adjacent corridors (e.g. Owerri Rd / Onitsha from Atani) are captured
+    const overpassQuery = `[out:json][timeout:9];(nwr["shop"](around:12000,${lat},${lng});nwr["office"](around:12000,${lat},${lng});nwr["craft"](around:12000,${lat},${lng});nwr["industrial"]["name"](around:12000,${lat},${lng});nwr["club"]["name"](around:12000,${lat},${lng});nwr["amenity"~"hospital|clinic|pharmacy|police|fire_station|bank|atm|fuel|marketplace|restaurant|cafe|fast_food|school|university|post_office|community_centre"](around:12000,${lat},${lng});nwr["tourism"~"hotel|guest_house"](around:12000,${lat},${lng}););out center 250;`;
     for (const host of [
       "https://overpass-api.de/api/interpreter",
       "https://overpass.kumi.systems/api/interpreter",
@@ -617,14 +618,34 @@ export async function GET(req: NextRequest) {
       } catch {}
     }
 
-    // 1b. Coordinate-biased Photon (OpenStreetMap) discovery within ~10km for dense nearby shops/banks/food
-    if (liveBusinesses.length < 12) {
+    // 1b. Coordinate-biased Photon (OpenStreetMap) discovery across 16+ niches
+    {
       try {
-        const photonQueries = ["bank", "pharmacy", "supermarket", "restaurant", "hotel", "hospital", "fuel", "market"];
+        const photonQueries = query
+          ? [query, `${query} ${state || ""}`.trim()]
+          : [
+              "bank",
+              "pharmacy",
+              "supermarket",
+              "restaurant",
+              "eatery",
+              "hotel",
+              "hospital",
+              "fuel",
+              "market",
+              "foods",
+              "club",
+              "factory",
+              "salon",
+              "fashion",
+              "electronics",
+              "logistics",
+            ];
+        const bbox = `&bbox=${(lng - 0.16).toFixed(4)},${(lat - 0.16).toFixed(4)},${(lng + 0.16).toFixed(4)},${(lat + 0.16).toFixed(4)}`;
         const pResults = await Promise.allSettled(
           photonQueries.map((pq) =>
             fetch(
-              `https://photon.komoot.io/api/?q=${encodeURIComponent(pq)}&lat=${lat}&lon=${lng}&limit=6`,
+              `https://photon.komoot.io/api/?q=${encodeURIComponent(pq)}&lat=${lat}&lon=${lng}${bbox}&limit=6`,
               { signal: AbortSignal.timeout(3500) }
             ).then((r) => (r.ok ? r.json() : null))
           )
@@ -641,8 +662,9 @@ export async function GET(req: NextRequest) {
             if (!pName || !coords || seenP.has(pName.toLowerCase())) continue;
             const bLng = coords[0];
             const bLat = coords[1];
+            if (bLat < 4.0 || bLat > 14.0 || bLng < 2.5 || bLng > 15.0) continue;
             const dKm = distKm(lat, lng, bLat, bLng);
-            if (dKm > 15) continue;
+            if (dKm > (query ? 30 : 15)) continue;
             seenP.add(pName.toLowerCase());
             const val = feat.properties?.osm_value || "business";
             const mappedType: BusinessDirectoryEntry["type"] =
@@ -682,9 +704,70 @@ export async function GET(req: NextRequest) {
         }
       } catch {}
     }
+    // 1c. Live Nigerian Web Directory Extraction (BusinessList.com.ng & Finelib.com via Cheerio)
+    try {
+      const targetSlug = (lga || state || "lagos")
+        .toLowerCase()
+        .replace(/\s+state$/i, "")
+        .trim()
+        .replace(/[^a-z0-9]+/g, "-");
+      const dirUrls = [
+        `https://www.businesslist.com.ng/location/${targetSlug}`,
+        `https://www.finelib.com/cities/${targetSlug}`,
+      ];
+      const dirHtmls = await Promise.allSettled(
+        dirUrls.map((u) =>
+          fetch(u, {
+            signal: AbortSignal.timeout(4000),
+            headers: { "User-Agent": "Mozilla/5.0 (compatible; NaijaPulseOS/1.0)" },
+          }).then((r) => (r.ok ? r.text() : ""))
+        )
+      );
+      const seenDir = new Set(liveBusinesses.map((b) => b.name.toLowerCase()));
+      for (const dr of dirHtmls) {
+        if (dr.status !== "fulfilled" || !dr.value) continue;
+        const $ = cheerio.load(dr.value);
+        $(".company, .box_content, .cmp_list li, .listing-item").each((_, el) => {
+          const name = $(el).find("h4 a, h3 a, .cmp_name a, a strong").first().text().trim();
+          const addr = $(el).find(".address, .cmp_addr, p").first().text().trim();
+          const tel = $(el).find("a[href^='tel:'], .phone").first().text().trim();
+          if (!name || name.length < 3 || seenDir.has(name.toLowerCase())) return;
+          seenDir.add(name.toLowerCase());
+          const href = $(el).find("a").first().attr("href");
+          liveBusinesses.push({
+            id: `ngdir-${name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12)}`,
+            name,
+            type: /hospital|clinic|medical/i.test(name)
+              ? "hospital"
+              : /pharmacy/i.test(name)
+                ? "pharmacy"
+                : /hotel|suites|resort/i.test(name)
+                  ? "hotel"
+                  : /food|eatery|restaurant|kitchen|cater/i.test(name)
+                    ? "restaurant"
+                    : /bank/i.test(name)
+                      ? "bank"
+                      : "other",
+            category: "Nigerian Web Directory",
+            address: addr || `${lga || state}, Nigeria`,
+            lat,
+            lng,
+            phone: tel || "Directory",
+            openingHours: "8:00 AM",
+            closingHours: "6:00 PM",
+            state: state || "Nigeria",
+            lga: lga || state || "Nigeria",
+            whatsappOrLink: href && href.startsWith("http") ? href : undefined,
+            lastVerified: "Directory Live",
+            legalBadge: "✓ NG Web Directory",
+            source: "osm",
+          });
+        });
+      }
+    } catch {}
   }
 
-  // 1b. If Overpass returned < 6 businesses, query Nominatim OpenStreetMap for real shops, banks, pharmacies & hotels
+  // 1d. If Overpass returned < 6 businesses, query Nominatim OpenStreetMap for real shops, banks, pharmacies & hotels
   if (liveBusinesses.length < 6) {
     try {
       const searchTarget = state || (hasCoords ? `${lat.toFixed(2)},${lng.toFixed(2)}` : "Anambra");
@@ -749,6 +832,62 @@ export async function GET(req: NextRequest) {
     } catch {}
   }
 
+  // 1e. Live DuckDuckGo HTML Nigerian business lookup when a specific query is typed (discovers unmapped OSM eateries/shops like 5 Star Eatery)
+  if (query && query.trim().length >= 2) {
+    try {
+      const ddgQ = `"${query.trim()}" ${lga || state || "Nigeria"} address phone`;
+      const ddgRes = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(ddgQ)}`, {
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+        signal: AbortSignal.timeout(3500),
+      });
+      if (ddgRes.ok) {
+        const html = await ddgRes.text();
+        const $ = cheerio.load(html);
+        const seenWeb = new Set(liveBusinesses.map((b) => b.name.toLowerCase()));
+        $(".result").slice(0, 6).each((idx, el) => {
+          const titleRaw = $(el).find(".result__a").text().trim();
+          const snippet = $(el).find(".result__snippet").text().trim();
+          const href = $(el).find(".result__a").attr("href") || "";
+          const cleanName = titleRaw.split(/\s+[-|–:]\s+/)[0]?.trim() || titleRaw;
+          if (!cleanName || cleanName.length < 3 || seenWeb.has(cleanName.toLowerCase())) return;
+          seenWeb.add(cleanName.toLowerCase());
+          const phoneMatch = snippet.match(/(\+?234[\s-]?\d{3}[\s-]?\d{3}[\s-]?\d{4}|0[789][01]\d[\s-]?\d{3}[\s-]?\d{4})/);
+          const lowerAll = `${cleanName} ${snippet}`.toLowerCase();
+          const inferredType: BusinessDirectoryEntry["type"] =
+            /eatery|restaurant|food|kitchen|cater|grill|suya|buka/i.test(lowerAll)
+              ? "restaurant"
+              : /hospital|clinic|medical|health/i.test(lowerAll)
+                ? "hospital"
+                : /pharmacy|chemist|drug/i.test(lowerAll)
+                  ? "pharmacy"
+                  : /hotel|lodge|suites/i.test(lowerAll)
+                    ? "hotel"
+                    : /bank|atm/i.test(lowerAll)
+                      ? "bank"
+                      : "other";
+          liveBusinesses.push({
+            id: `ddg-${idx}-${cleanName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12)}`,
+            name: cleanName,
+            type: inferredType,
+            category: "Live Web Discovery",
+            address: snippet.slice(0, 140) || `${lga || state || "Nigeria"}`,
+            lat: hasCoords ? lat : 6.5244,
+            lng: hasCoords ? lng : 3.3792,
+            phone: phoneMatch ? phoneMatch[1] : "Web Listing",
+            openingHours: "8:00 AM",
+            closingHours: "8:00 PM",
+            state: state || "Nigeria",
+            lga: lga || state || "Nigeria",
+            whatsappOrLink: href.startsWith("http") ? href : undefined,
+            lastVerified: "Live Web",
+            legalBadge: "✓ Live Web Discovery",
+            source: "osm",
+          });
+        });
+      }
+    } catch {}
+  }
+
   // Filter & merge community-registered businesses (worldwide) + live OSM + fallback
   const cleanFilterState = scope === "worldwide" ? "" : (state || "").replace(/\s+state$/i, "").trim().toLowerCase();
   const basePool =
@@ -799,13 +938,20 @@ export async function GET(req: NextRequest) {
 
   if (query) {
     const qLower = query.toLowerCase();
-    filtered = filtered.filter(
-      (b) =>
-        b.name.toLowerCase().includes(qLower) ||
-        b.address.toLowerCase().includes(qLower) ||
-        b.phone.includes(query) ||
-        b.category.toLowerCase().includes(qLower)
-    );
+    const SYNONYMS: Record<string, string[]> = {
+      restaurant: ["restaurant", "eatery", "cater", "kitchen", "food", "grill", "buka", "suya", "fast_food", "food_kitchen", "dining", "cafe"],
+      supermarket: ["supermarket", "mall", "provision", "store", "mart", "grocery", "market", "shop"],
+      bank: ["bank", "atm", "microfinance", "fintech"],
+      pharmacy: ["pharmacy", "chemist", "drug", "med"],
+      fuel: ["fuel", "petrol", "gas", "filling", "diesel", "nnpc"],
+      hotel: ["hotel", "lodge", "suites", "guest", "resort", "inn"],
+      hospital: ["hospital", "clinic", "medical", "health", "maternity"],
+    };
+    const terms = SYNONYMS[qLower] ?? [qLower];
+    filtered = filtered.filter((b) => {
+      const hay = `${b.name} ${b.type} ${b.category} ${b.address} ${b.phone}`.toLowerCase();
+      return terms.some((t) => hay.includes(t));
+    });
   }
 
   // Sort by nearest distance when coordinates are provided, otherwise emergency + rating
