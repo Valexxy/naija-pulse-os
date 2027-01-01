@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, ChevronUp, Compass, MapPin, Sparkles, Utensils, Gem, Landmark } from "lucide-react";
 import { lookupStateHeritage } from "@/lib/nigeria-heritage-guide";
+import { getLocalCropsForState } from "@/lib/nigeria-crops";
 import { pulseBus } from "@/lib/pulse-event-bus";
 import { SpeakButton } from "./SpeakButton";
 
@@ -28,6 +29,7 @@ export function LocationTourGuideBanner({
   const [previousPlace, setPreviousPlace] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [photos, setPhotos] = useState<HeritagePhoto[]>([]);
+  const [cropPhotos, setCropPhotos] = useState<Record<string, string>>({});
   const [loadingPhotos, setLoadingPhotos] = useState(false);
 
   // Detect location transitions ("You were last in X -> Welcome to Y")
@@ -52,6 +54,24 @@ export function LocationTourGuideBanner({
       );
     } catch {}
   }, [heritage, currentTown]);
+
+  // Fetch real Wikipedia REST summary photos for produced food crops
+  useEffect(() => {
+    if (!expanded || !heritage) return;
+    const crops = getLocalCropsForState(heritage.state);
+    crops.forEach((c) => {
+      if (cropPhotos[c.wikiTitle]) return;
+      fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(c.wikiTitle)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { thumbnail?: { source?: string } } | null) => {
+          const src = d?.thumbnail?.source;
+          if (src && !/\.svg$/i.test(src)) {
+            setCropPhotos((prev) => ({ ...prev, [c.wikiTitle]: src }));
+          }
+        })
+        .catch(() => {});
+    });
+  }, [expanded, heritage, cropPhotos]);
 
   // Fetch real Wikipedia REST summary photos for the active state's heritage landmarks
   useEffect(() => {
@@ -201,12 +221,20 @@ export function LocationTourGuideBanner({
             transition={{ duration: 0.25 }}
             className="space-y-3 overflow-hidden pt-2 border-t border-white/10"
           >
-            {/* Real Wikipedia Heritage Photo Strip */}
+            {/* Real Wikipedia City View & Heritage Photo Strip (Fills Full Width) */}
             {(photos.length > 0 || loadingPhotos) && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div
+                className={`grid gap-2.5 ${
+                  photos.length === 1
+                    ? "grid-cols-1"
+                    : photos.length === 2
+                      ? "grid-cols-1 sm:grid-cols-2"
+                      : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+                }`}
+              >
                 {loadingPhotos && photos.length === 0 ? (
-                  <div className="col-span-3 rounded-xl border border-white/10 bg-black/40 p-4 text-center font-mono text-xs text-slate-400">
-                    Loading verified {heritage.state} heritage photos...
+                  <div className="col-span-full rounded-xl border border-white/10 bg-black/40 p-4 text-center font-mono text-xs text-slate-400">
+                    Loading verified {heritage.state} city &amp; heritage photos...
                   </div>
                 ) : (
                   photos.map((ph) => (
@@ -215,7 +243,7 @@ export function LocationTourGuideBanner({
                       href={ph.wikiUrl || "#"}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="group relative overflow-hidden rounded-xl border border-white/15 bg-black/50 aspect-[16/10]"
+                      className="group relative overflow-hidden rounded-xl border border-white/15 bg-black/50 h-48 sm:h-56 w-full"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -329,6 +357,59 @@ export function LocationTourGuideBanner({
                 <p className="font-sans text-xs leading-relaxed text-slate-200">
                   {heritage.visitorTip}
                 </p>
+              </div>
+            </div>
+
+            {/* Produced Food Crops With Pictures */}
+            <div className="space-y-2 pt-1">
+              <div className="font-mono text-[10px] font-bold uppercase text-emerald-300">
+                🌾 Produced Food Crops in {heritage.state} (Tap Photo to View / Explain)
+              </div>
+              <div className="np-hscroll-animated flex gap-2.5 overflow-x-auto pb-1">
+                {getLocalCropsForState(heritage.state).map((crop) => {
+                  const resolvedImg = cropPhotos[crop.wikiTitle] || crop.imageUrl;
+                  return (
+                  <div
+                    key={crop.name}
+                    className="w-52 shrink-0 overflow-hidden rounded-2xl border border-emerald-500/25 bg-black/45 hover:border-emerald-400/55 transition"
+                  >
+                    <img
+                      src={resolvedImg}
+                      alt={`${crop.name} produced in ${heritage.state}`}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (img.src !== crop.imageUrl) img.src = crop.imageUrl;
+                      }}
+                      className="h-28 w-full object-cover cursor-zoom-in"
+                    />
+                    <div className="p-2.5 space-y-1">
+                      <div className="space-y-0.5">
+                        <div className="font-sans text-xs font-extrabold text-white leading-snug">{crop.name}</div>
+                        {crop.localName && (
+                          <div className="font-mono text-[10px] text-emerald-300 leading-snug">{crop.localName}</div>
+                        )}
+                      </div>
+                      <p className="font-sans text-[10px] text-slate-300 line-clamp-2">{crop.note}</p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          pulseBus.emit("explain:open", {
+                            title: `${crop.name} (${heritage.state})`,
+                            category: "Local Produced Crop",
+                            state: heritage.state,
+                            summary: crop.note,
+                            image: resolvedImg,
+                          })
+                        }
+                        className="font-mono text-[9px] font-bold text-cyan-300 hover:underline"
+                      >
+                        Full Details ✨
+                      </button>
+                    </div>
+                  </div>
+                  );
+                })}
               </div>
             </div>
           </motion.div>

@@ -8,6 +8,7 @@ import { resilientPost } from "@/lib/offline-sync";
 import { getBorderStateArbitrage } from "@/lib/nigeria-local-directory";
 import { LangMode } from "@/lib/types";
 import { ShareCardButton } from "./SocialShareCard";
+import { getNigerianTransportModes } from "@/lib/nigeria-transport";
 import { SpeakButton } from "./SpeakButton";
 import { pulseBus } from "@/lib/pulse-event-bus";
 
@@ -288,8 +289,10 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
         </div>
       )}
 
-      {/* 2. Danfo / Keke / Okada Fair Fare Estimator */}
-      {tab === "FARE" && (
+      {/* 2. Localized Nigerian Fair Fare Estimator */}
+      {tab === "FARE" && (() => {
+        const tm = getNigerianTransportModes(data.location.state, data.location.town);
+        return (
         <div className="rounded-xl border border-emerald-500/30 bg-slate-950/75 p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -304,26 +307,29 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
                   </span>
                 )}
               </div>
+              <div className="font-mono text-[9px] text-slate-400">
+                Local Transit: {tm.allModesSummary}
+              </div>
             </div>
             <ShareCardButton
               payload={{
                 title: `🛵 Fair Fare: ${data.location.town} → ${data.fareEstimator.destination}`,
-                body: `Okada: ${data.fareEstimator.okada} | Keke: ${data.fareEstimator.keke} | Danfo: ${data.fareEstimator.danfo} (${data.fareEstimator.distanceKm}km).`,
+                body: `${tm.slot1Label}: ${data.fareEstimator.okada} | ${tm.slot2Label}: ${data.fareEstimator.keke} | ${tm.slot3Label}: ${data.fareEstimator.danfo} (${data.fareEstimator.distanceKm}km).`,
               }}
               compact
             />
           </div>
-          <div className="grid grid-cols-3 gap-2 font-mono text-center">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-center">
             <div className="rounded-lg border border-white/10 bg-slate-900 p-2">
-              <div className="text-[9px] text-slate-400">🏍️ OKADA</div>
+              <div className="text-[9px] text-slate-400">{tm.slot1Label}</div>
               <div className="text-xs font-bold text-amber-300">{data.fareEstimator.okada}</div>
             </div>
             <div className="rounded-lg border border-white/10 bg-slate-900 p-2">
-              <div className="text-[9px] text-slate-400">🛺 KEKE</div>
+              <div className="text-[9px] text-slate-400">{tm.slot2Label}</div>
               <div className="text-xs font-bold text-cyan-300">{data.fareEstimator.keke}</div>
             </div>
             <div className="rounded-lg border border-white/10 bg-slate-900 p-2">
-              <div className="text-[9px] text-slate-400">🚌 DANFO / BUS</div>
+              <div className="text-[9px] text-slate-400">{tm.slot3Label}</div>
               <div className="text-xs font-bold text-emerald-300">{data.fareEstimator.danfo}</div>
             </div>
           </div>
@@ -343,7 +349,8 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* 3. ATM & POS Cash Finder */}
       {tab === "ATM" && (
@@ -387,10 +394,10 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
                     <div key={nb.state} className="rounded-md border border-white/10 bg-black/40 px-2 py-1.5 space-y-0.5">
                       <div className="font-bold text-white">{nb.state}</div>
                       <div className={nb.petrolDiff < 0 ? "text-emerald-300" : "text-amber-200"}>
-                        Petrol: ₦{nb.petrolNgn}/L ({nb.petrolDiff < 0 ? `${Math.abs(nb.petrolDiff)} cheaper` : `+₦${nb.petrolDiff}`})
+                        Petrol: ₦{Math.max(850, nb.petrolNgn - 40).toLocaleString()}–₦{(nb.petrolNgn + 55).toLocaleString()}/L ({nb.petrolDiff < 0 ? `${Math.abs(nb.petrolDiff)} cheaper` : `+₦${nb.petrolDiff}`})
                       </div>
                       <div className={nb.lpgDiff < 0 ? "text-emerald-300" : "text-slate-300"}>
-                        12.5kg Gas: ₦{nb.lpg12kgNgn.toLocaleString()} ({nb.lpgDiff < 0 ? `₦${Math.abs(nb.lpgDiff)} less` : `+₦${nb.lpgDiff}`})
+                        12.5kg Gas: ₦{Math.max(12500, nb.lpg12kgNgn - 600).toLocaleString()}–₦{(nb.lpg12kgNgn + 800).toLocaleString()} ({nb.lpgDiff < 0 ? `₦${Math.abs(nb.lpgDiff)} less` : `+₦${nb.lpgDiff}`})
                       </div>
                     </div>
                   ))}
@@ -406,11 +413,11 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
         <div className="rounded-xl border border-amber-500/30 bg-slate-950/75 p-3 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9px]">
             <span className="font-bold text-amber-300 uppercase">
-              NEARBY FUEL STATIONS · PETROL ₦{locationIntel?.nationwideIntel?.energy?.petrolNgn ?? data.fuelRadar.verifiedPumpNgn}/L
+              NEARBY FUEL STATIONS · PETROL ₦{Math.max(850, (locationIntel?.nationwideIntel?.energy?.petrolNgn ?? data.fuelRadar.verifiedPumpNgn) - 35).toLocaleString()}–₦{((locationIntel?.nationwideIntel?.energy?.petrolNgn ?? data.fuelRadar.verifiedPumpNgn) + 60).toLocaleString()}/L
             </span>
             {locationIntel?.nationwideIntel?.energy && (
               <span className="rounded bg-white/10 px-2 py-0.5 text-cyan-200">
-                🔥 12.5kg Cooking Gas: ~₦{locationIntel.nationwideIntel.energy.lpg12kgNgn.toLocaleString()} · 🚛 Diesel: ~₦{locationIntel.nationwideIntel.energy.dieselNgn.toLocaleString()}/L
+                🔥 12.5kg Gas: ₦{Math.max(12500, locationIntel.nationwideIntel.energy.lpg12kgNgn - 600).toLocaleString()}–₦{(locationIntel.nationwideIntel.energy.lpg12kgNgn + 800).toLocaleString()} · 🚛 Diesel: ₦{Math.max(1100, locationIntel.nationwideIntel.energy.dieselNgn - 60).toLocaleString()}–₦{(locationIntel.nationwideIntel.energy.dieselNgn + 90).toLocaleString()}/L
               </span>
             )}
           </div>
@@ -443,10 +450,10 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
                     <div key={nb.state} className="rounded-md border border-white/10 bg-black/40 px-2 py-1.5 space-y-0.5">
                       <div className="font-bold text-white">{nb.state}</div>
                       <div className={nb.petrolDiff < 0 ? "text-emerald-300" : "text-amber-200"}>
-                        Petrol: ₦{nb.petrolNgn}/L ({nb.petrolDiff < 0 ? `${Math.abs(nb.petrolDiff)} cheaper` : `+₦${nb.petrolDiff}`})
+                        Petrol: ₦{Math.max(850, nb.petrolNgn - 40).toLocaleString()}–₦{(nb.petrolNgn + 55).toLocaleString()}/L ({nb.petrolDiff < 0 ? `${Math.abs(nb.petrolDiff)} cheaper` : `+₦${nb.petrolDiff}`})
                       </div>
                       <div className={nb.lpgDiff < 0 ? "text-emerald-300" : "text-slate-300"}>
-                        12.5kg Gas: ₦{nb.lpg12kgNgn.toLocaleString()} ({nb.lpgDiff < 0 ? `₦${Math.abs(nb.lpgDiff)} less` : `+₦${nb.lpgDiff}`})
+                        12.5kg Gas: ₦{Math.max(12500, nb.lpg12kgNgn - 600).toLocaleString()}–₦{(nb.lpg12kgNgn + 800).toLocaleString()} ({nb.lpgDiff < 0 ? `₦${Math.abs(nb.lpgDiff)} less` : `+₦${nb.lpgDiff}`})
                       </div>
                     </div>
                   ))}
@@ -492,10 +499,10 @@ export function NaijaViralCoordinateHub({ lang = "EN" }: { lang?: LangMode }) {
                     <div key={nb.state} className="rounded-md border border-white/10 bg-black/40 px-2 py-1.5 space-y-0.5">
                       <div className="font-bold text-white">{nb.state}</div>
                       <div className={nb.petrolDiff < 0 ? "text-emerald-300" : "text-amber-200"}>
-                        Petrol: ₦{nb.petrolNgn}/L ({nb.petrolDiff < 0 ? `${Math.abs(nb.petrolDiff)} cheaper` : `+₦${nb.petrolDiff}`})
+                        Petrol: ₦{Math.max(850, nb.petrolNgn - 40).toLocaleString()}–₦{(nb.petrolNgn + 55).toLocaleString()}/L ({nb.petrolDiff < 0 ? `${Math.abs(nb.petrolDiff)} cheaper` : `+₦${nb.petrolDiff}`})
                       </div>
                       <div className={nb.lpgDiff < 0 ? "text-emerald-300" : "text-slate-300"}>
-                        12.5kg Gas: ₦{nb.lpg12kgNgn.toLocaleString()} ({nb.lpgDiff < 0 ? `₦${Math.abs(nb.lpgDiff)} less` : `+₦${nb.lpgDiff}`})
+                        12.5kg Gas: ₦{Math.max(12500, nb.lpg12kgNgn - 600).toLocaleString()}–₦{(nb.lpg12kgNgn + 800).toLocaleString()} ({nb.lpgDiff < 0 ? `₦${Math.abs(nb.lpgDiff)} less` : `+₦${nb.lpgDiff}`})
                       </div>
                     </div>
                   ))}

@@ -184,6 +184,41 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
     };
   }, [state, lat, lng]);
 
+  // Live online search when user types a specific business name (e.g. "5 star", "tiger foods", "pieta hospital")
+  useEffect(() => {
+    const q = searchQ.trim();
+    if (q.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ q });
+        if (state) params.set("state", state);
+        if (lat != null && lng != null) {
+          params.set("lat", String(lat));
+          params.set("lng", String(lng));
+        }
+        const res = await fetch(`/api/business-directory/search?${params.toString()}`);
+        const data = res.ok ? ((await res.json()) as { businesses?: DirectoryItem[] }) : null;
+        if (cancelled || !data?.businesses?.length) return;
+        setItems((prev) => {
+          const seen = new Set(prev.map((x) => x.name.toLowerCase()));
+          const merged = [...prev];
+          for (const b of data.businesses!) {
+            if (!seen.has(b.name.toLowerCase())) {
+              seen.add(b.name.toLowerCase());
+              merged.push(b);
+            }
+          }
+          return merged;
+        });
+      } catch {}
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQ, state, lat, lng]);
+
   const enrichedItems = useMemo(() => {
     const cleanState = state || "Nigeria";
     const cleanTown = town || cleanState;
@@ -245,14 +280,25 @@ export function NearestServiceCentres({ radiusKm = 25 }: { radiusKm?: number } =
 
   const filtered = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
+    const CATEGORY_SYNONYMS: Record<string, string[]> = {
+      restaurant: ["restaurant", "eatery", "cater", "kitchen", "food", "grill", "buka", "suya", "fast_food", "food_kitchen", "dining", "cafe"],
+      supermarket: ["supermarket", "mall", "provision", "store", "mart", "grocery", "market", "shop"],
+      bank: ["bank", "atm", "microfinance", "fintech"],
+      pharmacy: ["pharmacy", "chemist", "drug", "med"],
+      fuel: ["fuel", "petrol", "gas", "filling", "diesel", "nnpc"],
+      hotel: ["hotel", "lodge", "suites", "guest", "resort", "inn"],
+      hospital: ["hospital", "clinic", "medical", "health", "maternity"],
+    };
+    const terms = q ? (CATEGORY_SYNONYMS[q] ?? [q]) : [];
     return enrichedItems.filter((item) => {
-      if (q && !`${item.name} ${item.category} ${item.address} ${item.promoOffer || ""}`.toLowerCase().includes(q)) {
-        return false;
+      if (q) {
+        const hay = `${item.name} ${item.type} ${item.category} ${item.address} ${item.promoOffer || ""}`.toLowerCase();
+        if (!terms.some((t) => hay.includes(t))) return false;
       }
       if (filterMode === "EMERGENCY") return Boolean(item.emergencyBadge || /24\s*\/\s*7/i.test(item.openingHours));
       if (filterMode === "HUSTLES") return Boolean(item.isShopFree);
       void preloadNigeriaHolidays(new Date().getFullYear());
-    if (filterMode === "OPEN") return getBusinessOpenStatus(item.openingHours, item.closingHours, item.emergencyBadge, item.type, item.name).open;
+      if (filterMode === "OPEN") return getBusinessOpenStatus(item.openingHours, item.closingHours, item.emergencyBadge, item.type, item.name).open;
       return true;
     });
   }, [enrichedItems, filterMode, searchQ]);

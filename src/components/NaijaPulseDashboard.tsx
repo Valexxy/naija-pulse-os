@@ -41,6 +41,8 @@ import { GlobalEmojiMotion } from "./ui/GlobalEmojiMotion";
 import { GlobalEffectsEngine } from "./ui/GlobalEffectsEngine";
 import { GlobalExplainModal } from "./GlobalExplainModal";
 import { GlobalImageLightbox } from "./GlobalImageLightbox";
+import { HeroWeatherScene } from "./HeroWeatherScene";
+import { DEFAULT_PILLAR_ORDER, UserCustomizeBar, type PillarId } from "./UserCustomizeBar";
 import "@/styles/emoji-animations.css";
 import { useBinanceStream } from "@/hooks/useBinanceStream";
 import { usePushNotification } from "@/hooks/usePushNotification";
@@ -97,8 +99,6 @@ import { SpeakButton } from "./SpeakButton";
 import { tStrings } from "@/lib/naija-i18n";
 import { buildDailyVibeCard } from "@/lib/viral-nigeria-greetings";
 import { getActiveReligiousAndCulturalSeason } from "@/lib/religious-seasons";
-import { NaijaViralCoordinateHub } from "./NaijaViralCoordinateHub";
-import { CulturalHarmonyCard } from "./CulturalHarmonyCard";
 import { LocationTourGuideBanner } from "./LocationTourGuideBanner";
 import { NodeInspectorDrawer } from "./NodeInspectorDrawer";
 import { StateShowcaseHub } from "./StateShowcaseHub";
@@ -129,6 +129,40 @@ export function NaijaPulseDashboard({
   initialSnapshot: PulseSnapshot;
 }) {
   const [activeDeck, setActiveDeck] = useState<"ALL" | "PA" | "NEWS" | "MARKET" | "MEDIA" | "LOCAL" | "SOS">("ALL");
+  const [pillarOrder, setPillarOrder] = useState<PillarId[]>(DEFAULT_PILLAR_ORDER);
+  const [hiddenPillars, setHiddenPillars] = useState<PillarId[]>([]);
+  useEffect(() => {
+    try {
+      const savedOrder = JSON.parse(localStorage.getItem("np_section_order_v2") || "null");
+      if (Array.isArray(savedOrder) && savedOrder.length === DEFAULT_PILLAR_ORDER.length) {
+        setPillarOrder(savedOrder);
+      }
+      const savedHidden = JSON.parse(localStorage.getItem("np_hidden_sections_v1") || "null");
+      if (Array.isArray(savedHidden)) setHiddenPillars(savedHidden);
+    } catch {}
+  }, []);
+  const updatePillarOrder = (next: PillarId[]) => {
+    setPillarOrder(next);
+    try {
+      localStorage.setItem("np_section_order_v2", JSON.stringify(next));
+    } catch {}
+  };
+  const toggleHiddenPillar = (id: PillarId) => {
+    setHiddenPillars((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem("np_hidden_sections_v1", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+  const resetPillarCustomization = () => {
+    updatePillarOrder(DEFAULT_PILLAR_ORDER);
+    setHiddenPillars([]);
+    try {
+      localStorage.removeItem("np_hidden_sections_v1");
+    } catch {}
+  };
   const touchStartRef = useRef<{ x: number; y: number; scrollY: number } | null>(null);
   const {
     lang,
@@ -636,7 +670,13 @@ export function NaijaPulseDashboard({
 
   return (
     <div className="bg-telemetry-grid relative min-h-screen w-full overflow-x-hidden px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-5 sm:py-4 transition-colors duration-700">
-      <FuturisticAtmosphere resolvedTheme={resolvedTheme} />
+      <FuturisticAtmosphere
+        resolvedTheme={resolvedTheme}
+        watHour={new Date(Date.now() + 3_600_000).getUTCHours()}
+        rainProb={(locationIntel?.weather?.rainRadar ?? []).reduce((m, r) => Math.max(m, r.prob), 0)}
+        aqi={locationIntel?.airQuality?.usAqi ?? 60}
+        temperatureC={locationIntel?.weather?.temperatureC}
+      />
       <GlobalButtonTooltip />
       <GlobalEmojiMotion />
       <GlobalEffectsEngine />
@@ -754,8 +794,9 @@ export function NaijaPulseDashboard({
                   const [hh = 0, mm = 0, ss = 0] = lagosClock.split(":").map((n) => parseInt(n, 10) || 0);
                   const dateLabel = new Date().toLocaleDateString("en-NG", {
                     weekday: "short",
-                    month: "short",
                     day: "numeric",
+                    month: "short",
+                    year: "numeric",
                     timeZone: "Africa/Lagos",
                   });
                   return (
@@ -1181,17 +1222,6 @@ export function NaijaPulseDashboard({
             if (navigator.vibrate) navigator.vibrate(15);
             toast.info("Refreshing local coordinate telemetry...");
             void handleDetectGps();
-            return;
-          }
-          // Horizontal swipe between pillars
-          if (Math.abs(dx) > 85 && Math.abs(dy) < 45) {
-            const order: Array<typeof activeDeck> = ["ALL", "PA", "NEWS", "MARKET", "MEDIA", "LOCAL", "SOS"];
-            const idx = order.indexOf(activeDeck);
-            const nextIdx = dx < 0 ? Math.min(order.length - 1, idx + 1) : Math.max(0, idx - 1);
-            if (nextIdx !== idx) {
-              if (navigator.vibrate) navigator.vibrate(10);
-              setActiveDeck(order[nextIdx]);
-            }
           }
         }}
         className="relative z-10 mx-auto w-full max-w-7xl min-w-0 space-y-6 pb-4"
@@ -1226,9 +1256,16 @@ export function NaijaPulseDashboard({
           });
           return (
         <FlyInCard>
-        <section className="bento-card liquid-shimmer border-emerald-500/35 bg-gradient-to-br from-slate-950/90 via-[#08192d]/90 to-emerald-950/35 p-3 sm:p-4 space-y-2.5">
+        <section className="bento-card liquid-shimmer relative overflow-hidden border-emerald-500/35 bg-gradient-to-br from-slate-950/90 via-[#08192d]/90 to-emerald-950/35 p-3 sm:p-4 space-y-2.5">
+          <HeroWeatherScene
+            watHour={new Date(Date.now() + 3_600_000).getUTCHours()}
+            rainProb={peakRain}
+            aqi={locationIntel?.airQuality?.usAqi ?? 60}
+            solarWm2={locationIntel?.weather?.solarWm2 ?? 350}
+            temperatureC={locationIntel?.weather?.temperatureC ?? null}
+          />
           {/* Tier 1: Greetings & Primary Actions First (Before All Pillars) */}
-          <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-2.5">
+          <div className="relative z-10 flex flex-col md:flex-row md:items-start md:justify-between gap-2.5">
             <div className="space-y-1.5 w-full md:min-w-[240px] md:flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-sans text-xl sm:text-3xl font-extrabold tracking-tight text-white text-balance">
@@ -1249,11 +1286,52 @@ export function NaijaPulseDashboard({
                   )}
                 </h1>
                 {hasLocation && (
-                  <span className="ios-squircle inline-flex items-center gap-1 whitespace-nowrap max-w-full truncate border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-0.5 font-mono text-[11px] sm:text-xs font-bold text-cyan-200">
-                    📍 {activeTownName}, {vibe.state} · {vibe.slogan}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+                    <span className="ios-squircle inline-flex flex-wrap items-center gap-1 max-w-full whitespace-normal break-words leading-snug border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-1 font-mono text-[11px] sm:text-xs font-bold text-cyan-200">
+                      📍 {(() => {
+                        const coordKey = locationIntel ? `np_pinned_street_${locationIntel.lat.toFixed(3)}_${locationIntel.lng.toFixed(3)}` : "";
+                        const pinned = typeof window !== "undefined" && coordKey ? localStorage.getItem(coordKey) : "";
+                        const exact = pinned || locationIntel?.pinpoint || activeTownName;
+                        return exact.toLowerCase().includes(activeTownName.toLowerCase())
+                          ? `${exact}, ${vibe.state}`
+                          : `${exact} · ${activeTownName}, ${vibe.state}`;
+                      })()} · {vibe.slogan}
+                    </span>
+                    {locationIntel && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const coordKey = `np_pinned_street_${locationIntel.lat.toFixed(3)}_${locationIntel.lng.toFixed(3)}`;
+                          const cur = localStorage.getItem(coordKey) || "";
+                          const next = window.prompt("Pin your exact street / close (e.g. No. 1 Pina Close, Owerri Road):", cur);
+                          if (next !== null) {
+                            if (next.trim()) localStorage.setItem(coordKey, next.trim());
+                            else localStorage.removeItem(coordKey);
+                            window.location.reload();
+                          }
+                        }}
+                        className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:border-cyan-400/45 hover:text-white transition"
+                        title="Pin your exact residential street or close if unmapped on OpenStreetMap"
+                      >
+                        📌 Pin Street
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
+              {hasLocation && (locationIntel?.adjoiningLocations?.length ?? 0) > 0 && (
+                <div className="flex flex-wrap items-center gap-1 font-mono text-[10px] text-slate-300">
+                  <span className="text-emerald-300 font-bold">Adjoining:</span>
+                  {locationIntel!.adjoiningLocations!.slice(0, 7).map((adj) => (
+                    <span
+                      key={adj}
+                      className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-slate-200 break-words max-w-full"
+                    >
+                      {adj}
+                    </span>
+                  ))}
+                </div>
+              )}
               {hasLocation && (
                 <p className="font-sans text-xs font-medium text-amber-200/90">
                   {locationIntel?.weatherAdvisory?.headline || "Daily Advisory"} —{" "}
@@ -1302,7 +1380,7 @@ export function NaijaPulseDashboard({
             const solarLabel = solar == null ? "Solar" : solar >= 450 ? "Good Solar" : "Low Sun";
             const fxRounded = Math.round(Number(liveSnap.fx.usdNgn) || 0).toLocaleString();
             return (
-              <div className="flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-bold">
+              <div className="relative z-10 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-bold">
                 <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2.5 py-0.5 text-cyan-100">
                   <motion.span animate={{ scale: [1, 1.2, 1] }} transition={{ duration: 2.2, repeat: Infinity }}>
                     <Thermometer className="h-3.5 w-3.5 text-cyan-300" />
@@ -1358,7 +1436,7 @@ export function NaijaPulseDashboard({
           })()}
 
           {/* Tier 3: Welcome Back Continuity + Sign Up + Tour Guide */}
-          <div className="space-y-2.5">
+          <div className="relative z-10 space-y-2.5">
             {welcomeIntel && (
               <div className="ios-squircle border border-cyan-500/25 bg-cyan-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="space-y-0.5 min-w-[220px] flex-1">
@@ -1475,17 +1553,50 @@ export function NaijaPulseDashboard({
                       </button>
                     ))}
                   </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-white/10">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAlertsModalOpen(false);
-                        setNotifOpen(true);
-                      }}
-                      className="rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3.5 py-2 font-mono text-xs font-bold text-cyan-200 hover:bg-cyan-500/25"
-                    >
-                      Open Alert Inbox →
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAlertsModalOpen(false);
+                          setNotifOpen(true);
+                        }}
+                        className="rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 font-mono text-xs font-bold text-cyan-200 hover:bg-cyan-500/25"
+                      >
+                        Open Alert Inbox →
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const headline = filteredNews[0]?.title || "Live Nigerian Weather, FX & Local Updates";
+                          const title = `🚨 Naija Pulse Briefing · ${activeTownName || "Nigeria"}`;
+                          const body = `${headline}${locationIntel?.weather?.temperatureC != null ? ` · ${locationIntel.weather.temperatureC}°C` : ""}`;
+                          try {
+                            await fetch("/api/push/briefing", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ title, body }),
+                            }).catch(() => null);
+                            if ("Notification" in window) {
+                              let perm = Notification.permission;
+                              if (perm === "default") perm = await Notification.requestPermission();
+                              if (perm === "granted") {
+                                const swReg = await navigator.serviceWorker?.getRegistration().catch(() => null);
+                                if (swReg?.showNotification) {
+                                  await swReg.showNotification(title, { body, icon: "/icon.svg" });
+                                } else {
+                                  new Notification(title, { body, icon: "/icon.svg" });
+                                }
+                              }
+                            }
+                            pushToast(title, body, "emerald");
+                          } catch {}
+                        }}
+                        className="rounded-xl border border-emerald-400/45 bg-emerald-500/20 px-3 py-2 font-mono text-xs font-bold text-emerald-100 hover:bg-emerald-500/30"
+                      >
+                        🔔 Test Push Briefing
+                      </button>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setAlertsModalOpen(false)}
@@ -1579,7 +1690,7 @@ export function NaijaPulseDashboard({
           </div>
 
           {/* iOS-Style Squircle 4-Step Quick Guide with Gen-Z Spring Jump & Rotate */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 pt-1">
+          <div className="relative z-10 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 pt-1">
             {[
               {
                 icon: "📍",
@@ -1631,34 +1742,72 @@ export function NaijaPulseDashboard({
           );
         })()}
 
-        <AnimatePresence mode="wait" initial={false}>
+        <UserCustomizeBar
+          activeDeck={activeDeck}
+          onSelectDeck={setActiveDeck}
+          order={pillarOrder}
+          hidden={hiddenPillars}
+          onChangeOrder={updatePillarOrder}
+          onToggleHidden={toggleHiddenPillar}
+          onReset={resetPillarCustomization}
+        />
+
+        <AnimatePresence mode="popLayout" initial={false}>
           <motion.div
             key={activeDeck}
-            initial={{ opacity: 0, y: 12, scale: 0.988, filter: "blur(5px)" }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-            exit={{ opacity: 0, y: -10, scale: 0.988, filter: "blur(5px)" }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.12, ease: "easeOut" }}
             className="space-y-6 min-w-0"
           >
-        {(activeDeck === "ALL" || activeDeck === "PA") && (
+        {pillarOrder.map((pid) => {
+          if (activeDeck !== "ALL" && activeDeck !== pid) return null;
+          if (activeDeck === "ALL" && hiddenPillars.includes(pid)) return null;
+          if (pid === "PA") {
+            return (
+              <motion.section
+                key="PA"
+                id="sec-state"
+                initial={{ opacity: 0.94, y: 6 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.01 }}
+                transition={{ duration: 0.14, ease: "easeOut" }}
+                className="scroll-mt-6 space-y-3.5 min-w-0"
+              >
+                <div className="ios-squircle border border-cyan-500/25 bg-cyan-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-mono text-xs font-extrabold uppercase text-cyan-300">
+                      🏛️ 3. YOUR STATE ({locationIntel?.state || topState || "NIGERIA"})
+                    </div>
+                    <p className="font-sans text-xs text-slate-200">
+                      Your Governor, State Capital, Commissioners, Big Companies &amp; Ask AI anything.
+                    </p>
+                  </div>
+                </div>
+                <StateShowcaseHub onOpenReader={setReaderTarget} />
+                <StateAskEngine onOpenReader={setReaderTarget} />
+              </motion.section>
+            );
+          }
+          if (pid === "LOCAL") {
+            return (
+        <section key="LOCAL" id="sec-local" className="scroll-mt-6 space-y-3.5 min-w-0">
+          <div className="ios-squircle border border-emerald-500/25 bg-emerald-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-mono text-xs font-extrabold uppercase text-emerald-300">
+                📍 1. RIGHT HERE WHERE YOU ARE ({locationIntel?.town || locationIntel?.city || topLga || "YOUR SPOT"})
+              </div>
+              <p className="font-sans text-xs text-slate-200">
+                Sun, rain, roadblocks, nearby hospitals/markets &amp; what people around you see right now.
+              </p>
+            </div>
+          </div>
           <motion.div
-            initial={{ opacity: 0, y: 18, scale: 0.985 }}
-            whileInView={{ opacity: 1, y: 0, scale: 1 }}
-            viewport={{ once: false, amount: 0.05 }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <StateAskEngine onOpenReader={setReaderTarget} />
-          </motion.div>
-        )}
-
-        {/* PILLAR 1 (LOCAL-FIRST): LOCAL & COORDINATE UPDATES AT THE VERY TOP */}
-        {(activeDeck === "ALL" || activeDeck === "LOCAL") && (
-        <section id="sec-local" className="scroll-mt-6 space-y-3.5 min-w-0">
-          <motion.div
-            initial={{ opacity: 0, y: 18, scale: 0.985 }}
-            whileInView={{ opacity: 1, y: 0, scale: 1 }}
-            viewport={{ once: false, amount: 0.05 }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0.94, y: 6 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.01 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
           >
             <LocalFirstIntelCard
               intel={locationIntel}
@@ -1675,83 +1824,78 @@ export function NaijaPulseDashboard({
             />
           </motion.div>
           <motion.div
-            initial={{ opacity: 0, y: 18, scale: 0.985 }}
-            whileInView={{ opacity: 1, y: 0, scale: 1 }}
-            viewport={{ once: false, amount: 0.05 }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0.94, y: 6 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.01 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
           >
-            <CulturalHarmonyCard />
+            <GroundTruthBoard />
           </motion.div>
           <motion.div
-            initial={{ opacity: 0, y: 18, scale: 0.985 }}
-            whileInView={{ opacity: 1, y: 0, scale: 1 }}
-            viewport={{ once: false, amount: 0.05 }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <StateShowcaseHub onOpenReader={setReaderTarget} />
-          </motion.div>
-          {/* Unified Community Questions, Street Pulse, Power/Solar & Ground Truth Area */}
-          <motion.div
-            initial={{ opacity: 0, y: 18, scale: 0.985 }}
-            whileInView={{ opacity: 1, y: 0, scale: 1 }}
-            viewport={{ once: false, amount: 0.05 }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-            className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 items-start"
-          >
-            <div className="min-w-0 lg:col-span-6">
-              <NaijaViralCoordinateHub lang={lang} />
-            </div>
-            <div className="min-w-0 lg:col-span-6">
-              <GroundTruthBoard />
-            </div>
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, y: 18, scale: 0.985 }}
-            whileInView={{ opacity: 1, y: 0, scale: 1 }}
-            viewport={{ once: false, amount: 0.05 }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0.94, y: 6 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.01 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
           >
             <ProminentPlaces />
           </motion.div>
           <motion.div
-            initial={{ opacity: 0, y: 18, scale: 0.985 }}
-            whileInView={{ opacity: 1, y: 0, scale: 1 }}
-            viewport={{ once: false, amount: 0.05 }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0.94, y: 6 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.01 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
           >
             <ProverbRefresh />
           </motion.div>
         </section>
-        )}
-
-        {/* PILLAR 2: NEWS WATCH RADAR */}
-        {(activeDeck === "ALL" || activeDeck === "NEWS") && (
+            );
+          }
+          if (pid === "NEWS") {
+            return (
         <motion.section
+          key="NEWS"
           id="sec-news"
-          initial={{ opacity: 0, y: 18, scale: 0.985 }}
-          whileInView={{ opacity: 1, y: 0, scale: 1 }}
-          viewport={{ once: false, amount: 0.05 }}
-          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0.94, y: 6 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.01 }}
+          transition={{ duration: 0.14, ease: "easeOut" }}
           className="scroll-mt-6 space-y-3.5 min-w-0"
         >
+          <div className="ios-squircle border border-amber-500/25 bg-amber-950/20 px-3.5 py-2.5">
+            <div className="font-mono text-xs font-extrabold uppercase text-amber-300">
+              🇳🇬 4. NIGERIA &amp; WORLD NEWS (COUNTRY)
+            </div>
+            <p className="font-sans text-xs text-slate-200">
+              What is happening across Nigeria and the world today — tap any story to read or listen.
+            </p>
+          </div>
           <NewsWatchRadar
             news={filteredNews}
             social={rotatedSocial}
             onOpenReader={setReaderTarget}
           />
         </motion.section>
-        )}
-
-        {/* PILLAR 3: MONEY & MARKET */}
-        {(activeDeck === "ALL" || activeDeck === "MARKET") && (
+            );
+          }
+          if (pid === "MARKET") {
+            return (
         <motion.section
+          key="MARKET"
           id="sec-market"
-          initial={{ opacity: 0, y: 18, scale: 0.985 }}
-          whileInView={{ opacity: 1, y: 0, scale: 1 }}
-          viewport={{ once: false, amount: 0.05 }}
-          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0.94, y: 6 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.01 }}
+          transition={{ duration: 0.14, ease: "easeOut" }}
           className="scroll-mt-6 space-y-3.5 min-w-0"
         >
+          <div className="ios-squircle border border-emerald-500/25 bg-emerald-950/20 px-3.5 py-2.5">
+            <div className="font-mono text-xs font-extrabold uppercase text-emerald-300">
+              🏘️ 2. YOUR LOCAL GOVERNMENT ({locationIntel?.lga || locationIntel?.town || topLga || "LGA"})
+            </div>
+            <p className="font-sans text-xs text-slate-200">
+              Market food &amp; fuel prices, nearby shops, pharmacies, hospitals &amp; jobs around your Local Government.
+            </p>
+          </div>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-3 pt-1">
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-base leading-none shrink-0">💸</span>
@@ -1794,17 +1938,18 @@ export function NaijaPulseDashboard({
             onOpenReader={setReaderTarget}
           />
         </motion.section>
-        )}
-
-        {/* PILLAR 5: MUSIC, TV & LIVE RADIO */}
-        {(activeDeck === "ALL" || activeDeck === "MEDIA") && (
+            );
+          }
+          if (pid === "MEDIA") {
+            return (
         <motion.section
+          key="MEDIA"
           id="sec-media"
           data-section="media-hub"
-          initial={{ opacity: 0, y: 18, scale: 0.985 }}
-          whileInView={{ opacity: 1, y: 0, scale: 1 }}
-          viewport={{ once: false, amount: 0.05 }}
-          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0.94, y: 6 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.01 }}
+          transition={{ duration: 0.14, ease: "easeOut" }}
           className="scroll-mt-6 space-y-4 min-w-0"
         >
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
@@ -1829,22 +1974,23 @@ export function NaijaPulseDashboard({
           </div>
           <GenZSportsSection onOpenReader={setReaderTarget} />
         </motion.section>
-        )}
-
-        {/* PILLAR 7: SOS & EMERGENCY SERVICES */}
-        {(activeDeck === "ALL" || activeDeck === "SOS") && (
+            );
+          }
+          return (
         <motion.section
+          key="SOS"
           id="sec-sos"
           data-section="emergency"
-          initial={{ opacity: 0, y: 18, scale: 0.985 }}
-          whileInView={{ opacity: 1, y: 0, scale: 1 }}
-          viewport={{ once: false, amount: 0.05 }}
-          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0.94, y: 6 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.01 }}
+          transition={{ duration: 0.14, ease: "easeOut" }}
           className="scroll-mt-6 space-y-4 min-w-0"
         >
           <EmergencyNumbersTopBar />
         </motion.section>
-        )}
+          );
+        })}
           </motion.div>
         </AnimatePresence>
       </main>
