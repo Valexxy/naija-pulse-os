@@ -117,7 +117,7 @@ export function Footer() {
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-400/15 pt-2.5 font-mono text-[10px] text-slate-300">
         <span className="inline-flex items-center gap-1.5" suppressHydrationWarning>
           <ShieldCheck weight="duotone" className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-          <span>© 2026 Naija Pulse OS</span>
+          <span>© {new Date().getFullYear()} Naija Pulse OS</span>
         </span>
 
         <div className="flex flex-wrap items-center gap-1.5">

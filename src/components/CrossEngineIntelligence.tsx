@@ -96,20 +96,30 @@ export function CrossEngineIntelligence({ usdNgn = 0 }: CrossEngineIntelligenceP
 
       const accentBorder =
         payload.accent === "emerald"
-          ? "border-emerald-400/50 bg-emerald-950/90"
+          ? "border-emerald-400/65 bg-slate-950/95"
           : payload.accent === "amber"
-            ? "border-amber-400/50 bg-amber-950/90"
+            ? "border-amber-400/65 bg-slate-950/95"
             : payload.accent === "rose"
-              ? "border-rose-400/50 bg-rose-950/90"
-              : "border-cyan-400/50 bg-slate-950/95";
+              ? "border-rose-400/65 bg-slate-950/95"
+              : "border-cyan-400/65 bg-slate-950/95";
+
+      const titleAccent =
+        payload.accent === "emerald"
+          ? "text-emerald-300"
+          : payload.accent === "amber"
+            ? "text-amber-300"
+            : payload.accent === "rose"
+              ? "text-rose-300"
+              : "text-cyan-300";
 
       toast.custom(
         (t) => (
           <div
+            style={{ backgroundColor: "rgba(2, 6, 23, 0.96)", color: "#f8fafc" }}
             className={`w-[340px] max-w-[92vw] rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl ${accentBorder}`}
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-white">
+              <div className={`flex items-center gap-1.5 font-mono text-xs font-bold ${titleAccent}`}>
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
                 <span>{payload.title}</span>
               </div>
@@ -124,13 +134,6 @@ export function CrossEngineIntelligence({ usdNgn = 0 }: CrossEngineIntelligenceP
             </div>
             <p className="mt-1.5 font-sans text-xs leading-snug text-slate-100">{payload.body}</p>
             <div className="mt-2.5 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => speakAloud(`${payload.title}. ${payload.body}`, lang)}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 font-mono text-[10px] font-bold text-white hover:bg-white/20 transition"
-              >
-                <Volume2 className="h-3 w-3" /> Listen
-              </button>
               {(payload.actionLabel || payload.actionSelector || payload.actionChannel) && (
                 <button
                   type="button"

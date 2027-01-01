@@ -256,23 +256,40 @@ export function CulturalHarmonyCard() {
       {harmonyOpen && (
       <div className="space-y-3">
 
-      {/* Active Religious & Cultural Season Banner (date-holidays + Hijri) */}
-      <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="space-y-0.5">
-          <div className="font-mono text-xs font-bold text-amber-200">
-            {activeSeason.badge} · {activeSeason.title}
+      {/* Active Religious & Cultural Season Banner (date-holidays + Hijri) + Qibla & Nearby Worship */}
+      <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <div className="font-mono text-xs font-bold text-amber-200">
+              {activeSeason.badge} · {activeSeason.title}
+            </div>
+            <p className="font-sans text-xs text-slate-200">{activeSeason.message}</p>
           </div>
-          <p className="font-sans text-xs text-slate-200">{activeSeason.message}</p>
+          {activeSeason.upcoming.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+              {activeSeason.upcoming.slice(0, 2).map((u) => (
+                <span key={`${u.name}-${u.date}`} className="rounded-lg border border-white/15 bg-black/30 px-2 py-0.5 text-amber-100">
+                  {u.name} · {u.date} ({u.daysLeft === 0 ? "Today" : `${u.daysLeft}d`})
+                </span>
+              ))}
+            </div>
+          )}
         </div>
-        {activeSeason.upcoming.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
-            {activeSeason.upcoming.slice(0, 2).map((u) => (
-              <span key={`${u.name}-${u.date}`} className="rounded-lg border border-white/15 bg-black/30 px-2 py-0.5 text-amber-100">
-                {u.name} · {u.date} ({u.daysLeft === 0 ? "Today" : `${u.daysLeft}d`})
-              </span>
-            ))}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-400/20 pt-1.5 font-mono text-[10px]">
+          <span className="text-emerald-200">
+            🧭 Qibla Bearing: {Math.round(((Math.atan2(Math.sin(((39.8262 - (locationIntel?.lng || 3.3792)) * Math.PI) / 180), Math.cos(((locationIntel?.lat || 6.5244) * Math.PI) / 180) * Math.tan((21.4225 * Math.PI) / 180) - Math.sin(((locationIntel?.lat || 6.5244) * Math.PI) / 180) * Math.cos(((39.8262 - (locationIntel?.lng || 3.3792)) * Math.PI) / 180)) * 180) / Math.PI + 360) % 360)}° NE (Makkah)
+          </span>
+          <a
+            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+              `${lens === "MUSLIM" ? "mosque" : lens === "CHRISTIAN" ? "church" : "church OR mosque"} near ${locationIntel?.town || locationIntel?.city || "Nigeria"}, ${locationIntel?.state || "Nigeria"}`
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 font-bold text-emerald-200 hover:bg-emerald-500/25 transition"
+          >
+            <span>Find Nearest {lens === "MUSLIM" ? "Mosque" : lens === "CHRISTIAN" ? "Church" : "Worship"} ↗</span>
+          </a>
+        </div>
       </div>
 
       {/* Daily Inclusive Reflection + Resonant Artwork + Branded WhatsApp Card + Intelligent Hourly Pulse Alarm */}

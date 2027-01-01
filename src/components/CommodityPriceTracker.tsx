@@ -266,7 +266,7 @@ export function CommodityPriceTracker({
             </RotatingIcon>
             COMMODITY PRICES
             <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-200">
-              2026
+              {new Date().getFullYear()}
             </span>
             {locationLabel && (
               <span className="rounded bg-cyan-500/15 px-2 py-0.5 text-[10px] text-cyan-200">

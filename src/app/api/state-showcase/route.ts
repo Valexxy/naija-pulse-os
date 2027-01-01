@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as cheerio from "cheerio";
 import { createBoundedCache, resilientFetchText } from "@/lib/resilient-fetch";
 import { lookupStatePortal } from "@/lib/nigeria-state-portals";
+import { getOrRefreshStateMemory } from "@/lib/stateMemoryCache";
 
 interface NewsItem {
   title: string;
@@ -150,7 +151,31 @@ export async function GET(req: NextRequest) {
   const lat = parseFloat(searchParams.get("lat") || "6.5244");
   const lng = parseFloat(searchParams.get("lng") || "3.3792");
   const hasCoords = !Number.isNaN(lat) && !Number.isNaN(lng);
+  const forceRefresh = searchParams.get("refresh") === "1";
 
+  const memoryResult = await getOrRefreshStateMemory(
+    `state-showcase:${rawState.toLowerCase()}:${town.toLowerCase()}`,
+    4 * 3600_000,
+    async () => buildStateShowcase(rawState, town, lga, lat, lng, hasCoords),
+    forceRefresh
+  );
+
+  return NextResponse.json({
+    ...memoryResult.data,
+    fromMemory: memoryResult.fromMemory,
+    contentHash: memoryResult.contentHash,
+    memoryUpdatedAt: new Date(memoryResult.updatedAt).toISOString(),
+  });
+}
+
+async function buildStateShowcase(
+  rawState: string,
+  town: string,
+  lga: string,
+  lat: number,
+  lng: number,
+  hasCoords: boolean
+) {
   const portal = lookupStatePortal(rawState);
   const wikiStateTitle =
     rawState.toLowerCase() === "fct" || rawState.toLowerCase() === "abuja" || rawState.toLowerCase() === "fct abuja"
@@ -358,7 +383,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({
+  return {
     state: rawState,
     town,
     lga: lgaInfo,
@@ -382,5 +407,5 @@ export async function GET(req: NextRequest) {
     trendingOpenings: newSpotsNews,
     videos,
     updatedAt: new Date().toISOString(),
-  });
+  };
 }
