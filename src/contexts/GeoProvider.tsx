@@ -238,10 +238,10 @@ export function GeoProvider({ children }: { children: ReactNode }) {
             }
             onDone?.();
           },
-          { enableHighAccuracy: false, maximumAge: 60000, timeout: 4000 }
+          { enableHighAccuracy: isManualClick, maximumAge: isManualClick ? 0 : 60000, timeout: 6000 }
         );
       },
-      { enableHighAccuracy: true, maximumAge: 60000, timeout: 5500 }
+      { enableHighAccuracy: true, maximumAge: isManualClick ? 0 : 60000, timeout: isManualClick ? 12000 : 5500 }
     );
 
     stopTimer = setTimeout(finishWatch, 5500);
