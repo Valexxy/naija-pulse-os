@@ -12,10 +12,11 @@ export const dynamic = "force-dynamic";
 const BOILERPLATE_RX = /^(read also|also read|advertisement|sponsored|follow us|subscribe|cookie|sign in|menu|share this|leave a reply|copyright|all rights reserved|click here|join our whatsapp|related news|trending now)/i;
 const CAPTCHA_OR_JUNK_RX = /(unusual traffic from your computer|recaptcha|verify you are human|enable javascript|cloudflare|access denied|403 forbidden|robot check|automated queries|malware.*google)/i;
 
-function isValidArticleBody(paras: string[], title: string): boolean {
+function isValidArticleBody(paras: string[], title: string, targetUrl = ""): boolean {
   if (paras.length < 2) return false;
   const joined = paras.join(" ");
   if (CAPTCHA_OR_JUNK_RX.test(joined)) return false;
+  if (/\.gov\.ng/i.test(targetUrl)) return true;
   return hasTopicOverlap(title, joined);
 }
 
@@ -255,9 +256,9 @@ export async function GET(req: NextRequest) {
         const html = await res.text();
         const readParas = extractViaReadability(html);
         const { paragraphs } = extractVerifiedArticleParagraphs(html, title);
-        const finalParas = isValidArticleBody(readParas, title)
+        const finalParas = isValidArticleBody(readParas, title, targetUrl)
           ? readParas
-          : isValidArticleBody(paragraphs, title)
+          : isValidArticleBody(paragraphs, title, targetUrl)
             ? paragraphs
             : [];
         if (finalParas.length >= 2) {
@@ -268,14 +269,14 @@ export async function GET(req: NextRequest) {
             paragraphs: finalParas,
             images: extractArticleImages(html, targetUrl),
             comments: [],
-            mode: isValidArticleBody(readParas, title) ? "MOZILLA_READABILITY" : "ARTICLE",
+            mode: isValidArticleBody(readParas, title, targetUrl) ? "MOZILLA_READABILITY" : "ARTICLE",
           });
         }
       }
     } catch {}
 
     const jinaRes = await extractViaJinaReader(targetUrl, title);
-    if (isValidArticleBody(jinaRes.paragraphs, title)) {
+    if (isValidArticleBody(jinaRes.paragraphs, title, targetUrl)) {
       return NextResponse.json({
         title: decodeHtmlEntities(title),
         source: "Verified Press Desk",

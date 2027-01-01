@@ -199,7 +199,7 @@ export async function GET(req: NextRequest) {
     nearestSpots.sort((a, b) => a.distKm - b.distKm);
   }
 
-  const cacheKey = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+  const cacheKey = `v2:${lat.toFixed(2)},${lng.toFixed(2)}`;
   const cachedInfra = infraCache.get(cacheKey);
   if (cachedInfra && Date.now() < cachedInfra.expiresAt && cachedInfra.nearest.length > 0) {
     counts.health = cachedInfra.counts.health;
@@ -265,36 +265,48 @@ export async function GET(req: NextRequest) {
       }
     } catch {}
 
-    // 2) Gentle 4-probe Photon OSM query anchored to exact town + state
+    // 2) Multi-niche Photon OSM query anchored to exact town + state (excluding place/town nodes)
     const probes: Array<{ q: string; kind: string; key: keyof typeof counts }> = [
       { q: "hospital", kind: "Health", key: "health" },
+      { q: "pharmacy", kind: "Health", key: "health" },
       { q: "market", kind: "Market", key: "markets" },
+      { q: "supermarket", kind: "Market", key: "markets" },
       { q: "school", kind: "School", key: "schools" },
-      { q: "fuel", kind: "Fuel", key: "fuel" },
+      { q: "fuel station", kind: "Fuel", key: "fuel" },
+      { q: "police station", kind: "Police", key: "police" },
+      { q: "bus station", kind: "Park / Transit", key: "transit" },
+      { q: "water", kind: "Water", key: "water" },
     ];
+    const bbox = `&bbox=${(lng - 0.16).toFixed(4)},${(lat - 0.16).toFixed(4)},${(lng + 0.16).toFixed(4)},${(lat + 0.16).toFixed(4)}`;
     await Promise.allSettled(
       probes.map(async (pr) => {
         const res = await fetch(
-          `https://photon.komoot.io/api/?q=${encodeURIComponent(`${pr.q} ${town} ${state} Nigeria`)}&lat=${lat}&lon=${lng}&limit=6`,
+          `https://photon.komoot.io/api/?q=${encodeURIComponent(`${pr.q} ${state} Nigeria`)}&lat=${lat}&lon=${lng}${bbox}&limit=6`,
           { signal: AbortSignal.timeout(4500), cache: "no-store" }
         );
         if (!res.ok) return;
         const j = (await res.json()) as {
           features?: Array<{
             geometry?: { coordinates?: [number, number] };
-            properties?: { name?: string; street?: string; locality?: string; city?: string; state?: string };
+            properties?: { name?: string; osm_key?: string; osm_value?: string; street?: string; locality?: string; city?: string; state?: string; country?: string };
           }>;
         };
         for (const f of j.features ?? []) {
           const [fLon, fLat] = f.geometry?.coordinates ?? [];
           if (fLat == null || fLon == null) continue;
+          if (f.properties?.country && !/nigeria/i.test(f.properties.country)) continue;
+          // Reject town/village/city/road place nodes (e.g. "Atani" is not a hospital)
+          if (f.properties?.osm_key === "place" || /^(town|village|city|hamlet|suburb|state|country|county|residential|secondary|primary|trunk)$/i.test(f.properties?.osm_value || "")) {
+            continue;
+          }
+          const nm = f.properties?.name?.trim();
+          if (!nm || nm.toLowerCase() === town.toLowerCase() || nm.toLowerCase() === state.toLowerCase()) continue;
           const dist = Math.round(haversineKm(lat, lng, fLat, fLon) * 10) / 10;
-          const nm = f.properties?.name || `${pr.kind} Point`;
           const addr = [f.properties?.street, f.properties?.locality || f.properties?.city || town, f.properties?.state || state]
             .filter(Boolean)
             .join(", ");
           const sk = `${pr.kind}:${nm.toLowerCase()}`;
-          if (dist <= 25 && !seenSpot.has(sk)) {
+          if (dist <= 20 && !seenSpot.has(sk)) {
             seenSpot.add(sk);
             counts[pr.key]++;
             nearestSpots.push({ name: nm, kind: pr.kind, distKm: dist, address: addr, lat: fLat, lng: fLon });

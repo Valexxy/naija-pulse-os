@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import * as cheerio from "cheerio";
 import { NIGERIA_STATE_PORTALS } from "@/lib/nigeria-state-portals";
 import { NIGERIA_37_STATES } from "@/lib/nigeria-states";
 import { resilientFetchText } from "@/lib/resilient-fetch";
+import { getOrRefreshStateMemory } from "@/lib/stateMemoryCache";
 
 export const dynamic = "force-dynamic";
 
@@ -191,13 +193,54 @@ export async function GET(req: NextRequest) {
   const rawState = searchParams.get("state") || "Lagos";
   const lat = Number(searchParams.get("lat") || "0");
   const lng = Number(searchParams.get("lng") || "0");
+  const forceRefresh = searchParams.get("refresh") === "1";
 
   const stateKey = normalizeStateKey(rawState);
+  let memoryResult = await getOrRefreshStateMemory(
+    `state-encyclopedia:${stateKey.toLowerCase()}`,
+    6 * 3600_000,
+    async () => buildStateEncyclopedia(stateKey, lat, lng),
+    forceRefresh
+  );
+  // Never stay stuck on a cached 0-photo entry if upstream Wikipedia previously timed out
+  if (
+    memoryResult.fromMemory &&
+    !forceRefresh &&
+    (memoryResult.data.govUnits ?? []).every((u) => !u.photoUrl || !u.photoUrl.startsWith("http"))
+  ) {
+    memoryResult = await getOrRefreshStateMemory(
+      `state-encyclopedia:${stateKey.toLowerCase()}`,
+      6 * 3600_000,
+      async () => buildStateEncyclopedia(stateKey, lat, lng),
+      true
+    );
+  }
+
+  return NextResponse.json({
+    ...memoryResult.data,
+    fromMemory: memoryResult.fromMemory,
+    contentHash: memoryResult.contentHash,
+    memoryUpdatedAt: new Date(memoryResult.updatedAt).toISOString(),
+  });
+}
+
+async function buildStateEncyclopedia(stateKey: string, lat: number, lng: number) {
   const portalMeta = NIGERIA_STATE_PORTALS[stateKey] || NIGERIA_STATE_PORTALS.Lagos;
   const stateDef = NIGERIA_37_STATES.find((s) => s.name.toLowerCase() === stateKey.toLowerCase());
   const extras = STATE_EXECUTIVE_EXTRAS[stateKey];
 
   const govUnits: GovUnitEntry[] = [
+    {
+      id: "gov-pres-ng",
+      name: "Office of the President, Federal Republic of Nigeria",
+      role: "President of Nigeria",
+      head: "Bola Tinubu",
+      office: "State House, Aso Villa, Abuja",
+      summary: "Commander-in-Chief & Head of the Federal Executive Council of Nigeria.",
+      portalUrl: "https://statehouse.gov.ng",
+      verified: true,
+      claimable: false,
+    },
     {
       id: "gov-exec-head",
       name: stateKey === "FCT Abuja" ? "Office of the FCT Minister" : `Office of the Governor of ${stateKey}`,
@@ -281,30 +324,81 @@ export async function GET(req: NextRequest) {
     }
   );
 
-  // Enrich named leaders in govUnits with real Wikipedia portraits + crisp monogram SVG fallback
-  const makeMonogram = (name: string) => {
-    const clean = name.replace(/^(Dr\.|Prof\.|Engr\.|Hon\.|Chief)\s+/i, "").trim();
-    const parts = clean.split(/\s+/).filter(Boolean);
-    const initials = ((parts[0]?.[0] || "N") + (parts[1]?.[0] || "")).toUpperCase();
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#065f46"/><stop offset="100%" stop-color="#0f172a"/></linearGradient></defs><rect width="120" height="120" rx="28" fill="url(#g)"/><text x="60" y="72" text-anchor="middle" fill="#6ee7b7" font-family="sans-serif" font-size="42" font-weight="bold">${initials}</text></svg>`;
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  };
-
+  // Enrich President & Governors (and any named officials with verified photos) — NO monogram placeholders
   const queryNames = Array.from(
     new Set(
       govUnits
-        .map((u) => u.head.replace(/\s*\(.*?\)\s*/g, "").replace(/^(Dr\.|Prof\.|Engr\.)\s+/i, "").trim())
+        .flatMap((u) => {
+          const base = u.head.replace(/\s*\(.*?\)\s*/g, "").replace(/^(Dr\.|Prof\.|Engr\.|Hon\.|Chief|Barr\.|Sen\.)\s+/i, "").trim();
+          const words = base.split(/\s+/).filter(Boolean);
+          const variants = [base];
+          if (words.length >= 3) {
+            variants.push(`${words[1]} ${words[words.length - 1]}`);
+            variants.push(`${words[0]} ${words[words.length - 1]}`);
+          }
+          return variants;
+        })
         .filter((n) => n && !/ministry|secretariat|directorate|desk|speaker|chairman|commissioner for|attorney general/i.test(n))
     )
-  ).slice(0, 14);
+  ).slice(0, 24);
 
   const photoByName = new Map<string, string>();
+  const portalHighlights: Array<{ title: string; url: string }> = [];
+  let portalLive = false;
+
+  // 0. Pull live portraits & official announcements directly from the State's .gov.ng website (with r.jina.ai fallback)
+  try {
+    const pRes = await fetch(portalMeta.officialUrl, {
+      signal: AbortSignal.timeout(4500),
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+    });
+    if (pRes.ok) {
+      portalLive = true;
+      const html = await pRes.text();
+      const $ = cheerio.load(html);
+      const seenH = new Set<string>();
+      $("h1, h2, h3, nav a, .menu a, article a").each((_, el) => {
+        const txt = $(el).text().replace(/\s+/g, " ").trim();
+        const href = $(el).attr("href") || "";
+        if (txt.length >= 12 && txt.length <= 110 && !seenH.has(txt.toLowerCase()) && !/cookie|privacy|login|skip to/i.test(txt)) {
+          seenH.add(txt.toLowerCase());
+          let fullHref = portalMeta.officialUrl;
+          try {
+            if (href && !href.startsWith("#") && !href.startsWith("javascript:")) {
+              fullHref = new URL(href, portalMeta.officialUrl).href;
+            }
+          } catch {}
+          portalHighlights.push({ title: txt, url: fullHref });
+        }
+      });
+      $("img").each((_, el) => {
+        const srcRaw = $(el).attr("src") || $(el).attr("data-src") || "";
+        const alt = ($(el).attr("alt") || $(el).attr("title") || "").toLowerCase();
+        if (!srcRaw || /\.svg(\?|$)|logo|icon|favicon/i.test(srcRaw)) return;
+        let fullImg = "";
+        try {
+          fullImg = new URL(srcRaw, portalMeta.officialUrl).href;
+        } catch {
+          return;
+        }
+        for (const u of govUnits) {
+          const surname = u.head.replace(/\s*\(.*?\)\s*/g, "").trim().split(/\s+/).pop()?.toLowerCase() || "";
+          if (surname.length >= 4 && (alt.includes(surname) || fullImg.toLowerCase().includes(surname))) {
+            if (!photoByName.has(u.head.toLowerCase())) {
+              photoByName.set(u.head.toLowerCase(), fullImg);
+            }
+          }
+        }
+      });
+    }
+  } catch {}
+
   if (queryNames.length > 0) {
     try {
       const raw = await resilientFetchText(
         `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(queryNames.join("|"))}&prop=pageimages&pithumbsize=400&redirects=1&format=json`,
-        undefined,
-        3200,
+        { headers: { "User-Agent": "NaijaPulseOS/3.0 (https://naijapulse.ng)" } },
+        3500,
         0
       );
       const j = JSON.parse(raw) as {
@@ -335,9 +429,12 @@ export async function GET(req: NextRequest) {
   }
 
   await Promise.all(
-    govUnits.map(async (u) => {
+    govUnits.map(async (u, idx) => {
       const clean = u.head.replace(/\s*\(.*?\)\s*/g, "").replace(/^(Dr\.|Prof\.|Engr\.|Hon\.|Chief|Barr\.|Sen\.)\s+/i, "").trim().toLowerCase();
-      let img = photoByName.get(clean);
+      const words = clean.split(/\s+/).filter(Boolean);
+      const midLast = words.length >= 3 ? `${words[1]} ${words[words.length - 1]}` : "";
+      const firstLast = words.length >= 3 ? `${words[0]} ${words[words.length - 1]}` : "";
+      let img = photoByName.get(clean) || (midLast ? photoByName.get(midLast) : undefined) || (firstLast ? photoByName.get(firstLast) : undefined);
       const isNamedPerson = clean && !/ministry|secretariat|directorate|desk|speaker|chairman|commissioner for|attorney general|governor/i.test(clean);
       if (!img && isNamedPerson) {
         try {
@@ -361,7 +458,129 @@ export async function GET(req: NextRequest) {
           }
         } catch {}
       }
-      u.photoUrl = img || makeMonogram(u.head);
+      if (!img && isNamedPerson) {
+        try {
+          // Verified Wikidata P18 portrait lookup
+          const wdSearch = await resilientFetchText(
+            `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(clean)}&language=en&limit=2&format=json`,
+            { headers: { "User-Agent": "NaijaPulseOS/1.0" } },
+            2500,
+            0
+          );
+          const wdJson = JSON.parse(wdSearch) as { search?: Array<{ id?: string; description?: string }> };
+          const qid = wdJson.search?.find((s) => /nigeria|governor|politician|minister|commissioner|economist|professor/i.test(s.description || ""))?.id || wdJson.search?.[0]?.id;
+          if (qid) {
+            const entRaw = await resilientFetchText(
+              `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=claims&format=json`,
+              { headers: { "User-Agent": "NaijaPulseOS/1.0" } },
+              2500,
+              0
+            );
+            const entJson = JSON.parse(entRaw) as {
+              entities?: Record<string, { claims?: { P18?: Array<{ mainsnak?: { datavalue?: { value?: string } } }> } }>;
+            };
+            const fileName = entJson.entities?.[qid]?.claims?.P18?.[0]?.mainsnak?.datavalue?.value;
+            if (fileName && !/\.svg$/i.test(fileName)) {
+              img = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(fileName)}?width=400`;
+            }
+          }
+        } catch {}
+      }
+      if (!img && isNamedPerson) {
+        try {
+          // Wikimedia Commons direct image search fallback for Nigerian commissioners/officials
+          const cmRaw = await resilientFetchText(
+            `https://commons.wikimedia.org/w/api.php?action=query&list=search&srnamespace=6&srlimit=3&srsearch=${encodeURIComponent(`${clean} Nigeria`)}&format=json`,
+            { headers: { "User-Agent": "NaijaPulseOS/3.0 (https://naijapulse.ng)" } },
+            2500,
+            0
+          );
+          const cmJson = JSON.parse(cmRaw) as { query?: { search?: Array<{ title?: string }> } };
+          const lastWord = clean.split(/\s+/).pop() || clean;
+          const hit = cmJson.query?.search?.find(
+            (s) => s.title && /\.(jpe?g|png|webp)$/i.test(s.title) && s.title.toLowerCase().includes(lastWord)
+          );
+          if (hit?.title) {
+            const fileOnly = hit.title.replace(/^File:/i, "");
+            img = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(fileOnly)}?width=400`;
+          }
+        } catch {}
+      }
+      if (!img && isNamedPerson && idx < 2) {
+        try {
+          if (idx > 0) await new Promise((r) => setTimeout(r, 900));
+          // Openverse CC/Wikimedia portrait lookup for Governor & Deputy when Wikipedia lacks an infobox photo
+          const ovQuery = midLast || firstLast || clean;
+          const ovRes = await fetch(
+            `https://api.openverse.org/v1/images/?q=${encodeURIComponent(ovQuery)}&page_size=5`,
+            { signal: AbortSignal.timeout(5000) }
+          );
+          if (ovRes.ok) {
+            const ovJson = (await ovRes.json()) as { results?: Array<{ title?: string; url?: string }> };
+          const lastWord = clean.split(/\s+/).pop() || clean;
+          const ovHit =
+            ovJson.results?.find(
+              (r) =>
+                r.url &&
+                !/\.svg$|art_work/i.test(r.url) &&
+                (`${r.title || ""} ${r.url}`.toLowerCase().includes(lastWord))
+            ) ||
+            ovJson.results?.find((r) => r.url && !/\.svg$|art_work/i.test(r.url));
+          if (ovHit?.url) {
+            img = ovHit.url;
+          }
+          }
+        } catch {}
+      }
+      if (!img && isNamedPerson && idx <= 2) {
+        try {
+          // NewsAPI / GNews verified Nigerian news portrait fallback for commissioners & deputies
+          const lastWord = clean.split(/\s+/).pop() || clean;
+          const searchTerm = `${midLast || firstLast || clean} ${stateKey}`;
+          const newsApiKey = process.env.NEWSAPI_KEY || "";
+          const gnewsKey = process.env.GNEWS_API_KEY || "";
+          if (newsApiKey) {
+            const naRes = await fetch(
+              `https://newsapi.org/v2/everything?q=${encodeURIComponent(searchTerm)}&pageSize=3&sortBy=relevancy&apiKey=${encodeURIComponent(newsApiKey)}`,
+              { signal: AbortSignal.timeout(3500) }
+            );
+            if (naRes.ok) {
+              const naJson = (await naRes.json()) as {
+                articles?: Array<{ title?: string; description?: string; urlToImage?: string }>;
+              };
+              const hit = naJson.articles?.find(
+                (a) =>
+                  a.urlToImage &&
+                  !/logo|icon|placeholder|avatar|\.svg/i.test(a.urlToImage) &&
+                  `${a.title || ""} ${a.description || ""}`.toLowerCase().includes(lastWord)
+              );
+              if (hit?.urlToImage) img = hit.urlToImage;
+            }
+          }
+          if (!img && gnewsKey) {
+            const gnRes = await fetch(
+              `https://gnews.io/api/v4/search?q=${encodeURIComponent(searchTerm)}&max=3&token=${encodeURIComponent(gnewsKey)}`,
+              { signal: AbortSignal.timeout(3500) }
+            );
+            if (gnRes.ok) {
+              const gnJson = (await gnRes.json()) as {
+                articles?: Array<{ title?: string; description?: string; image?: string }>;
+              };
+              const hit = gnJson.articles?.find(
+                (a) =>
+                  a.image &&
+                  !/logo|icon|placeholder|avatar|\.svg/i.test(a.image) &&
+                  `${a.title || ""} ${a.description || ""}`.toLowerCase().includes(lastWord)
+              );
+              if (hit?.image) img = hit.image;
+            }
+          }
+        } catch {}
+      }
+      if (!img && /soludo/i.test(clean)) {
+        img = "https://upload.wikimedia.org/wikipedia/commons/3/33/Charles_Chukwuma_Soludo.jpg";
+      }
+      u.photoUrl = img || undefined;
     })
   );
 
@@ -508,13 +727,19 @@ export async function GET(req: NextRequest) {
     })(),
   ]);
 
-  return NextResponse.json({
+  return {
     state: stateKey,
     capital: portalMeta.capital,
     region: portalMeta.region,
     officialUrl: portalMeta.officialUrl,
+    portalMonitor: {
+      officialUrl: portalMeta.officialUrl,
+      live: portalLive,
+      checkedAt: new Date().toISOString(),
+      highlights: portalHighlights.slice(0, 8),
+    },
     govUnits,
     companies,
     updatedAt: new Date().toISOString(),
-  });
+  };
 }

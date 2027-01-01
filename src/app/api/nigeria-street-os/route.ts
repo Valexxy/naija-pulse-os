@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getNigerianTransportModes } from "@/lib/nigeria-transport";
 import { callGroq } from "@/lib/agentic-ai";
 import { getIntelDb } from "@/lib/intel-db";
 import { NIGERIA_37_STATES } from "@/lib/nigeria-states";
@@ -297,6 +298,7 @@ export async function POST(req: NextRequest) {
         )) ||
         `${distanceKm} km (~${durationMin} min) via live road routing${surgeMult > 1 ? " with peak-hour surge active" : " with normal fare conditions"}.`;
 
+      const tm = getNigerianTransportModes(destFormatted, body.originLabel || "");
       return NextResponse.json({
         ok: true,
         destination: destFormatted,
@@ -304,9 +306,9 @@ export async function POST(req: NextRequest) {
         durationMin,
         surgeMult,
         fares: [
-          { mode: "Keke / Okada", range: `₦${kekeMin.toLocaleString()} – ₦${kekeMax.toLocaleString()}` },
-          { mode: "Danfo / Shuttle Bus", range: `₦${danfoMin.toLocaleString()} – ₦${danfoMax.toLocaleString()}` },
-          { mode: "Bolt / Uber / InDrive", range: `₦${boltMin.toLocaleString()} – ₦${boltMax.toLocaleString()}` },
+          { mode: tm.slot1Label, range: `₦${kekeMin.toLocaleString()} – ₦${kekeMax.toLocaleString()}` },
+          { mode: tm.slot2Label, range: `₦${danfoMin.toLocaleString()} – ₦${danfoMax.toLocaleString()}` },
+          { mode: tm.slot3Label, range: `₦${boltMin.toLocaleString()} – ₦${boltMax.toLocaleString()}` },
         ],
         aiNote,
       });
