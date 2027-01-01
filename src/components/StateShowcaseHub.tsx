@@ -110,7 +110,7 @@ export function StateShowcaseHub({
   const [festData, setFestData] = useState<FestivalPayload | null>(null);
   const [encyclopedia, setEncyclopedia] = useState<EncyclopediaPayload | null>(null);
   const [loading, setLoading] = useState(true);
-  const [showcaseExpanded, setShowcaseExpanded] = useState(false);
+  const [activeTab, setActiveTab] = useState<string>("");
   const [activeVideo, setActiveVideo] = useState<{ videoId: string; title: string } | null>(null);
   const { ref: inViewRef, inView } = useInView({ triggerOnce: true, threshold: 0.08 });
 
@@ -216,10 +216,10 @@ export function StateShowcaseHub({
           <SmartTooltip content="Contains: Capital, Governor, Commissioners, Companies, Hidden Gems, Spots & Festivals">
             <button
               type="button"
-              onClick={() => setShowcaseExpanded((v) => !v)}
+              onClick={() => setActiveTab((v) => (v ? "" : "facts"))}
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-mono text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
             >
-              <span>{showcaseExpanded ? "Collapse ▲" : "Explore Full State & LGA ▼"}</span>
+              <span>{activeTab ? "Collapse ▲" : "Open Facts ▼"}</span>
             </button>
           </SmartTooltip>
         </div>
@@ -248,9 +248,12 @@ export function StateShowcaseHub({
         </div>
       </div>
 
-      {/* Radix Tabs (Collapsible) */}
-      {showcaseExpanded && (
-      <Tabs.Root defaultValue="facts" className="space-y-3.5 pt-1">
+      {/* Radix Tabs — Headers always visible; clicking any header opens its panel */}
+      <Tabs.Root
+        value={activeTab}
+        onValueChange={(v) => setActiveTab((prev) => (prev === v ? "" : v))}
+        className="space-y-3.5 pt-1"
+      >
         <Tabs.List className="np-hscroll-animated flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap sm:overflow-visible gap-1.5 border-b border-white/10 pb-2.5 font-mono text-xs">
           <Tabs.Trigger
             value="facts"
@@ -405,27 +408,33 @@ export function StateShowcaseHub({
                     key={`portrait-${u.id}`}
                     whileHover={{ y: -3, scale: 1.02 }}
                     whileTap={{ scale: 0.97 }}
-                    className="w-40 shrink-0 rounded-2xl border border-white/15 bg-black/45 p-2.5 space-y-2 hover:border-cyan-400/45 transition"
+                    className={`w-60 shrink-0 rounded-2xl border p-3.5 space-y-2 transition ${
+                      u.photoUrl && u.photoUrl.startsWith("http")
+                        ? "border-emerald-400/35 bg-gradient-to-br from-emerald-950/35 via-slate-900/90 to-black/75"
+                        : "border-white/12 bg-gradient-to-br from-slate-900/80 to-black/65"
+                    } hover:border-cyan-400/50`}
                   >
-                    <div className="flex items-center gap-2">
-                      {u.photoUrl && (
+                    <div className="flex items-start gap-2.5">
+                      {u.photoUrl && u.photoUrl.startsWith("http") && (
                         <img
-                          src={u.photoUrl}
+                          src={`/api/image-proxy?url=${encodeURIComponent(u.photoUrl)}`}
                           alt={u.head}
-                          referrerPolicy="no-referrer"
-                          className="h-11 w-11 shrink-0 rounded-xl object-cover border border-emerald-400/40 bg-slate-900 cursor-zoom-in"
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                          className="h-12 w-12 shrink-0 rounded-xl object-cover border border-emerald-400/45 bg-slate-900 cursor-zoom-in shadow-md"
                         />
                       )}
-                      <div className="min-w-0">
-                        <div className="font-mono text-[9px] font-bold uppercase text-emerald-300 truncate">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-mono text-[9.5px] font-bold uppercase text-emerald-300 leading-tight">
                           {u.role}
                         </div>
-                        <div className="font-sans text-xs font-extrabold text-white leading-tight line-clamp-2">
+                        <div className="font-sans text-xs font-extrabold text-white leading-snug mt-0.5">
                           {u.head}
                         </div>
                       </div>
                     </div>
-                    <div className="font-sans text-[10px] text-slate-300 line-clamp-2">
+                    <div className="font-sans text-[11px] text-slate-300 leading-snug border-t border-white/10 pt-1.5">
                       {u.name}
                     </div>
                   </motion.div>
@@ -433,23 +442,6 @@ export function StateShowcaseHub({
               </MotionScrollRail>
             </div>
           )}
-
-          <div className="max-h-72 overflow-y-auto pr-1 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {(data?.leadershipUpdates ?? []).map((item, i) => (
-              <button
-                key={`${item.title}-${i}`}
-                type="button"
-                onClick={() => openInApp(item.title, item.source, item.link)}
-                className="ios-squircle border border-white/10 bg-black/35 p-3.5 hover:border-cyan-400/40 transition text-left space-y-1.5"
-              >
-                <div className="font-sans text-sm font-semibold leading-snug text-white">{item.title}</div>
-                <div className="flex items-center justify-between font-mono text-xs text-cyan-300">
-                  <span>{item.source}</span>
-                  <span>Read In-App →</span>
-                </div>
-              </button>
-            ))}
-          </div>
         </Tabs.Content>
 
         {/* TAB 3: Hidden Truths & Untold Heritage (Guaranteed Safe Images + In-App Reader) */}
@@ -713,52 +705,6 @@ export function StateShowcaseHub({
           </div>
         </Tabs.Content>
       </Tabs.Root>
-      )}
-
-      {/* Daily AI "State Pride & Hidden Gem" Viral WhatsApp Digest */}
-      {data && (() => {
-        const heritage = lookupStateHeritage(stateName);
-        const hiddenGem =
-          data.hiddenTruths[0]?.title ||
-          heritage?.heritageLandmarks[0] ||
-          data.facts.capital;
-        const hotSpot =
-          data.hottestSpots[0]?.name ||
-          heritage?.heritageLandmarks[1] ||
-          heritage?.signatureDishes[0] ||
-          townName;
-        const digestText = [
-          `*${stateName.toUpperCase()} STATE TODAY (${new Date().toLocaleDateString("en-NG")})*`,
-          `Capital: ${data.facts.capital} | Governor: ${data.facts.governor}`,
-          `Area / LGA: ${lgaName}`,
-          `Featured Gem: ${hiddenGem}`,
-          `Top Spot: ${hotSpot}`,
-          heritage ? `Famous For: ${heritage.richIn.crafts[0]} & ${heritage.signatureDishes[0]}` : "",
-          `Live updates on Naija Pulse OS`,
-        ]
-          .filter(Boolean)
-          .join("\n");
-        return (
-          <div className="ios-squircle border border-emerald-500/25 bg-emerald-950/20 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="font-mono text-xs font-bold uppercase text-emerald-300">
-                📲 Today&apos;s {stateName} Viral Status Digest
-              </div>
-              <p className="font-sans text-xs sm:text-sm leading-snug text-slate-100 break-words">
-                Gov. {data.facts.governor} · {hiddenGem} · {hotSpot}
-              </p>
-            </div>
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(digestText)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full sm:w-auto text-center shrink-0 rounded-xl border border-emerald-400/45 bg-emerald-500/20 px-3.5 py-2 font-mono text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
-            >
-              Share WhatsApp Digest ↗
-            </a>
-          </div>
-        );
-      })()}
     </motion.section>
   );
 }

@@ -31,20 +31,44 @@ export function GlobalEffectsEngine() {
       const card = target?.closest(".bento-card") as HTMLElement | null;
       if (!card) return;
       const rect = card.getBoundingClientRect();
-      card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-      card.style.setProperty("--my", `${e.clientY - rect.top}px`);
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      card.style.setProperty("--mx", `${x}px`);
+      card.style.setProperty("--my", `${y}px`);
+      // Gen-Z subtle 3D magnetic tilt (±1.8deg)
+      const rx = (((y / Math.max(1, rect.height)) - 0.5) * -2.8).toFixed(2);
+      const ry = (((x / Math.max(1, rect.width)) - 0.5) * 2.8).toFixed(2);
+      card.style.setProperty("--rx", `${rx}deg`);
+      card.style.setProperty("--ry", `${ry}deg`);
     };
 
+    let pressTimer: ReturnType<typeof setTimeout> | null = null;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       const btn = target?.closest("button, a") as HTMLElement | null;
-      if (!btn) return;
-      const ripple = document.createElement("span");
-      ripple.className = "np-tap-ripple";
-      ripple.style.left = `${e.clientX}px`;
-      ripple.style.top = `${e.clientY}px`;
-      document.body.appendChild(ripple);
-      setTimeout(() => ripple.remove(), 480);
+      if (btn) {
+        if (e.pointerType === "touch" && navigator.vibrate) {
+          navigator.vibrate(6);
+        }
+        const ripple = document.createElement("span");
+        ripple.className = "np-tap-ripple";
+        ripple.style.left = `${e.clientX}px`;
+        ripple.style.top = `${e.clientY}px`;
+        document.body.appendChild(ripple);
+        setTimeout(() => ripple.remove(), 480);
+      }
+      // Long-press radial aura pulse
+      if (pressTimer) clearTimeout(pressTimer);
+      pressTimer = setTimeout(() => {
+        spawnBurst(e.clientX, e.clientY, "✨", "np-dbltap-burst");
+        if (navigator.vibrate) navigator.vibrate(12);
+      }, 460);
+    };
+    const cancelPress = () => {
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
     };
 
     const onDblClick = (e: MouseEvent) => {
@@ -160,14 +184,19 @@ export function GlobalEffectsEngine() {
 
     document.addEventListener("pointermove", onPointerMove, { passive: true });
     document.addEventListener("pointerdown", onPointerDown, { passive: true });
+    document.addEventListener("pointerup", cancelPress, { passive: true });
+    document.addEventListener("pointercancel", cancelPress, { passive: true });
     document.addEventListener("dblclick", onDblClick);
     document.addEventListener("copy", onCopy);
     document.addEventListener("load", onImgLoad, true);
     window.addEventListener("scroll", onWindowScroll, { passive: true });
     document.addEventListener("scroll", onAnyScroll, { capture: true, passive: true });
     return () => {
+      cancelPress();
       document.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("pointerup", cancelPress);
+      document.removeEventListener("pointercancel", cancelPress);
       document.removeEventListener("dblclick", onDblClick);
       document.removeEventListener("copy", onCopy);
       document.removeEventListener("load", onImgLoad, true);
