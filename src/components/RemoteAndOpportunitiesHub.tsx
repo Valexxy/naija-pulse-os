@@ -318,7 +318,7 @@ export function RemoteAndOpportunitiesHub({
   }, []);
 
   const timeZones = useMemo(() => {
-    const now = nowMs > 0 ? new Date(nowMs) : new Date("2026-12-31T12:00:00Z");
+    const now = nowMs > 0 ? new Date(nowMs) : new Date();
     const fmt = (tz: string) =>
       now.toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
     const parts = (tz: string) => {

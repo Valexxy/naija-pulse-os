@@ -257,7 +257,10 @@ export function StateAskEngine({
 
   const runAsk = async (qText: string, autoSpeak = false) => {
     const clean = qText.trim();
-    if (clean.length < 3) return;
+    if (clean.length < 3) {
+      setAskNotice("Type at least 3 characters to ask your AI Twin.");
+      return;
+    }
     setAskNotice(null);
     if (!user) {
       setAskNotice("🔒 Ask AI is an exclusive feature for logged-in members. Sign in free in 10s to ask questions & save your research.");
@@ -270,6 +273,7 @@ export function StateAskEngine({
     try {
       const res = await fetch("/api/state-ask", {
         method: "POST",
+        signal: AbortSignal.timeout(25000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           question: clean,
@@ -432,6 +436,7 @@ export function StateAskEngine({
           <input
             ref={inputRef}
             type="text"
+            enterKeyHint="search"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder={`Ask your AI Twin about ${townName}, ${stateName}, governor projects, markets, or past 1-year news...`}
@@ -450,7 +455,7 @@ export function StateAskEngine({
         </div>
         <button
           type="submit"
-          disabled={loading || question.trim().length < 3}
+          disabled={loading}
           className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-cyan-400 px-5 py-2.5 font-sans text-xs font-extrabold text-slate-950 hover:bg-cyan-300 transition disabled:opacity-50"
         >
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}

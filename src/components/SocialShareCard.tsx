@@ -168,7 +168,7 @@ export function ShareCardButton({
               >
                 <div className="flex items-center justify-between font-mono text-[9px]">
                   <span className="rounded-full bg-gradient-to-r from-fuchsia-500 to-cyan-500 px-2.5 py-0.5 font-extrabold text-slate-950">
-                    {payload.badge || "NAIJA PULSE OS · DEC 2026"}
+                    {payload.badge || `NAIJA PULSE OS · ${new Date().getFullYear()}`}
                   </span>
                   {payload.location && <span className="text-cyan-300">📍 {payload.location}</span>}
                 </div>
@@ -185,7 +185,7 @@ export function ShareCardButton({
                 <p className="text-xs text-slate-200 leading-relaxed">{payload.body}</p>
                 <div className="flex items-center justify-between border-t border-white/10 pt-2 font-mono text-[8px] text-slate-400">
                   <span>🇳🇬 NAIJA PULSE OS</span>
-                  <span className="text-emerald-300">LIVE DEC 2026 EDITION</span>
+                  <span className="text-emerald-300">LIVE {new Date().getFullYear()} EDITION</span>
                 </div>
               </div>
 

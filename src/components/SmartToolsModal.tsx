@@ -78,7 +78,7 @@ export function SmartToolsModal({
         if (Array.isArray(list)) setUnis(list);
       })
       .catch(() => {});
-    fetch("https://date.nager.at/api/v3/PublicHolidays/2026/NG")
+    fetch(`https://date.nager.at/api/v3/PublicHolidays/${new Date().getFullYear()}/NG`)
       .then((r) => (r.ok ? r.json() : []))
       .then((list: Array<{ date: string; localName: string }>) => {
         if (Array.isArray(list)) setHolidays(list);
@@ -219,7 +219,7 @@ export function SmartToolsModal({
           {tool === "holidays" && (
             <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1 font-mono text-[10px]">
               {holidays.length === 0 ? (
-                <div className="text-slate-400">Loading 2026 Nigeria Public Holidays...</div>
+                <div className="text-slate-400">Loading {new Date().getFullYear()} Nigeria Public Holidays...</div>
               ) : (
                 holidays.map((h) => (
                   <div
@@ -461,7 +461,7 @@ export function SmartToolsModal({
           {tool === "holidays" && (
             <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1 font-mono text-[10px]">
               {holidays.length === 0 ? (
-                <div className="text-slate-400">Loading 2026 Nigeria Public Holidays...</div>
+                <div className="text-slate-400">Loading {new Date().getFullYear()} Nigeria Public Holidays...</div>
               ) : (
                 holidays.map((h) => (
                   <div
@@ -704,7 +704,7 @@ export function SmartToolsModal({
           {tool === "holidays" && (
             <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1 font-mono text-[10px]">
               {holidays.length === 0 ? (
-                <div className="text-slate-400">Loading 2026 Nigeria Public Holidays...</div>
+                <div className="text-slate-400">Loading {new Date().getFullYear()} Nigeria Public Holidays...</div>
               ) : (
                 holidays.map((h) => (
                   <div
